@@ -114,7 +114,7 @@ object MediaEditorEngine {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
                 put(MediaStore.Audio.Media.TITLE, fileName.removeSuffix(".wav"))
-                put(MediaStore.Audio.Media.ARTIST, "LEMBATA PRIME Studio Editor")
+                put(MediaStore.Audio.Media.ARTIST, "LEMBATA PRIME Video Editor")
                 put(MediaStore.Audio.Media.ALBUM, "LEMBATA EDIT")
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/LEMBATA_EDIT")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
@@ -443,7 +443,7 @@ object MediaEditorEngine {
         onProgress: (Float) -> Unit
     ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
         val fileName = safeFileName(outputNameRaw, "TRIM_AUDIO", "wav")
-        val decodeRes = AudioMixerEngine.decodeTrack(
+        val decodeRes = AudioPcmDecoder.decodeTrack(
             context = context,
             uriString = source.uri,
             title = source.displayName,
@@ -451,57 +451,39 @@ object MediaEditorEngine {
         )
         val decoded = decodeRes.getOrElse { return@withContext Result.failure(it) }
 
-        val params = MixParams(
-            trimStartRatio = startRatio.coerceIn(0f, 0.95f),
-            trimEndRatio = endRatio.coerceIn(0.05f, 1f),
-            fadeInSec = fadeInSec.coerceIn(0f, 10f),
-            fadeOutSec = fadeOutSec.coerceIn(0f, 10f),
-            limiterEnabled = true
-        )
-        val totalFrames = AudioMixerEngine.computeTotalOutFrames(decoded, null, params)
+        val sRatio = startRatio.coerceIn(0f, 0.95f)
+        val eRatio = endRatio.coerceIn((sRatio + 0.02f).coerceAtMost(1f), 1f)
+        val startFrame = (decoded.totalFrames * sRatio).toInt().coerceIn(0, decoded.totalFrames - 1)
+        val endFrame = (decoded.totalFrames * eRatio).toInt().coerceIn(startFrame + 1, decoded.totalFrames)
+        val totalFrames = endFrame - startFrame
         if (totalFrames < 10) {
             return@withContext Result.failure(IllegalStateException("Durasi potongan terlalu pendek."))
         }
 
-        val dataBytes = totalFrames.toLong() * 4L
-        val header = buildWavHeader(dataBytes, MIX_SAMPLE_RATE, 2, 16)
-        val processor = MixerDspProcessor()
-        val chunkFrames = 2048
-        val shortBuf = ShortArray(chunkFrames * 2)
-        val byteBuf = ByteArray(chunkFrames * 4)
-
-        var os: OutputStream? = null
-        var target: OutputTarget? = null
-        try {
-            val created = createAudioOutputStream(context, fileName)
-            os = created.first
-            target = created.second
-            os.write(header)
-
-            var pos = 0
-            while (pos < totalFrames) {
-                if (!currentCoroutineContext().isActive) {
-                    throw IllegalStateException("Pemotongan audio dibatalkan.")
-                }
-                val count = min(chunkFrames, totalFrames - pos)
-                processor.renderChunk(decoded, null, params, pos, count, totalFrames, shortBuf)
-                val bb = ByteBuffer.wrap(byteBuf, 0, count * 4).order(ByteOrder.LITTLE_ENDIAN)
-                for (i in 0 until count * 2) bb.putShort(shortBuf[i])
-                os.write(byteBuf, 0, count * 4)
-                pos += count
-                onProgress(0.5f + (pos.toFloat() / totalFrames.toFloat()) * 0.5f)
-            }
-            os.flush()
-            os.close()
-            os = null
-            val savedUri = finalizeAudioOutput(context, target)
-            onProgress(1f)
-            Result.success(savedUri to fileName)
-        } catch (t: Throwable) {
-            runCatching { os?.close() }
-            cleanupAudioOutput(context, target)
-            Result.failure(t)
+        val fadeInFrames = (fadeInSec.coerceIn(0f, 10f) * STUDIO_SAMPLE_RATE).toInt().coerceAtMost(totalFrames / 2)
+        val fadeOutFrames = (fadeOutSec.coerceIn(0f, 10f) * STUDIO_SAMPLE_RATE).toInt().coerceAtMost(totalFrames / 2)
+        val outPcm = ShortArray(totalFrames * 2)
+        for (i in 0 until totalFrames) {
+            val gainIn = if (fadeInFrames > 0 && i < fadeInFrames) i.toFloat() / fadeInFrames else 1f
+            val rem = totalFrames - 1 - i
+            val gainOut = if (fadeOutFrames > 0 && rem < fadeOutFrames) rem.toFloat() / fadeOutFrames else 1f
+            val gain = min(gainIn, gainOut)
+            val srcIdx = (startFrame + i) * 2
+            outPcm[i * 2] = AudioPcmDecoder.softLimit((decoded.pcm[srcIdx] / 32768.0) * gain)
+            outPcm[i * 2 + 1] = AudioPcmDecoder.softLimit((decoded.pcm[srcIdx + 1] / 32768.0) * gain)
+            if (i % 16384 == 0) onProgress(0.5f + (i.toFloat() / totalFrames) * 0.45f)
         }
+        val res = AudioPcmDecoder.saveStereoWav(
+            context = context,
+            pcmInterleaved = outPcm,
+            totalFrames = totalFrames,
+            fileName = fileName,
+            subFolder = "LEMBATA_EDIT",
+            artist = "LEMBATA PRIME Video Editor",
+            album = "LEMBATA EDIT"
+        )
+        onProgress(1f)
+        res
     }
 
     /**
@@ -522,7 +504,7 @@ object MediaEditorEngine {
 
         val decodedList = mutableListOf<DecodedAudioTrack>()
         tracks.forEachIndexed { idx, item ->
-            val res = AudioMixerEngine.decodeTrack(
+            val res = AudioPcmDecoder.decodeTrack(
                 context = context,
                 uriString = item.uri,
                 title = item.displayName,
@@ -531,7 +513,7 @@ object MediaEditorEngine {
             decodedList.add(res.getOrElse { return@withContext Result.failure(it) })
         }
 
-        val maxFadeFrames = (crossfadeSec.coerceIn(0f, 5f) * MIX_SAMPLE_RATE).toInt()
+        val maxFadeFrames = (crossfadeSec.coerceIn(0f, 5f) * STUDIO_SAMPLE_RATE).toInt()
 
         // Precompute exact start frame for each track with equal-power overlap
         val startFrames = IntArray(decodedList.size)
@@ -553,7 +535,7 @@ object MediaEditorEngine {
         }
 
         val dataBytes = totalFrames.toLong() * 4L
-        val header = buildWavHeader(dataBytes, MIX_SAMPLE_RATE, 2, 16)
+        val header = buildWavHeader(dataBytes, STUDIO_SAMPLE_RATE, 2, 16)
         val chunkFrames = 2048
         val byteBuf = ByteArray(chunkFrames * 4)
 

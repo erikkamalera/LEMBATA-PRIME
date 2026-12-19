@@ -47,9 +47,7 @@ data class MusicPlayerState(
     val loudnessGain: Int = 0,
     val skipSilence: Boolean = false,
     val isMuted: Boolean = false,
-    val audioEffectsSupported: Boolean = false,
-    val mixParams: MixParams = MixParams(),
-    val mixPresetName: String = "Studio Flat"
+    val audioEffectsSupported: Boolean = false
 )
 
 @OptIn(UnstableApi::class)
@@ -59,22 +57,9 @@ class MusicController(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val liveMixProcessor = LiveMixAudioProcessor()
-
     val player: ExoPlayer = run {
         val appCtx = context.applicationContext
-        val renderersFactory = object : DefaultRenderersFactory(appCtx) {
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink {
-                return DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(liveMixProcessor))
-                    .build()
-            }
-        }
-        ExoPlayer.Builder(appCtx, renderersFactory)
+        ExoPlayer.Builder(appCtx)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -336,36 +321,7 @@ class MusicController(
         fxEngine.setLoudnessGain(v)
     }
 
-    /**
-     * Applies live mixing DSP directly to the currently playing song in real time.
-     * Bypasses legacy hardware AudioEffect while non-flat mix is active so audio matches
-     * the saved WAV export 100%.
-     */
-    fun updateLiveMixParams(params: MixParams, presetName: String = "Custom") {
-        liveMixProcessor.params = params
-        val isOriginal = params.isIdentity()
-        if (!isOriginal) {
-            fxEngine.setEnabled(false)
-        } else {
-            fxEngine.setEnabled(_state.value.eqEnabled)
-        }
-        val clampedSpeed = params.speed.coerceIn(0.5f, 2.5f)
-        if (player.playbackParameters.speed != clampedSpeed) {
-            player.playbackParameters = PlaybackParameters(clampedSpeed, _state.value.pitch)
-        }
-        _state.value = _state.value.copy(
-            mixParams = params,
-            mixPresetName = if (isOriginal) "Studio Flat" else presetName,
-            playbackSpeed = clampedSpeed
-        )
-    }
-
-    /**
-     * Restores the currently playing song back to its exact original unmodified audio
-     * (e.g., immediately after saving a mixed WAV copy).
-     */
-    fun resetLiveMix() {
-        liveMixProcessor.resetMix()
+    fun resetAudioEffects() {
         val flat = listOf(0f, 0f, 0f, 0f, 0f)
         player.playbackParameters = PlaybackParameters(1.0f, 1.0f)
         fxEngine.setEnabled(false)
@@ -374,8 +330,6 @@ class MusicController(
         fxEngine.setVirtualizer(0)
         fxEngine.setLoudnessGain(0)
         _state.value = _state.value.copy(
-            mixParams = MixParams(),
-            mixPresetName = "Studio Flat",
             playbackSpeed = 1.0f,
             pitch = 1.0f,
             eqPreset = "Normal",

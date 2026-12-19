@@ -200,11 +200,27 @@ fun HomeDashboardScreen(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text(
-                            text = FormatUtils.greetingForHour(isIndonesian),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFFB3E5FC)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = FormatUtils.greetingForHour(isIndonesian),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFB3E5FC)
+                            )
+                            Surface(
+                                color = Color.White.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(99.dp)
+                            ) {
+                                Text(
+                                    text = "STUDIO • HD",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = if (isIndonesian) "Pusat Hiburan Premium" else "Premium Media Hub",
@@ -213,8 +229,8 @@ fun HomeDashboardScreen(
                             maxLines = 2
                         )
                         Text(
-                            text = if (isIndonesian) "Video • Musik • Mixing • Studio EQ • YouTube"
-                            else "Video • Music • Mixing • Studio EQ • YouTube",
+                            text = if (isIndonesian) "Video Editor • Musik • Audio Studio • YouTube"
+                            else "Video Editor • Music • Audio Studio • YouTube",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.92f)
                         )
@@ -297,10 +313,10 @@ fun HomeDashboardScreen(
                 StatTile(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.Tune,
-                    label = "Mixing",
-                    value = "MIX",
+                    label = "Audio Studio",
+                    value = "PRO",
                     accent = ElectricBlue,
-                    onClick = { onNavigate(Routes.AUDIO_MIXER) }
+                    onClick = { onNavigate(Routes.AUDIO_STUDIO) }
                 )
                 StatTile(
                     modifier = Modifier.weight(1f),
@@ -321,7 +337,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Studio Potong & Gabung Video/Audio Banner
+        // Video Editor Banner
         item {
             Surface(
                 modifier = Modifier
@@ -354,12 +370,12 @@ fun HomeDashboardScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isIndonesian) "Studio Potong & Gabung" else "Trim & Merge Studio",
+                            text = "Video Editor",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (isIndonesian) "Potong & gabung video atau audio kualitas studio tanpa ubah file asli." else "Trim & merge video or audio cleanly without altering originals.",
+                            text = if (isIndonesian) "Editor pro multi-track: 32+ filter LUT, efek FX, keyframe, animasi, transisi & potong/gabung HD." else "Pro multi-track editor: 32+ LUT filters, FX, keyframes, animations, transitions & HD trim/merge.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -468,7 +484,8 @@ fun HomeDashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val shortcuts = listOf(
-                    Triple("Studio EQ", Icons.Default.GraphicEq, Routes.EQ_STUDIO),
+                    Triple("Video Editor", Icons.Default.ContentCut, Routes.MEDIA_EDITOR),
+                    Triple("Audio Studio", Icons.Default.GraphicEq, Routes.AUDIO_STUDIO),
                     Triple(if (isIndonesian) "Koleksi" else "Collections", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
                     Triple(if (isIndonesian) "Favorit ($favoritesCount)" else "Favorites ($favoritesCount)", Icons.Default.Favorite, Routes.FAVORITES),
                     Triple("Playlist", Icons.AutoMirrored.Filled.QueueMusic, Routes.PLAYLISTS),

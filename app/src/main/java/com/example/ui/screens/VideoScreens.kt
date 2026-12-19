@@ -27,8 +27,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -106,6 +108,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -133,12 +136,9 @@ import com.example.core.database.PlaylistEntity
 import com.example.core.util.FormatUtils
 import com.example.media.AudioEffectsEngine
 import com.example.media.AudioGenres
-import com.example.media.LiveMixAudioProcessor
-import com.example.media.MixParams
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.AudioGenreSheet
 import com.example.ui.components.ConfirmDeleteDialog
-import com.example.ui.components.LiveMixStudioSheet
 import com.example.ui.components.LuxuryEmptyState
 import com.example.ui.components.LuxuryTopBar
 import com.example.ui.components.MediaInfoDialog
@@ -196,13 +196,13 @@ fun VideoLibraryScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
             title = "VIDEO PLAYER",
-            subtitle = "${videos.size} video tersedia • Preview HD & Studio EQ",
+            subtitle = "${videos.size} video tersedia • Preview HD & Video Editor",
             actions = {
                 IconButton(
                     onClick = { onOpenEditor("TRIM_VIDEO", null) },
                     modifier = Modifier.testTag("video_open_editor_button")
                 ) {
-                    Icon(Icons.Default.ContentCut, contentDescription = "Potong & Gabung Video", tint = ext.goldAccent)
+                    Icon(Icons.Default.ContentCut, contentDescription = "Video Editor", tint = ext.goldAccent)
                 }
                 Box {
                     IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("video_sort_button")) {
@@ -610,6 +610,7 @@ fun VideoPlayerScreen(
     onAddToPlaylist: (Long, String) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onOpenDualDeckMixer: (MediaItemEntity) -> Unit = {},
+    onOpenEditor: (MediaItemEntity) -> Unit = {},
     onMixSaved: (savedUri: String, fileName: String) -> Unit = { _, _ -> },
     onShowMessage: (String) -> Unit = {}
 ) {
@@ -643,13 +644,7 @@ fun VideoPlayerScreen(
     var showPlaylist by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showGenreSheet by remember { mutableStateOf(false) }
-    var showLiveMixerSheet by remember { mutableStateOf(false) }
     var externalSubtitleUri by remember { mutableStateOf<Uri?>(null) }
-
-    // Real-time WYSIWYG Live Mixing processor attached directly to the playing video audio stream
-    val videoLiveMixProcessor = remember { LiveMixAudioProcessor() }
-    var liveMixParams by remember { mutableStateOf(MixParams()) }
-    var liveMixPreset by remember { mutableStateOf("Studio Flat") }
 
     // Live Music Genre / DSP Audio Effects attached to the video player audioSessionId
     val videoFxEngine = remember { AudioEffectsEngine() }
@@ -691,18 +686,7 @@ fun VideoPlayerScreen(
     }
 
     val exoPlayer = remember(currentVideo.uri, externalSubtitleUri) {
-        val renderersFactory = object : DefaultRenderersFactory(context) {
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink {
-                return DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(videoLiveMixProcessor))
-                    .build()
-            }
-        }
-        ExoPlayer.Builder(context, renderersFactory).build().apply {
+        ExoPlayer.Builder(context).build().apply {
             val builder = MediaItem.Builder().setUri(Uri.parse(currentVideo.uri))
             externalSubtitleUri?.let { subUri ->
                 val mime = if (subUri.toString().endsWith(".vtt", true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
@@ -726,9 +710,6 @@ fun VideoPlayerScreen(
     }
 
     val resetVideoLiveMix: () -> Unit = {
-        liveMixParams = MixParams()
-        liveMixPreset = "Studio Flat"
-        videoLiveMixProcessor.resetMix()
         speed = 1.0f
         pitch = 1.0f
         exoPlayer.playbackParameters = PlaybackParameters(1.0f, 1.0f)
@@ -932,13 +913,18 @@ fun VideoPlayerScreen(
                     Icon(Icons.Default.LockOpen, contentDescription = "Unlock screen", tint = ext.goldAccent)
                 }
             } else {
-                // Top Control Bar
+                // Top Control Bar with smooth cinema gradient scrim + notch safe-area
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .background(ObsidianBlack.copy(alpha = 0.75f))
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(ObsidianBlack.copy(alpha = 0.88f), Color.Transparent)
+                            )
+                        )
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onBack) {
@@ -953,7 +939,7 @@ fun VideoPlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "${currentIndex + 1}/${queue.size} • $repeatLabel • Genre: $activeGenre",
+                            "${currentIndex + 1}/${queue.size} • $repeatLabel • ${speed}x • $activeGenre",
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.goldAccent,
                             maxLines = 1,
@@ -968,6 +954,9 @@ fun VideoPlayerScreen(
                     }
                     IconButton(onClick = { onToggleFavorite(currentVideo) }) {
                         Icon(if (currentVideo.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = "Favorite", tint = ext.goldAccent)
+                    }
+                    IconButton(onClick = { shareMedia(context, currentVideo) }) {
+                        Icon(Icons.Default.Share, contentDescription = "Bagikan video", tint = Color.White)
                     }
                     IconButton(onClick = { showPlaylist = true }) {
                         Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Add to playlist", tint = Color.White)
@@ -1024,15 +1013,20 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                // Bottom Controls
+                // Bottom Controls with smooth cinema gradient scrim + gesture bar safe-area
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .background(ObsidianBlack.copy(alpha = 0.80f))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, ObsidianBlack.copy(alpha = 0.90f))
+                            )
+                        )
+                        .navigationBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    // Explicit Repeat, Genre Musik, and Bookmarks bar
+                    // Explicit Repeat, Mixing, Potong Video, Genre Musik, and Bookmarks bar
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1040,11 +1034,20 @@ fun VideoPlayerScreen(
                     ) {
                         item {
                             FilterChip(
-                                selected = !liveMixParams.isIdentity(),
-                                onClick = { showLiveMixerSheet = true },
-                                label = { Text(if (!liveMixParams.isIdentity()) "Mix: Aktif" else "Mixing", maxLines = 1) },
-                                leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                modifier = Modifier.testTag("video_live_mix_button")
+                                selected = false,
+                                onClick = { onOpenDualDeckMixer(currentVideo) },
+                                label = { Text("Audio Studio", maxLines = 1) },
+                                leadingIcon = { Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.testTag("video_audio_studio_button")
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = false,
+                                onClick = { onOpenEditor(currentVideo) },
+                                label = { Text("Potong", maxLines = 1) },
+                                leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.testTag("video_trim_chip")
                             )
                         }
                         item {
@@ -1101,7 +1104,12 @@ fun VideoPlayerScreen(
                             colors = SliderDefaults.colors(thumbColor = ext.goldAccent, activeTrackColor = ext.goldAccent),
                             modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                         )
-                        Text(FormatUtils.formatDuration(durationMs), style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        val remainMs = (durationMs - positionMs).coerceAtLeast(0L)
+                        Text(
+                            "-${FormatUtils.formatDuration(remainMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1339,41 +1347,7 @@ fun VideoPlayerScreen(
         )
     }
 
-    if (showLiveMixerSheet) {
-        LiveMixStudioSheet(
-            sourceMedia = currentVideo,
-            liveProcessor = videoLiveMixProcessor,
-            mixParams = liveMixParams,
-            activePreset = liveMixPreset,
-            isPlaying = isPlaying,
-            onParamsChange = { nextParams, preset ->
-                liveMixParams = nextParams
-                liveMixPreset = if (nextParams.isIdentity()) "Studio Flat" else preset
-                videoLiveMixProcessor.params = nextParams
-                if (!nextParams.isIdentity()) {
-                    videoFxEngine.setEnabled(false)
-                } else {
-                    videoFxEngine.setEnabled(eqEnabled)
-                }
-                val nextSpd = nextParams.speed.coerceIn(0.5f, 2.5f)
-                if (speed != nextSpd) {
-                    speed = nextSpd
-                    exoPlayer.playbackParameters = PlaybackParameters(nextSpd, pitch)
-                }
-            },
-            onResetMix = {
-                resetVideoLiveMix()
-                gestureHudText = "Audio asli kembali normal"
-            },
-            onMixSaved = { uri, name ->
-                gestureHudText = "Hasil mix tersimpan • Audio asli kembali normal"
-                onMixSaved(uri, name)
-            },
-            onOpenDualDeckStudio = { onOpenDualDeckMixer(currentVideo) },
-            onShowMessage = onShowMessage,
-            onDismiss = { showLiveMixerSheet = false }
-        )
-    }
+
 
     if (showInfo) MediaInfoDialog(currentVideo) { showInfo = false }
     if (showPlaylist) AddToPlaylistDialog(playlists, { onAddToPlaylist(it, currentVideo.uri) }, onCreatePlaylist) { showPlaylist = false }

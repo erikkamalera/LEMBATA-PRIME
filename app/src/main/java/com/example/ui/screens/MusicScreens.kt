@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,8 +20,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -86,6 +89,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -99,14 +104,11 @@ import com.example.R
 import com.example.core.database.MediaItemEntity
 import com.example.core.database.PlaylistEntity
 import com.example.core.util.FormatUtils
-import com.example.media.LiveMixAudioProcessor
-import com.example.media.MixParams
 import com.example.media.MusicPlayerState
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.AudioGenreSheet
 import com.example.ui.components.AudioVisualizerBars
 import com.example.ui.components.ConfirmDeleteDialog
-import com.example.ui.components.LiveMixStudioSheet
 import com.example.ui.components.LuxuryEmptyState
 import com.example.ui.components.LuxuryTopBar
 import com.example.ui.components.MediaInfoDialog
@@ -179,13 +181,13 @@ fun MusicLibraryScreen(
                     onClick = { onOpenEditor("TRIM_AUDIO", musicState.currentTrack) },
                     modifier = Modifier.testTag("music_open_editor_button")
                 ) {
-                    Icon(Icons.Default.ContentCut, contentDescription = "Potong & Gabung Audio", tint = ext.goldAccent)
+                    Icon(Icons.Default.ContentCut, contentDescription = "Video Editor", tint = ext.goldAccent)
                 }
                 IconButton(
                     onClick = { onOpenMixer(musicState.currentTrack) },
-                    modifier = Modifier.testTag("music_open_mixer_button")
+                    modifier = Modifier.testTag("music_open_audio_studio_button")
                 ) {
-                    Icon(Icons.Default.Tune, contentDescription = "Audio Mixing Studio", tint = ext.goldAccent)
+                    Icon(Icons.Default.Tune, contentDescription = "Audio Studio", tint = ext.goldAccent)
                 }
                 Box {
                     IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("music_sort_button")) {
@@ -564,18 +566,16 @@ fun NowPlayingScreen(
     onToggleMute: () -> Unit = {},
     onToggleSkipSilence: (Boolean) -> Unit = {},
     onRemoveFromQueue: (String) -> Unit,
+    onJumpToQueueIndex: (Int) -> Unit = {},
     onOpenMixer: (MediaItemEntity?) -> Unit = {},
-    liveMixProcessor: LiveMixAudioProcessor? = null,
-    onUpdateLiveMix: (MixParams, String) -> Unit = { _, _ -> },
-    onResetLiveMix: () -> Unit = {},
-    onMixSaved: (savedUri: String, fileName: String) -> Unit = { _, _ -> },
+    onOpenEditor: (MediaItemEntity?) -> Unit = {},
     onShowMessage: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val ext = LocalLembataColors.current
     val track = musicState.currentTrack
     var showQueue by remember { mutableStateOf(false) }
     var showEqDialog by remember { mutableStateOf(false) }
-    var showLiveMixSheet by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showSleepMenu by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
@@ -588,15 +588,26 @@ fun NowPlayingScreen(
         label = "disc_angle"
     )
 
+    val progressFraction = if (musicState.durationMs > 0L) {
+        (musicState.positionMs.toFloat() / musicState.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val remainingMs = (musicState.durationMs - musicState.positionMs).coerceAtLeast(0L)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background)
+                    listOf(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        MaterialTheme.colorScheme.surface,
+                        MaterialTheme.colorScheme.background
+                    )
                 )
             )
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -605,30 +616,73 @@ fun NowPlayingScreen(
             }
             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("NOW PLAYING", style = MaterialTheme.typography.labelMedium, color = ext.goldAccent)
-                Text("LEMBATA PRIME AUDIO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = listOfNotNull(
+                        "LEMBATA PRIME AUDIO",
+                        if (musicState.playbackSpeed != 1f) "${musicState.playbackSpeed}x" else null
+                    ).joinToString(" • "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             IconButton(onClick = { showQueue = true }) {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue")
             }
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(16.dp))
 
         Box(
-            modifier = Modifier
-                .size(240.dp)
-                .clip(CircleShape)
-                .border(3.dp, ext.goldAccent.copy(alpha = 0.7f), CircleShape)
-                .background(ObsidianBlack)
-                .rotate(if (musicState.isPlaying) angle else 0f),
+            modifier = Modifier.size(258.dp),
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_launcher_whale),
-                contentDescription = "Playing medallion artwork",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
+            val ringTrack = ext.goldAccent.copy(alpha = 0.16f)
+            val ringActive = ext.goldAccent
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val glowBrush = Brush.radialGradient(
+                    colors = listOf(ringActive.copy(alpha = 0.22f), Color.Transparent),
+                    radius = size.minDimension / 2f
+                )
+                drawCircle(brush = glowBrush)
+                val strokeWidth = 5.dp.toPx()
+                val pad = strokeWidth / 2f
+                drawArc(
+                    color = ringTrack,
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = androidx.compose.ui.geometry.Offset(pad, pad),
+                    size = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth),
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = ringActive,
+                    startAngle = -90f,
+                    sweepAngle = progressFraction * 360f,
+                    useCenter = false,
+                    topLeft = androidx.compose.ui.geometry.Offset(pad, pad),
+                    size = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth),
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(228.dp)
+                    .clip(CircleShape)
+                    .border(2.5.dp, ext.goldAccent.copy(alpha = 0.7f), CircleShape)
+                    .background(ObsidianBlack)
+                    .rotate(if (musicState.isPlaying) angle else 0f),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_launcher_whale),
+                    contentDescription = "Playing medallion artwork",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
         }
 
         Spacer(Modifier.height(20.dp))
@@ -665,7 +719,11 @@ fun NowPlayingScreen(
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(FormatUtils.formatDuration(musicState.positionMs), style = MaterialTheme.typography.labelMedium)
-            Text(FormatUtils.formatDuration(musicState.durationMs), style = MaterialTheme.typography.labelMedium)
+            Text(
+                "-${FormatUtils.formatDuration(remainingMs)} / ${FormatUtils.formatDuration(musicState.durationMs)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         Spacer(Modifier.height(16.dp))
@@ -793,14 +851,11 @@ fun NowPlayingScreen(
                 }
             }
             FilterChip(
-                selected = !musicState.mixParams.isIdentity(),
-                onClick = {
-                    if (track != null && liveMixProcessor != null) showLiveMixSheet = true
-                    else onOpenMixer(track)
-                },
-                label = { Text(if (!musicState.mixParams.isIdentity()) "Mix: Aktif" else "Mixing", maxLines = 1) },
+                selected = false,
+                onClick = { onOpenMixer(track) },
+                label = { Text("Audio Studio", maxLines = 1) },
                 leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp), tint = ext.goldAccent) },
-                modifier = Modifier.height(48.dp).testTag("now_playing_mixer_button")
+                modifier = Modifier.height(48.dp).testTag("now_playing_audio_studio_button")
             )
             FilterChip(
                 selected = musicState.skipSilence,
@@ -829,6 +884,12 @@ fun NowPlayingScreen(
             }
             IconButton(onClick = { showEqDialog = true }) {
                 Icon(Icons.Default.Equalizer, contentDescription = "Genre dan Equalizer", tint = ext.goldAccent)
+            }
+            IconButton(onClick = { onOpenEditor(track) }, modifier = Modifier.testTag("now_playing_trim_button")) {
+                Icon(Icons.Default.ContentCut, contentDescription = "Potong audio", tint = ext.goldAccent)
+            }
+            IconButton(onClick = { track?.let { shareMedia(context, it) } }) {
+                Icon(Icons.Default.Share, contentDescription = "Bagikan lagu")
             }
             IconButton(onClick = { if (track != null) showInfoDialog = true }) {
                 Icon(Icons.Default.Info, contentDescription = "Informasi lagu")
@@ -870,18 +931,62 @@ fun NowPlayingScreen(
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
             )
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(musicState.queue, key = { it.uri }) { item ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.navigationBarsPadding()
+            ) {
+                itemsIndexed(musicState.queue, key = { idx, it -> "${idx}_${it.uri}" }) { idx, item ->
+                    val isCurrent = track?.uri == item.uri
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                if (isCurrent) ext.goldAccent else ext.borderSubtle,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                onJumpToQueueIndex(idx)
+                                showQueue = false
+                            },
+                        color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(item.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(item.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = { onRemoveFromQueue(item.uri) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Remove from queue")
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.width(26.dp), contentAlignment = Alignment.Center) {
+                                if (isCurrent && musicState.isPlaying) {
+                                    AudioVisualizerBars(barCount = 3, barColor = ext.goldAccent, maxHeight = 16.dp)
+                                } else {
+                                    Text(
+                                        "${idx + 1}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isCurrent) ext.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    item.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isCurrent) ext.goldAccent else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${item.artist.ifBlank { "Unknown Artist" }} • ${FormatUtils.formatDuration(item.durationMs)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                            IconButton(onClick = { onRemoveFromQueue(item.uri) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Remove from queue")
+                            }
                         }
                     }
                 }
@@ -915,21 +1020,7 @@ fun NowPlayingScreen(
         )
     }
 
-    if (showLiveMixSheet && track != null && liveMixProcessor != null) {
-        LiveMixStudioSheet(
-            sourceMedia = track,
-            liveProcessor = liveMixProcessor,
-            mixParams = musicState.mixParams,
-            activePreset = musicState.mixPresetName,
-            isPlaying = musicState.isPlaying,
-            onParamsChange = onUpdateLiveMix,
-            onResetMix = onResetLiveMix,
-            onMixSaved = onMixSaved,
-            onOpenDualDeckStudio = { onOpenMixer(track) },
-            onShowMessage = onShowMessage,
-            onDismiss = { showLiveMixSheet = false }
-        )
-    }
+
 
     if (showInfoDialog && track != null) {
         MediaInfoDialog(track) { showInfoDialog = false }

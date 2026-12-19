@@ -101,7 +101,7 @@ import com.example.ui.Routes
 import com.example.ui.components.MiniMusicPlayerBar
 import com.example.ui.components.WhaleBrandHeader
 import com.example.ui.screens.AboutApplicationScreen
-import com.example.ui.screens.AudioMixerScreen
+import com.example.ui.screens.AudioStudioScreen
 import com.example.ui.screens.CleanupScreen
 import com.example.ui.screens.CollectionsScreen
 import com.example.ui.screens.DownloadManagerScreen
@@ -123,7 +123,6 @@ import com.example.ui.screens.ScannerScreen
 import com.example.ui.screens.SettingsCenterScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.StorageAnalyzerScreen
-import com.example.ui.screens.StudioConsoleScreen
 import com.example.ui.screens.SupportUsScreen
 import com.example.ui.screens.UniversalSearchScreen
 import com.example.ui.screens.UpdateCenterScreen
@@ -289,7 +288,7 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
             NavTab(Routes.HOME, "Beranda", "Home", Icons.Default.Home),
             NavTab(Routes.VIDEO, "Video", "Video", Icons.Default.VideoLibrary),
             NavTab(Routes.MUSIC, "Musik", "Music", Icons.Default.MusicNote),
-            NavTab(Routes.AUDIO_MIXER, "Mixing", "Mixing", Icons.Default.Tune),
+            NavTab(Routes.AUDIO_STUDIO, "Audio", "Audio Studio", Icons.Default.GraphicEq),
             NavTab(Routes.YOUTUBE, "YouTube", "YouTube", Icons.Default.OndemandVideo),
             NavTab(Routes.DOWNLOADS, "Unduhan", "Downloads", Icons.Default.Download)
         )
@@ -339,9 +338,8 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                     WhaleBrandHeader(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = ext.borderSubtle)
                     val drawerItems = listOf(
-                        Triple("Studio Potong & Gabung", Icons.Default.ContentCut, Routes.MEDIA_EDITOR),
-                        Triple("Audio Mixing Studio", Icons.Default.Tune, Routes.AUDIO_MIXER),
-                        Triple("Studio EQ Console", Icons.Default.GraphicEq, Routes.EQ_STUDIO),
+                        Triple("Video Editor", Icons.Default.ContentCut, Routes.MEDIA_EDITOR),
+                        Triple("Audio Studio", Icons.Default.GraphicEq, Routes.AUDIO_STUDIO),
                         Triple("Koleksi Saya", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
                         Triple("Favorit", Icons.Default.Favorite, Routes.FAVORITES),
                         Triple("Pencarian Universal", Icons.Default.Search, Routes.SEARCH),
@@ -587,7 +585,11 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                     onCreatePlaylist = { vm.createPlaylist(it, "Video") },
                                     onOpenDualDeckMixer = { src ->
                                         vm.setMixerInitialTrack(src)
-                                        navigateTo(Routes.AUDIO_MIXER)
+                                        navigateTo(Routes.AUDIO_STUDIO)
+                                    },
+                                    onOpenEditor = { src ->
+                                        vm.setEditorInitial("TRIM_VIDEO", src)
+                                        navigateTo(Routes.MEDIA_EDITOR)
                                     },
                                     onMixSaved = { _, fileName ->
                                         vm.scanDeviceMedia(incremental = true)
@@ -618,7 +620,7 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 },
                                 onOpenMixer = { tr ->
                                     vm.setMixerInitialTrack(tr)
-                                    navigateTo(Routes.AUDIO_MIXER)
+                                    navigateTo(Routes.AUDIO_STUDIO)
                                 },
                                 onOpenEditor = { mode, media ->
                                     vm.setEditorInitial(mode, media)
@@ -649,54 +651,24 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onToggleMute = vm::toggleMusicMute,
                                 onToggleSkipSilence = vm::setMusicSkipSilence,
                                 onRemoveFromQueue = { vm.musicController.removeFromQueue(it) },
+                                onJumpToQueueIndex = { idx ->
+                                    if (musicState.queue.isNotEmpty()) {
+                                        vm.musicController.playQueue(musicState.queue, idx.coerceIn(musicState.queue.indices))
+                                    }
+                                },
                                 onOpenMixer = { tr ->
                                     vm.setMixerInitialTrack(tr)
-                                    navigateTo(Routes.AUDIO_MIXER)
+                                    navigateTo(Routes.AUDIO_STUDIO)
                                 },
-                                liveMixProcessor = vm.musicController.liveMixProcessor,
-                                onUpdateLiveMix = { p, preset -> vm.musicController.updateLiveMixParams(p, preset) },
-                                onResetLiveMix = { vm.musicController.resetLiveMix() },
-                                onMixSaved = { _, fileName ->
-                                    vm.scanDeviceMedia(incremental = true)
-                                    vm.showMessage("Hasil mix tersimpan ($fileName). Audio asli kembali semula.")
+                                onOpenEditor = { tr ->
+                                    vm.setEditorInitial("TRIM_AUDIO", tr)
+                                    navigateTo(Routes.MEDIA_EDITOR)
                                 },
                                 onShowMessage = vm::showMessage
                             )
-                            Routes.EQ_STUDIO -> StudioConsoleScreen(
-                                musicState = musicState,
+                            Routes.AUDIO_STUDIO -> AudioStudioScreen(
                                 audioTracks = audioTracks,
-                                onBack = {
-                                    backStack = emptyList()
-                                    currentRoute = Routes.HOME
-                                },
-                                onToggleEq = { vm.musicController.setEqEnabled(it) },
-                                onSelectGenre = vm::selectGenre,
-                                onChangeBand = { idx, f -> vm.musicController.setBandFactor(idx, f) },
-                                onChangeBass = { vm.applyEq(musicState.eqPreset, it, musicState.virtualizer) },
-                                onChangeVirtualizer = { vm.applyEq(musicState.eqPreset, musicState.bassBoost, it) },
-                                onChangeLoudness = { vm.musicController.setLoudnessGain(it) },
-                                onChangeVolume = { vm.musicController.setVolume(it) },
-                                onChangeSpeed = { vm.musicController.setSpeed(it) },
-                                onChangePitch = { vm.musicController.setPitch(it) },
-                                onPlayPause = { vm.musicController.togglePlayPause() },
-                                onPrev = { vm.musicController.previous() },
-                                onNext = { vm.musicController.next() },
-                                onRewind = { vm.musicController.seekBy(-10_000L) },
-                                onForward = { vm.musicController.seekBy(10_000L) },
-                                onToggleShuffle = { vm.musicController.toggleShuffle() },
-                                onSetRepeatMode = { vm.musicController.setRepeatMode(it) },
-                                onToggleSkipSilence = vm::setMusicSkipSilence,
-                                onSetSleepTimer = { vm.musicController.setSleepTimerMinutes(it) },
-                                onPlayTrack = { list, idx -> vm.musicController.playQueue(list, idx) },
-                                onOpenMixer = {
-                                    vm.setMixerInitialTrack(musicState.currentTrack)
-                                    navigateTo(Routes.AUDIO_MIXER)
-                                }
-                            )
-                            Routes.AUDIO_MIXER -> AudioMixerScreen(
-                                audioTracks = audioTracks,
-                                videoTracks = videos,
-                                initialTrack = mixerInitialTrack ?: musicState.currentTrack ?: activeVideo,
+                                initialTrack = mixerInitialTrack ?: musicState.currentTrack,
                                 onBack = {
                                     vm.setMixerInitialTrack(null)
                                     goBack()
@@ -704,25 +676,21 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onPauseMainPlayer = {
                                     if (musicState.isPlaying) vm.musicController.togglePlayPause()
                                 },
-                                onResetMainPlayerMix = {
-                                    vm.musicController.resetLiveMix()
-                                },
-                                onMixSaved = { _, fileName ->
-                                    vm.scanDeviceMedia(incremental = true)
-                                    vm.showMessage("Hasil mix tersimpan: Music/LEMBATA_MIX/$fileName • Audio asli kembali semula.")
-                                },
-                                onPlaySavedMix = { savedUri, fileName ->
+                                onPlayExportedAudio = { savedUri, fileName, album ->
                                     val tempEntity = com.example.core.database.MediaItemEntity(
                                         uri = savedUri,
                                         mediaStoreId = System.currentTimeMillis(),
                                         type = MediaType.AUDIO,
                                         displayName = fileName,
                                         mimeType = "audio/wav",
-                                        artist = "LEMBATA PRIME Studio Mixer",
-                                        album = "LEMBATA MIX"
+                                        artist = "LEMBATA PRIME Audio Studio",
+                                        album = album
                                     )
                                     vm.musicController.playQueue(listOf(tempEntity), 0)
                                     navigateTo(Routes.NOW_PLAYING)
+                                },
+                                onMediaLibraryUpdated = {
+                                    vm.scanDeviceMedia(incremental = true)
                                 },
                                 onShowMessage = vm::showMessage
                             )
@@ -750,7 +718,7 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                         type = if (isVid) MediaType.VIDEO else MediaType.AUDIO,
                                         displayName = fileName,
                                         mimeType = if (isVid) "video/mp4" else "audio/wav",
-                                        artist = "LEMBATA PRIME Studio Editor",
+                                        artist = "LEMBATA PRIME Video Editor",
                                         album = "LEMBATA EDIT"
                                     )
                                     if (isVid) {
@@ -778,7 +746,10 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onToggleWatchLater = vm::toggleYouTubeWatchLater,
                                 onOpenSupportUs = { navigateTo(Routes.SUPPORT_US) },
                                 onOpenDownloadManager = { navigateTo(Routes.DOWNLOADS) },
-                                onRecordOfflineDownload = vm::recordYouTubeOfflineEntry
+                                onRecordOfflineDownload = vm::recordYouTubeOfflineEntry,
+                                onPauseBackgroundMusic = {
+                                    if (musicState.isPlaying) vm.musicController.togglePlayPause()
+                                }
                             )
                             Routes.SUPPORT_US -> SupportUsScreen(
                                 state = supportState,
@@ -801,9 +772,15 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                             Routes.DOWNLOADS -> DownloadManagerScreen(
                                 downloads = downloads,
                                 storageStats = storageStats,
+                                studioMedia = allMedia,
                                 onOpenYouTube = {
                                     backStack = emptyList()
                                     currentRoute = Routes.YOUTUBE
+                                },
+                                onOpenStudioMedia = openAnyMedia,
+                                onOpenEditor = {
+                                    vm.setEditorInitial("TRIM_VIDEO", null)
+                                    navigateTo(Routes.MEDIA_EDITOR)
                                 },
                                 onDelete = vm::removeDownload
                             )

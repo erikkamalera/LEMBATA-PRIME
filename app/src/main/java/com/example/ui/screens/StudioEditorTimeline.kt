@@ -1,0 +1,564 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.CopyAll
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.media.EditorClip
+import com.example.media.StudioPresets
+import com.example.media.StudioProjectState
+import com.example.media.formatStudioTimecode
+import com.example.ui.components.VideoThumbnailImage
+import kotlin.math.abs
+import kotlin.math.sin
+
+private val TimelineBg = Color(0xFF0C111B)
+private val TimelineLaneBg = Color(0xFF131B29)
+private val TimelineAccent = Color(0xFF00B4D8)
+private val TimelineGold = Color(0xFFFFC857)
+private val TimelineTextColor = Color(0xFFFF7B54)
+private val TimelineStickerColor = Color(0xFF06D6A0)
+
+@Composable
+internal fun StudioEditorTimeline(
+    project: StudioProjectState,
+    globalPositionMs: Long,
+    audioWaveform: FloatArray? = null,
+    onSeekGlobal: (Long) -> Unit,
+    onSelectClip: (Int) -> Unit,
+    onAddClip: () -> Unit,
+    onSplitClip: () -> Unit,
+    onDuplicateClip: () -> Unit,
+    onDeleteClip: () -> Unit,
+    onMoveClipLeft: () -> Unit,
+    onMoveClipRight: () -> Unit,
+    onOpenTransition: (Int) -> Unit,
+    onOpenAudioTab: () -> Unit,
+    onOpenTextTab: () -> Unit,
+    onOpenStickerTab: () -> Unit,
+    onOpenEffectTab: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeClip = project.selectedClip
+    val scrollState = rememberScrollState()
+    val totalMs = project.totalDurationMs.coerceAtLeast(1000L)
+    var zoomFactor by remember { mutableFloatStateOf(1f) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(TimelineBg)
+    ) {
+        // Quick Clip Actions Bar + Zoom Controls
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TimelineActionChip(
+                icon = Icons.Default.ContentCut,
+                label = "Bagi",
+                enabled = activeClip != null && activeClip.trimmedDurationMs > 1200L,
+                onClick = onSplitClip,
+                tag = "timeline_split"
+            )
+            TimelineActionChip(
+                icon = Icons.Default.CopyAll,
+                label = "Duplikat",
+                enabled = activeClip != null,
+                onClick = onDuplicateClip,
+                tag = "timeline_duplicate"
+            )
+            TimelineActionChip(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                label = "Kiri",
+                enabled = project.selectedClipIndex > 0,
+                onClick = onMoveClipLeft,
+                tag = "timeline_move_left"
+            )
+            TimelineActionChip(
+                icon = Icons.AutoMirrored.Filled.ArrowForward,
+                label = "Kanan",
+                enabled = project.selectedClipIndex < project.clips.lastIndex,
+                onClick = onMoveClipRight,
+                tag = "timeline_move_right"
+            )
+            TimelineActionChip(
+                icon = Icons.Default.Delete,
+                label = "Hapus",
+                enabled = activeClip != null,
+                tint = Color(0xFFFF595E),
+                onClick = onDeleteClip,
+                tag = "timeline_delete"
+            )
+            TimelineActionChip(
+                icon = Icons.Default.Add,
+                label = "Klip",
+                enabled = true,
+                tint = TimelineAccent,
+                onClick = onAddClip,
+                tag = "timeline_add_clip_chip"
+            )
+            TimelineActionChip(
+                icon = Icons.Default.ZoomOut,
+                label = "-",
+                enabled = zoomFactor > 0.65f,
+                onClick = { zoomFactor = (zoomFactor - 0.2f).coerceAtLeast(0.6f) },
+                tag = "timeline_zoom_out"
+            )
+            TimelineActionChip(
+                icon = Icons.Default.ZoomIn,
+                label = "+",
+                enabled = zoomFactor < 2.2f,
+                onClick = { zoomFactor = (zoomFactor + 0.2f).coerceAtMost(2.2f) },
+                tag = "timeline_zoom_in"
+            )
+        }
+
+        // Interactive Global Scrubbing Bar (Frame-Accurate Multi-Clip Seek)
+        if (project.clips.isNotEmpty()) {
+            Slider(
+                value = globalPositionMs.toFloat().coerceIn(0f, totalMs.toFloat()),
+                onValueChange = { onSeekGlobal(it.toLong()) },
+                valueRange = 0f..totalMs.toFloat(),
+                colors = SliderDefaults.colors(
+                    thumbColor = TimelineGold,
+                    activeTrackColor = TimelineAccent,
+                    inactiveTrackColor = Color(0xFF1E293B)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .padding(horizontal = 12.dp)
+                    .testTag("timeline_scrub_slider")
+            )
+        }
+
+        // Scrollable Multi-Track Timeline
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scrollState)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                val clipCountWidth = (project.clips.sumOf { (clipCardWidthDp(it, zoomFactor)).toDouble() }.toFloat() + 140f).coerceAtLeast(360f)
+                // 1. Timecode ruler
+                Row(
+                    modifier = Modifier
+                        .width(clipCountWidth.dp)
+                        .height(15.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val stepCount = (clipCountWidth / 72f).toInt().coerceAtLeast(4)
+                    val msPerStep = totalMs / stepCount
+                    for (i in 0..stepCount) {
+                        Column(modifier = Modifier.width(72.dp)) {
+                            Text(
+                                text = formatStudioTimecode(msPerStep * i).dropLast(2),
+                                color = Color(0xFF64748B),
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+
+                // 2. Video Clip Track
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    project.clips.forEachIndexed { idx, clip ->
+                        val isSelected = idx == project.selectedClipIndex
+                        VideoClipTrackCard(
+                            clip = clip,
+                            zoomFactor = zoomFactor,
+                            isSelected = isSelected,
+                            onClick = { onSelectClip(idx) }
+                        )
+                        if (idx < project.clips.lastIndex) {
+                            val hasTransition = clip.transitionToNextId != "none"
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (hasTransition) TimelineGold else Color(0xFF233044))
+                                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                                    .clickable { onOpenTransition(idx) }
+                                    .testTag("timeline_transition_$idx"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.SwapHoriz,
+                                    contentDescription = "Atur transisi",
+                                    tint = if (hasTransition) Color.Black else Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(52.dp)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TimelineLaneBg)
+                            .border(1.dp, TimelineAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .clickable { onAddClip() }
+                            .testTag("timeline_add_clip_box"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Tambah klip", tint = TimelineAccent, modifier = Modifier.size(24.dp))
+                    }
+                }
+
+                // 3. Audio Track (waveform strip + fade + beat markers)
+                val audio = project.audioTrack
+                val audioWidth = (clipCountWidth - 30f).coerceAtLeast(280f)
+                Box(
+                    modifier = Modifier
+                        .width(audioWidth.dp)
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (audio != null) Color(0xFF0A2E45) else TimelineLaneBg)
+                        .border(
+                            1.dp,
+                            if (audio != null) TimelineAccent.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.08f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable { onOpenAudioTab() }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (audio != null) {
+                        WaveformMiniBars(
+                            modifier = Modifier.fillMaxSize().padding(vertical = 4.dp),
+                            color = TimelineAccent.copy(alpha = 0.56f),
+                            realPeaks = audioWaveform,
+                            beatBpm = audio.beatBpm,
+                            totalDurationMs = totalMs,
+                            fadeInSec = audio.fadeInSec,
+                            fadeOutSec = audio.fadeOutSec
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = TimelineAccent, modifier = Modifier.size(14.dp))
+                            Text(
+                                buildString {
+                                    append(audio.name)
+                                    append(" • ${(audio.volume * 100).toInt()}%")
+                                    if (audio.beatBpm > 0) append(" • ${audio.beatBpm} BPM")
+                                    if (audio.voiceIsolation) append(" • ISO")
+                                },
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(13.dp))
+                            Text("+ Tambah Musik / Voiceover / Beat Marker", color = Color(0xFF94A3B8), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+
+                // 4. Overlay Tracks Row
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OverlayTrackPill(
+                        icon = Icons.Default.TextFields,
+                        label = if (project.textOverlays.isEmpty()) "+ Teks" else "${project.textOverlays.size} Teks",
+                        active = project.textOverlays.isNotEmpty(),
+                        color = TimelineTextColor,
+                        onClick = onOpenTextTab
+                    )
+                    OverlayTrackPill(
+                        icon = Icons.Default.EmojiEmotions,
+                        label = if (project.stickerOverlays.isEmpty()) "+ Stiker" else "${project.stickerOverlays.size} Stiker",
+                        active = project.stickerOverlays.isNotEmpty(),
+                        color = TimelineStickerColor,
+                        onClick = onOpenStickerTab
+                    )
+                    val activeFx = StudioPresets.effectById(project.effectId)
+                    OverlayTrackPill(
+                        icon = Icons.Default.AutoAwesome,
+                        label = if (project.effectId == "none") "+ Efek FX" else activeFx.name,
+                        active = project.effectId != "none",
+                        color = TimelineGold,
+                        onClick = onOpenEffectTab
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun clipCardWidthDp(clip: EditorClip, zoomFactor: Float = 1f): Int {
+    val secs = (clip.trimmedDurationMs / 1000f).coerceIn(1f, 30f)
+    return ((72f + secs * 6f) * zoomFactor).toInt().coerceIn(72, 280)
+}
+
+@Composable
+private fun VideoClipTrackCard(
+    clip: EditorClip,
+    zoomFactor: Float,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val w = clipCardWidthDp(clip, zoomFactor).dp
+    Box(
+        modifier = Modifier
+            .width(w)
+            .height(54.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF1A2433))
+            .border(
+                width = if (isSelected) 2.2.dp else 1.dp,
+                color = if (isSelected) TimelineGold else Color.White.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable { onClick() }
+    ) {
+        VideoThumbnailImage(
+            videoUri = clip.uri,
+            contentDescription = clip.name,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = if (isSelected) 0.18f else 0.36f))
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Surface(color = Color.Black.copy(alpha = 0.7f), shape = RoundedCornerShape(4.dp)) {
+                Text(
+                    formatStudioTimecode(clip.trimmedDurationMs),
+                    color = Color.White,
+                    fontSize = 8.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                )
+            }
+            if (clip.speed != 1f) {
+                Surface(color = TimelineAccent.copy(alpha = 0.9f), shape = RoundedCornerShape(4.dp)) {
+                    Text(
+                        "${String.format("%.1f", clip.speed)}x",
+                        color = Color.Black,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            if (clip.keyframeEnabled) {
+                Surface(color = TimelineGold.copy(alpha = 0.95f), shape = RoundedCornerShape(4.dp)) {
+                    Text(
+                        "◆",
+                        color = Color.Black,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                    )
+                }
+            }
+        }
+        Text(
+            text = clip.name,
+            color = Color.White,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 5.dp, vertical = 3.dp)
+        )
+        if (isSelected) {
+            Box(Modifier.align(Alignment.CenterStart).width(5.dp).fillMaxHeight().background(TimelineGold))
+            Box(Modifier.align(Alignment.CenterEnd).width(5.dp).fillMaxHeight().background(TimelineGold))
+        }
+    }
+}
+
+@Composable
+private fun TimelineActionChip(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    tint: Color = Color.White,
+    onClick: () -> Unit,
+    tag: String
+) {
+    Surface(
+        shape = RoundedCornerShape(99.dp),
+        color = if (enabled) Color(0xFF1A2436) else Color(0xFF111722),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .height(34.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .border(1.dp, if (enabled) tint.copy(alpha = 0.35f) else Color.Transparent, RoundedCornerShape(99.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = if (enabled) tint else Color.Gray, modifier = Modifier.size(14.dp))
+            Text(label, color = if (enabled) Color.White else Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun OverlayTrackPill(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (active) color.copy(alpha = 0.2f) else TimelineLaneBg,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .height(28.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, if (active) color.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = if (active) color else Color(0xFF94A3B8), modifier = Modifier.size(12.dp))
+            Text(label, color = if (active) Color.White else Color(0xFF94A3B8), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun WaveformMiniBars(
+    modifier: Modifier,
+    color: Color,
+    realPeaks: FloatArray? = null,
+    beatBpm: Int = 0,
+    totalDurationMs: Long = 10_000L,
+    fadeInSec: Float = 0f,
+    fadeOutSec: Float = 0f
+) {
+    val heights = remember(realPeaks) {
+        if (realPeaks != null && realPeaks.isNotEmpty()) {
+            realPeaks.toList()
+        } else {
+            List(64) { i -> 0.22f + 0.78f * abs(sin(i * 0.65f + 0.3f)) }
+        }
+    }
+    Canvas(modifier = modifier) {
+        val count = heights.size
+        val step = size.width / count
+        val midY = size.height / 2f
+        val totalSec = (totalDurationMs / 1000f).coerceAtLeast(1f)
+        heights.forEachIndexed { idx, h ->
+            val tSec = (idx.toFloat() / count) * totalSec
+            val inGain = if (fadeInSec > 0.05f) (tSec / fadeInSec).coerceIn(0.18f, 1f) else 1f
+            val outGain = if (fadeOutSec > 0.05f) ((totalSec - tSec) / fadeOutSec).coerceIn(0.18f, 1f) else 1f
+            val env = minOf(inGain, outGain)
+            val x = idx * step + step / 2f
+            val halfH = (size.height * h * env) / 2f
+            drawLine(
+                color = color,
+                start = Offset(x, midY - halfH),
+                end = Offset(x, midY + halfH),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+        // Auto Beat Marker ticks (●)
+        if (beatBpm in 60..200) {
+            val beatIntervalMs = (60_000f / beatBpm)
+            var t = beatIntervalMs
+            while (t < totalDurationMs && t < 180_000f) {
+                val x = (t / totalDurationMs.toFloat()).coerceIn(0f, 1f) * size.width
+                drawCircle(
+                    color = Color(0xFFFFC857),
+                    radius = 2.6.dp.toPx(),
+                    center = Offset(x, size.height - 3.dp.toPx())
+                )
+                t += beatIntervalMs
+            }
+        }
+    }
+}
+

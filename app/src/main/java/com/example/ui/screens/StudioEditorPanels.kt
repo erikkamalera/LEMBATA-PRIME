@@ -1,0 +1,771 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.media.EditorAdjustments
+import com.example.media.EditorAudioTrackState
+import com.example.media.EditorClip
+import com.example.media.EditorFilterCategory
+import com.example.media.EditorSpeedCurve
+import com.example.media.EditorStickerPreset
+import com.example.media.EditorVoicePreset
+import com.example.media.StudioPresets
+import com.example.media.StudioProjectState
+import com.example.media.StudioToolTab
+import com.example.media.formatStudioTimecode
+import com.example.media.toComposeColor
+
+internal val PanelSurface = Color(0xFF101723)
+internal val PanelCard = Color(0xFF182233)
+internal val PanelAccent = Color(0xFF00B4D8)
+internal val PanelGold = Color(0xFFFFC857)
+internal val PanelMuted = Color(0xFF94A3B8)
+
+@Composable
+internal fun StudioToolDock(
+    selectedTab: StudioToolTab,
+    onSelectTab: (StudioToolTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0A0F18))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        StudioToolTab.entries.forEach { tab ->
+            val active = tab == selectedTab
+            val icon = when (tab) {
+                StudioToolTab.EDIT -> Icons.Default.ContentCut
+                StudioToolTab.AUDIO -> Icons.Default.MusicNote
+                StudioToolTab.TEXT -> Icons.Default.TextFields
+                StudioToolTab.STICKER -> Icons.Default.EmojiEmotions
+                StudioToolTab.FILTER -> Icons.Default.ColorLens
+                StudioToolTab.ADJUST -> Icons.Default.Tune
+                StudioToolTab.EFFECT -> Icons.Default.AutoAwesome
+                StudioToolTab.ANIMATION -> Icons.Default.Animation
+                StudioToolTab.TRANSITION -> Icons.Default.SwapHoriz
+                StudioToolTab.RATIO -> Icons.Default.AspectRatio
+                StudioToolTab.OVERLAY -> Icons.Default.Layers
+                StudioToolTab.EXPORT -> Icons.Default.Download
+            }
+            Box(
+                modifier = Modifier
+                    .width(64.dp)
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (active) PanelAccent.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable { onSelectTab(tab) }
+                    .testTag("studio_tab_${tab.name.lowercase()}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Icon(icon, contentDescription = tab.label, tint = if (active) PanelAccent else Color.White.copy(alpha = 0.78f), modifier = Modifier.size(20.dp))
+                    Text(
+                        text = tab.label,
+                        color = if (active) PanelAccent else Color(0xFFCBD5E1),
+                        fontSize = 10.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+                if (tab.badge != null) {
+                    Surface(
+                        color = if (tab.badge == "PRO") PanelGold else Color(0xFF06D6A0),
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp)
+                    ) {
+                        Text(
+                            tab.badge,
+                            color = Color.Black,
+                            fontSize = 6.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun StudioEditPanel(
+    clip: EditorClip?,
+    playheadMs: Long = 0L,
+    onUpdateClip: ((EditorClip) -> EditorClip) -> Unit,
+    onAddClip: () -> Unit,
+    onSplitClip: () -> Unit,
+    onDuplicateClip: () -> Unit,
+    onSetTrimStartHere: () -> Unit = {},
+    onSetTrimEndHere: () -> Unit = {}
+) {
+    if (clip == null) {
+        EmptyPanelHint("Pilih atau tambahkan klip video terlebih dahulu.", "Tambah Klip", onAddClip)
+        return
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Trim Range Slider
+        val maxDur = clip.originalDurationMs.coerceAtLeast(1000L).toFloat()
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Potong Klip (Trim)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${formatStudioTimecode(clip.trimStartMs)} → ${formatStudioTimecode(clip.trimEndMs)}",
+                color = PanelAccent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        RangeSlider(
+            value = clip.trimStartMs.toFloat().coerceIn(0f, maxDur)..clip.trimEndMs.toFloat().coerceIn(0f, maxDur),
+            onValueChange = { range ->
+                val s = range.start.toLong().coerceAtLeast(0L)
+                val e = range.endInclusive.toLong().coerceAtLeast(s + 300L).coerceAtMost(clip.originalDurationMs)
+                onUpdateClip { it.copy(trimStartMs = s, trimEndMs = e) }
+            },
+            valueRange = 0f..maxDur,
+            colors = SliderDefaults.colors(thumbColor = PanelGold, activeTrackColor = PanelAccent)
+        )
+
+        // Speed & Curve
+        StudioLabeledSlider(
+            label = "Kecepatan (${String.format("%.2f", clip.speed)}x)",
+            value = clip.speed,
+            range = 0.25f..4f,
+            onValueChange = { v -> onUpdateClip { it.copy(speed = v) } }
+        )
+        Text("Speed Curve (CapCut Pro)", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            EditorSpeedCurve.entries.forEach { curve ->
+                StudioPillChip(
+                    label = curve.label,
+                    selected = clip.speedCurve == curve,
+                    isPro = curve.isPremium,
+                    onClick = { onUpdateClip { it.copy(speedCurve = curve, speed = curve.avgMultiplier) } }
+                )
+            }
+        }
+
+        // Volume
+        StudioLabeledSlider(
+            label = "Volume Klip (${(clip.volume * 100).toInt()}%)",
+            value = clip.volume,
+            range = 0f..2f,
+            onValueChange = { v -> onUpdateClip { it.copy(volume = v, isMuted = v <= 0.01f) } }
+        )
+
+        // Transform & playhead trim buttons
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StudioSmallActionButton(Icons.Default.ContentCut, "Bagi di Playhead") { onSplitClip() }
+            StudioSmallActionButton(Icons.Default.Refresh, "Set Awal") { onSetTrimStartHere() }
+            StudioSmallActionButton(Icons.Default.Refresh, "Set Akhir") { onSetTrimEndHere() }
+            StudioSmallActionButton(Icons.Default.Flip, if (clip.flipH) "Mirror H ✓" else "Mirror H") { onUpdateClip { it.copy(flipH = !it.flipH) } }
+            StudioSmallActionButton(Icons.Default.RotateRight, "Putar 90°") { onUpdateClip { it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) } }
+            StudioSmallActionButton(Icons.Default.Add, "Duplikat") { onDuplicateClip() }
+            StudioSmallActionButton(Icons.Default.Refresh, "Reset Klip") {
+                onUpdateClip {
+                    it.copy(
+                        trimStartMs = 0L,
+                        trimEndMs = it.originalDurationMs,
+                        speed = 1f,
+                        speedCurve = EditorSpeedCurve.NORMAL,
+                        volume = 1f,
+                        isMuted = false,
+                        flipH = false,
+                        rotationDeg = 0f,
+                        keyframeEnabled = false
+                    )
+                }
+            }
+        }
+
+        // Keyframe Motion 2026 Pro
+        Surface(color = PanelCard, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("◆ Keyframe Motion (Zoom & Pan)", color = PanelGold, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text("Gerakan kamera halus otomatis dari awal ke akhir klip.", color = PanelMuted, fontSize = 9.5.sp)
+                    }
+                    Switch(
+                        checked = clip.keyframeEnabled,
+                        onCheckedChange = { en -> onUpdateClip { it.copy(keyframeEnabled = en) } },
+                        colors = SwitchDefaults.colors(checkedTrackColor = PanelGold)
+                    )
+                }
+                if (clip.keyframeEnabled) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            StudioLabeledSlider("Zoom Awal (${String.format("%.2f", clip.kfStartScale)}x)", clip.kfStartScale, 0.8f..1.8f) { v ->
+                                onUpdateClip { it.copy(kfStartScale = v) }
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            StudioLabeledSlider("Zoom Akhir (${String.format("%.2f", clip.kfEndScale)}x)", clip.kfEndScale, 0.8f..1.8f) { v ->
+                                onUpdateClip { it.copy(kfEndScale = v) }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            StudioLabeledSlider("Pan Awal X", clip.kfStartOffsetX, -0.5f..0.5f) { v ->
+                                onUpdateClip { it.copy(kfStartOffsetX = v) }
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            StudioLabeledSlider("Pan Akhir X", clip.kfEndOffsetX, -0.5f..0.5f) { v ->
+                                onUpdateClip { it.copy(kfEndOffsetX = v) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun StudioAudioPanel(
+    audioTrack: EditorAudioTrackState?,
+    mergeAudioCount: Int,
+    onPickBackgroundAudio: () -> Unit,
+    onRemoveAudio: () -> Unit,
+    onUpdateAudio: ((EditorAudioTrackState) -> EditorAudioTrackState) -> Unit,
+    onAddMergeAudio: () -> Unit,
+    onOpenExportAudio: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (audioTrack == null) {
+            EmptyPanelHint("Tambahkan musik latar, sound effect, atau lagu untuk digabung & dipotong.", "+ Pilih Musik / Audio", onPickBackgroundAudio)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onAddMergeAudio, modifier = Modifier.weight(1f).height(44.dp)) {
+                    Text("Gabung Audio ($mergeAudioCount)", color = PanelAccent, fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = onOpenExportAudio, modifier = Modifier.weight(1f).height(44.dp)) {
+                    Text("Ekstrak WAV", color = PanelGold, fontSize = 11.sp)
+                }
+            }
+        } else {
+            Surface(color = PanelCard, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = PanelAccent, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(audioTrack.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${formatStudioTimecode(audioTrack.trimStartMs)} → ${formatStudioTimecode(audioTrack.trimEndMs)}", color = PanelMuted, fontSize = 10.sp)
+                    }
+                    IconButton(onClick = onPickBackgroundAudio) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Ganti audio", tint = PanelAccent)
+                    }
+                    IconButton(onClick = onRemoveAudio) {
+                        Icon(Icons.Default.Delete, contentDescription = "Hapus audio", tint = Color(0xFFFF595E))
+                    }
+                }
+            }
+            val maxDur = audioTrack.originalDurationMs.coerceAtLeast(1000L).toFloat()
+            RangeSlider(
+                value = audioTrack.trimStartMs.toFloat().coerceIn(0f, maxDur)..audioTrack.trimEndMs.toFloat().coerceIn(0f, maxDur),
+                onValueChange = { r ->
+                    val s = r.start.toLong().coerceAtLeast(0L)
+                    val e = r.endInclusive.toLong().coerceAtLeast(s + 300L).coerceAtMost(audioTrack.originalDurationMs)
+                    onUpdateAudio { it.copy(trimStartMs = s, trimEndMs = e) }
+                },
+                valueRange = 0f..maxDur,
+                colors = SliderDefaults.colors(thumbColor = PanelGold, activeTrackColor = PanelAccent)
+            )
+            StudioLabeledSlider("Volume Musik (${(audioTrack.volume * 100).toInt()}%)", audioTrack.volume, 0f..1.5f) { v ->
+                onUpdateAudio { it.copy(volume = v) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Fade In (${String.format("%.1f", audioTrack.fadeInSec)}d)", audioTrack.fadeInSec, 0f..5f) { v ->
+                        onUpdateAudio { it.copy(fadeInSec = v) }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Fade Out (${String.format("%.1f", audioTrack.fadeOutSec)}d)", audioTrack.fadeOutSec, 0f..5f) { v ->
+                        onUpdateAudio { it.copy(fadeOutSec = v) }
+                    }
+                }
+            }
+            StudioLabeledSlider("Crossfade Gabung Audio (${String.format("%.1f", audioTrack.crossfadeSec)}d)", audioTrack.crossfadeSec, 0f..5f) { v ->
+                onUpdateAudio { it.copy(crossfadeSec = v) }
+            }
+            Text("Preset Karakter Suara", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                EditorVoicePreset.entries.forEach { vp ->
+                    StudioPillChip(vp.label, audioTrack.voicePreset == vp, vp != EditorVoicePreset.ORIGINAL) {
+                        onUpdateAudio { it.copy(voicePreset = vp) }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("Isolasi Vokal & Redam Bising", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Fokuskan dialog/vokal agar lebih jernih.", color = PanelMuted, fontSize = 9.5.sp)
+                }
+                Switch(
+                    checked = audioTrack.voiceIsolation,
+                    onCheckedChange = { iso -> onUpdateAudio { it.copy(voiceIsolation = iso) } },
+                    colors = SwitchDefaults.colors(checkedTrackColor = PanelAccent)
+                )
+            }
+            StudioLabeledSlider("Auto Ducking Musik (${(audioTrack.autoDucking * 100).toInt()}%)", audioTrack.autoDucking, 0f..0.85f) { v ->
+                onUpdateAudio { it.copy(autoDucking = v) }
+            }
+            Text("Auto Beat Marker (Cut on Beat)", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0 to "Off", 90 to "90 BPM", 105 to "105 BPM", 120 to "120 BPM", 135 to "135 BPM", 150 to "150 BPM").forEach { (bpm, label) ->
+                    StudioPillChip(label, audioTrack.beatBpm == bpm, bpm > 0) {
+                        onUpdateAudio { it.copy(beatBpm = bpm) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun StudioTextPanel(
+    project: StudioProjectState,
+    onAddTextClick: () -> Unit,
+    onSelectText: (String) -> Unit,
+    onUpdateSelectedText: ((com.example.media.EditorTextOverlay) -> com.example.media.EditorTextOverlay) -> Unit,
+    onDeleteText: (String) -> Unit
+) {
+    val selected = project.textOverlays.firstOrNull { it.id == project.selectedTextId }
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onAddTextClick,
+                colors = ButtonDefaults.buttonColors(containerColor = PanelAccent, contentColor = Color.Black),
+                modifier = Modifier.height(40.dp).testTag("studio_add_text_btn")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Tambah Teks", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                project.textOverlays.forEach { tx ->
+                    StudioPillChip(
+                        label = tx.text.take(12),
+                        selected = tx.id == project.selectedTextId,
+                        onClick = { onSelectText(tx.id) }
+                    )
+                }
+            }
+        }
+        if (selected != null) {
+            Text("Gaya Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.example.media.EditorTextStyle.entries.forEach { st ->
+                    StudioPillChip(st.label, selected.style == st, false) {
+                        onUpdateSelectedText { it.copy(style = st) }
+                    }
+                }
+            }
+            Text("Warna Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                StudioPresets.textColorPalette.forEach { hex ->
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(hex.toComposeColor())
+                            .border(
+                                width = if (selected.colorHex == hex) 2.5.dp else 1.dp,
+                                color = if (selected.colorHex == hex) PanelAccent else Color.White.copy(alpha = 0.35f),
+                                shape = CircleShape
+                            )
+                            .clickable { onUpdateSelectedText { it.copy(colorHex = hex) } }
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { onDeleteText(selected.id) }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Hapus teks", tint = Color(0xFFFF595E))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Ukuran (${selected.fontSizeSp.toInt()}sp)", selected.fontSizeSp, 12f..46f) { v ->
+                        onUpdateSelectedText { it.copy(fontSizeSp = v) }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Rotasi (${selected.rotationDeg.toInt()}°)", selected.rotationDeg, -45f..45f) { v ->
+                        onUpdateSelectedText { it.copy(rotationDeg = v) }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Opasitas (${(selected.opacity * 100).toInt()}%)", selected.opacity, 0.2f..1f) { v ->
+                        onUpdateSelectedText { it.copy(opacity = v) }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Spasi (${String.format("%.1f", selected.letterSpacingSp)})", selected.letterSpacingSp, 0f..6f) { v ->
+                        onUpdateSelectedText { it.copy(letterSpacingSp = v) }
+                    }
+                }
+            }
+            val totalMs = project.totalDurationMs.coerceAtLeast(1000L).toFloat()
+            Text(
+                "Durasi Tampil: ${formatStudioTimecode(selected.startMs)} → ${formatStudioTimecode(selected.endMs.coerceAtMost(totalMs.toLong()))}",
+                color = PanelAccent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            RangeSlider(
+                value = selected.startMs.toFloat().coerceIn(0f, totalMs)..selected.endMs.toFloat().coerceIn(0f, totalMs),
+                onValueChange = { r ->
+                    val s = r.start.toLong().coerceAtLeast(0L)
+                    val e = r.endInclusive.toLong().coerceAtLeast(s + 400L)
+                    onUpdateSelectedText { it.copy(startMs = s, endMs = e) }
+                },
+                valueRange = 0f..totalMs,
+                colors = SliderDefaults.colors(thumbColor = PanelGold, activeTrackColor = PanelAccent)
+            )
+            Text("Geser teks langsung di layar preview untuk mengatur posisinya.", color = PanelMuted, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+internal fun StudioStickerPanel(
+    project: StudioProjectState,
+    onAddSticker: (EditorStickerPreset) -> Unit,
+    onUpdateSelectedSticker: ((com.example.media.EditorStickerOverlay) -> com.example.media.EditorStickerOverlay) -> Unit,
+    onDeleteSticker: (String) -> Unit
+) {
+    val selected = project.stickerOverlays.firstOrNull { it.id == project.selectedStickerId }
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("Badge Premium", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StudioPresets.stickers.filter { it.isBadge }.forEach { preset ->
+                Surface(
+                    color = preset.badgeBgHex.toComposeColor(),
+                    shape = RoundedCornerShape(99.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(99.dp)).clickable { onAddSticker(preset) }
+                ) {
+                    Text(
+                        preset.content,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+        Text("Stiker & Emoji", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StudioPresets.stickers.filter { !it.isBadge }.forEach { preset ->
+                Surface(
+                    color = PanelCard,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).clickable { onAddSticker(preset) }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(preset.content, fontSize = 24.sp)
+                    }
+                }
+            }
+        }
+        if (selected != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Ukuran (${String.format("%.1f", selected.scale)}x)", selected.scale, 0.5f..2.6f) { v ->
+                        onUpdateSelectedSticker { it.copy(scale = v) }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Opasitas (${(selected.opacity * 100).toInt()}%)", selected.opacity, 0.2f..1f) { v ->
+                        onUpdateSelectedSticker { it.copy(opacity = v) }
+                    }
+                }
+                IconButton(onClick = { onDeleteSticker(selected.id) }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Hapus stiker", tint = Color(0xFFFF595E))
+                }
+            }
+            StudioLabeledSlider("Rotasi (${selected.rotationDeg.toInt()}°)", selected.rotationDeg, -60f..60f) { v ->
+                onUpdateSelectedSticker { it.copy(rotationDeg = v) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun StudioFilterPanel(
+    selectedFilterId: String,
+    intensity: Float,
+    onSelectFilter: (String) -> Unit,
+    onIntensityChange: (Float) -> Unit,
+    onApplyAutoEnhance: (com.example.media.EditorAutoEnhancePreset) -> Unit
+) {
+    var category by remember { mutableStateOf(EditorFilterCategory.ALL) }
+    val filtered = remember(category) {
+        if (category == EditorFilterCategory.ALL) StudioPresets.filters
+        else StudioPresets.filters.filter { it.id == "normal" || it.category == category }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        // 1-Tap Auto Enhance Pro Bar
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("AUTO PRO:", color = PanelGold, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+            com.example.media.EditorAutoEnhancePreset.entries.forEach { preset ->
+                StudioPillChip(preset.label, selectedFilterId == preset.filterId, true) {
+                    onApplyAutoEnhance(preset)
+                }
+            }
+        }
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            EditorFilterCategory.entries.forEach { cat ->
+                StudioPillChip(cat.label, category == cat, false) { category = cat }
+            }
+        }
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            filtered.forEach { preset ->
+                val active = preset.id == selectedFilterId
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.width(68.dp).clickable { onSelectFilter(preset.id) }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(preset.previewColor.toComposeColor(), preset.previewColor.toComposeColor().copy(alpha = 0.55f))
+                                )
+                            )
+                            .border(
+                                width = if (active) 2.5.dp else 1.dp,
+                                color = if (active) PanelGold else Color.White.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(12.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(preset.name.take(2).uppercase(), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                        if (preset.isPremium) {
+                            Surface(color = PanelGold, shape = RoundedCornerShape(4.dp), modifier = Modifier.align(Alignment.TopEnd).padding(3.dp)) {
+                                Text("PRO", color = Color.Black, fontSize = 6.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 2.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(preset.name, color = if (active) PanelGold else Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (selectedFilterId != "normal") {
+            StudioLabeledSlider("Intensitas Filter (${(intensity * 100).toInt()}%)", intensity, 0f..1f, onIntensityChange)
+        }
+    }
+}
+
+@Composable
+internal fun StudioAdjustPanel(
+    adjustments: EditorAdjustments,
+    onChange: (EditorAdjustments) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Color Grading Pro", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Reset Semua",
+                color = PanelAccent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { onChange(EditorAdjustments()) }.padding(4.dp)
+            )
+        }
+        Text("Split-Tone Grading", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.example.media.EditorSplitTonePreset.entries.forEach { st ->
+                StudioPillChip(st.label, adjustments.splitTone == st, st != com.example.media.EditorSplitTonePreset.NEUTRAL) {
+                    onChange(adjustments.copy(splitTone = st))
+                }
+            }
+        }
+        StudioLabeledSlider("Exposure (${(adjustments.exposure * 100).toInt()})", adjustments.exposure, -0.8f..0.8f) { onChange(adjustments.copy(exposure = it)) }
+        StudioLabeledSlider("Kecerahan (${(adjustments.brightness * 100).toInt()})", adjustments.brightness, -0.7f..0.7f) { onChange(adjustments.copy(brightness = it)) }
+        StudioLabeledSlider("Kontras (${(adjustments.contrast * 100).toInt()})", adjustments.contrast, -0.6f..0.8f) { onChange(adjustments.copy(contrast = it)) }
+        StudioLabeledSlider("Saturasi (${(adjustments.saturation * 100).toInt()})", adjustments.saturation, -1f..1f) { onChange(adjustments.copy(saturation = it)) }
+        StudioLabeledSlider("Vibrance (${(adjustments.vibrance * 100).toInt()})", adjustments.vibrance, -1f..1f) { onChange(adjustments.copy(vibrance = it)) }
+        StudioLabeledSlider("Suhu / Warmth (${(adjustments.warmth * 100).toInt()})", adjustments.warmth, -1f..1f) { onChange(adjustments.copy(warmth = it)) }
+        StudioLabeledSlider("Tint (${(adjustments.tint * 100).toInt()})", adjustments.tint, -1f..1f) { onChange(adjustments.copy(tint = it)) }
+        StudioLabeledSlider("Highlight (${(adjustments.highlights * 100).toInt()})", adjustments.highlights, -1f..1f) { onChange(adjustments.copy(highlights = it)) }
+        StudioLabeledSlider("Shadow (${(adjustments.shadows * 100).toInt()})", adjustments.shadows, -1f..1f) { onChange(adjustments.copy(shadows = it)) }
+        StudioLabeledSlider("Sharpen (${(adjustments.sharpen * 100).toInt()}%)", adjustments.sharpen, 0f..1f) { onChange(adjustments.copy(sharpen = it)) }
+        StudioLabeledSlider("Fade (${(adjustments.fade * 100).toInt()}%)", adjustments.fade, 0f..1f) { onChange(adjustments.copy(fade = it)) }
+        StudioLabeledSlider("Vignette (${(adjustments.vignette * 100).toInt()}%)", adjustments.vignette, 0f..1f) { onChange(adjustments.copy(vignette = it)) }
+    }
+}
+
+@Composable
+internal fun StudioLabeledSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column {
+        Text(label, color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = PanelGold,
+                activeTrackColor = PanelAccent,
+                inactiveTrackColor = Color(0xFF233044)
+            ),
+            modifier = Modifier.height(28.dp)
+        )
+    }
+}
+
+@Composable
+internal fun StudioPillChip(
+    label: String,
+    selected: Boolean,
+    isPro: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(99.dp),
+        color = if (selected) PanelAccent else PanelCard,
+        modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .border(1.dp, if (selected) PanelAccent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(99.dp))
+            .clickable { onClick() }
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, color = if (selected) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (isPro) {
+                Text("★", color = if (selected) Color(0xFF5A3E00) else PanelGold, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun StudioSmallActionButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Surface(
+        color = PanelCard,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.height(40.dp).clip(RoundedCornerShape(10.dp)).clickable { onClick() }
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(icon, contentDescription = label, tint = PanelAccent, modifier = Modifier.size(16.dp))
+            Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+internal fun EmptyPanelHint(message: String, buttonLabel: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(message, color = PanelMuted, fontSize = 11.sp)
+        Button(
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(containerColor = PanelAccent, contentColor = Color.Black),
+            modifier = Modifier.height(42.dp)
+        ) {
+            Text(buttonLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
