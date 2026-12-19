@@ -1,0 +1,717 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import com.example.R
+import com.example.core.database.MediaItemEntity
+import com.example.core.database.PlaylistEntity
+import com.example.core.util.FormatUtils
+import com.example.media.MusicPlayerState
+import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.AudioVisualizerBars
+import com.example.ui.components.LuxuryEmptyState
+import com.example.ui.components.LuxuryTopBar
+import com.example.ui.components.MediaInfoDialog
+import com.example.ui.theme.EmeraldGreen
+import com.example.ui.theme.LocalLembataColors
+import com.example.ui.theme.ObsidianBlack
+
+@Composable
+fun MusicLibraryScreen(
+    tracks: List<MediaItemEntity>,
+    recentlyPlayed: List<MediaItemEntity>,
+    mostPlayed: List<MediaItemEntity>,
+    musicState: MusicPlayerState,
+    eqPresets: List<String>,
+    playlists: List<PlaylistEntity>,
+    onScanNow: () -> Unit,
+    onPlayQueue: (List<MediaItemEntity>, Int) -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    onToggleFavorite: (MediaItemEntity) -> Unit,
+    onApplyEq: (String, Int, Int) -> Unit,
+    onAddToPlaylist: (Long, String) -> Unit,
+    onCreatePlaylist: (String) -> Unit
+) {
+    val ext = LocalLembataColors.current
+    val tabs = listOf("Lagu", "Artis", "Album", "Terbaru", "Populer", "Favorit", "EQ")
+    var selectedTab by remember { mutableStateOf("Lagu") }
+    var search by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
+    var playlistTarget by remember { mutableStateOf<MediaItemEntity?>(null) }
+
+    val activeTracks = remember(tracks, recentlyPlayed, mostPlayed, selectedTab, search) {
+        var list = when (selectedTab) {
+            "Terbaru" -> recentlyPlayed.filter { it.type == "AUDIO" }
+            "Populer" -> mostPlayed.filter { it.type == "AUDIO" }
+            "Favorit" -> tracks.filter { it.isFavorite }
+            else -> tracks
+        }
+        if (search.isNotBlank()) {
+            list = list.filter {
+                it.displayName.contains(search, true) || it.artist.contains(search, true) || it.album.contains(search, true)
+            }
+        }
+        list
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        LuxuryTopBar(
+            title = "MUSIC PLAYER",
+            subtitle = "${tracks.size} lagu • Hi-Fi Audio Engine",
+            actions = {
+                IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("music_search_toggle")) {
+                    Icon(Icons.Default.Search, contentDescription = "Search music", tint = ext.goldAccent)
+                }
+                if (tracks.isNotEmpty()) {
+                    IconButton(onClick = { onPlayQueue(tracks.shuffled(), 0); onOpenNowPlaying() }) {
+                        Icon(Icons.Default.Shuffle, contentDescription = "Shuffle all", tint = ext.goldAccent)
+                    }
+                }
+            }
+        )
+
+        if (showSearch) {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("Cari lagu, artis, atau album...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(14.dp)
+            )
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(tabs) { t ->
+                FilterChip(selected = selectedTab == t, onClick = { selectedTab = t }, label = { Text(t) })
+            }
+        }
+
+        when (selectedTab) {
+            "EQ" -> EqualizerPanel(musicState, eqPresets, onApplyEq)
+            "Artis" -> {
+                val groups = tracks.groupBy { it.artist.ifBlank { "Unknown Artist" } }.entries.sortedBy { it.key }
+                if (groups.isEmpty()) {
+                    LuxuryEmptyState(Icons.Default.MusicNote, "Belum ada artis", "Pindai musik perangkat Anda terlebih dahulu.", "Pindai Musik", onScanNow)
+                } else {
+                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(groups) { entry ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, ext.borderSubtle, RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onPlayQueue(entry.value, 0); onOpenNowPlaying() },
+                                color = MaterialTheme.colorScheme.surface
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier.size(44.dp).clip(CircleShape).background(ext.goldAccent.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = ext.goldAccent)
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(entry.key, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${entry.value.size} lagu", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Icon(Icons.Default.PlayArrow, contentDescription = "Play artist", tint = ext.goldAccent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "Album" -> {
+                val groups = tracks.groupBy { it.album.ifBlank { "Unknown Album" } }.entries.sortedBy { it.key }
+                if (groups.isEmpty()) {
+                    LuxuryEmptyState(Icons.Default.MusicNote, "Belum ada album", "Pindai musik perangkat Anda terlebih dahulu.", "Pindai Musik", onScanNow)
+                } else {
+                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(groups) { entry ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, ext.borderSubtle, RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onPlayQueue(entry.value, 0); onOpenNowPlaying() },
+                                color = MaterialTheme.colorScheme.surface
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(EmeraldGreen.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = EmeraldGreen)
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(entry.key, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${entry.value.size} lagu", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Icon(Icons.Default.PlayArrow, contentDescription = "Play album", tint = ext.goldAccent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                if (activeTracks.isEmpty()) {
+                    LuxuryEmptyState(
+                        Icons.Default.MusicNote,
+                        "Belum ada musik lokal",
+                        "Mendukung MP3, AAC, M4A, FLAC, WAV, OGG, OPUS, dan lainnya sesuai decoder perangkat.",
+                        "Pindai Musik",
+                        onScanNow
+                    )
+                } else {
+                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        itemsIndexed(activeTracks, key = { _, it -> it.uri }) { idx, track ->
+                            val isCurrent = musicState.currentTrack?.uri == track.uri
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(
+                                        1.dp,
+                                        if (isCurrent) ext.goldAccent else ext.borderSubtle,
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        onPlayQueue(activeTracks, idx)
+                                        onOpenNowPlaying()
+                                    },
+                                color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(ext.goldAccent.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isCurrent && musicState.isPlaying) {
+                                            AudioVisualizerBars(barCount = 4, barColor = ext.goldAccent, maxHeight = 20.dp)
+                                        } else {
+                                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = ext.goldAccent)
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            track.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (isCurrent) ext.goldAccent else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${track.artist.ifBlank { "Unknown Artist" }} • ${FormatUtils.formatDuration(track.durationMs)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(onClick = { playlistTarget = track }) {
+                                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Add to playlist")
+                                    }
+                                    IconButton(onClick = { onToggleFavorite(track) }) {
+                                        Icon(
+                                            if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                            contentDescription = "Favorite",
+                                            tint = ext.goldAccent
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    playlistTarget?.let { target ->
+        AddToPlaylistDialog(
+            playlists = playlists,
+            onPick = { onAddToPlaylist(it, target.uri) },
+            onCreateNew = { onCreatePlaylist(it) },
+            onDismiss = { playlistTarget = null }
+        )
+    }
+}
+
+@Composable
+private fun EqualizerPanel(
+    musicState: MusicPlayerState,
+    presets: List<String>,
+    onApplyEq: (String, Int, Int) -> Unit
+) {
+    val ext = LocalLembataColors.current
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, ext.borderSubtle, RoundedCornerShape(20.dp)),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Equalizer, contentDescription = null, tint = ext.goldAccent)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Equalizer & Efek Audio", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(
+                        text = if (musicState.audioEffectsSupported) "Efek audio perangkat keras aktif pada sesi pemutaran ini."
+                        else "Putar lagu terlebih dahulu untuk mengaktifkan efek equalizer perangkat.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(presets) { p ->
+                            FilterChip(
+                                selected = musicState.eqPreset == p,
+                                onClick = { onApplyEq(p, musicState.bassBoost, musicState.virtualizer) },
+                                label = { Text(p) }
+                            )
+                        }
+                    }
+                    Column {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Bass Boost", style = MaterialTheme.typography.labelLarge)
+                            Text("${musicState.bassBoost / 10}%", style = MaterialTheme.typography.labelMedium, color = ext.goldAccent)
+                        }
+                        Slider(
+                            value = musicState.bassBoost.toFloat(),
+                            onValueChange = { onApplyEq(musicState.eqPreset, it.toInt(), musicState.virtualizer) },
+                            valueRange = 0f..1000f,
+                            colors = SliderDefaults.colors(thumbColor = ext.goldAccent, activeTrackColor = ext.goldAccent)
+                        )
+                    }
+                    Column {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Virtualizer", style = MaterialTheme.typography.labelLarge)
+                            Text("${musicState.virtualizer / 10}%", style = MaterialTheme.typography.labelMedium, color = ext.goldAccent)
+                        }
+                        Slider(
+                            value = musicState.virtualizer.toFloat(),
+                            onValueChange = { onApplyEq(musicState.eqPreset, musicState.bassBoost, it.toInt()) },
+                            valueRange = 0f..1000f,
+                            colors = SliderDefaults.colors(thumbColor = ext.goldAccent, activeTrackColor = ext.goldAccent)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NowPlayingScreen(
+    musicState: MusicPlayerState,
+    eqPresets: List<String>,
+    onBack: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onSetRepeatMode: (Int) -> Unit = {},
+    onSetSpeed: (Float) -> Unit,
+    onSetSleepTimer: (Int) -> Unit,
+    onToggleFavorite: (MediaItemEntity) -> Unit,
+    onApplyEq: (String, Int, Int) -> Unit,
+    onRemoveFromQueue: (String) -> Unit
+) {
+    val ext = LocalLembataColors.current
+    val track = musicState.currentTrack
+    var showQueue by remember { mutableStateOf(false) }
+    var showEqDialog by remember { mutableStateOf(false) }
+    var showSpeedMenu by remember { mutableStateOf(false) }
+    var showSleepMenu by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+
+    val rotationTransition = rememberInfiniteTransition(label = "disc_spin")
+    val angle by rotationTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "disc_angle"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background)
+                )
+            )
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ext.goldAccent)
+            }
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("NOW PLAYING", style = MaterialTheme.typography.labelMedium, color = ext.goldAccent)
+                Text("LEMBATA PRIME AUDIO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = { showQueue = true }) {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue")
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+
+        Box(
+            modifier = Modifier
+                .size(240.dp)
+                .clip(CircleShape)
+                .border(3.dp, ext.goldAccent.copy(alpha = 0.7f), CircleShape)
+                .background(ObsidianBlack)
+                .rotate(if (musicState.isPlaying) angle else 0f),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_launcher_whale),
+                contentDescription = "Playing medallion artwork",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+
+        Spacer(Modifier.height(20.dp))
+        if (musicState.isPlaying) {
+            AudioVisualizerBars(barCount = 18, barColor = ext.goldAccent, maxHeight = 32.dp)
+        } else {
+            Spacer(Modifier.height(32.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+
+        Text(
+            text = track?.displayName ?: "Tidak ada lagu dipilih",
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = track?.artist?.ifBlank { "Unknown Artist" } ?: "LEMBATA PRIME",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        Slider(
+            value = musicState.positionMs.toFloat().coerceIn(0f, musicState.durationMs.coerceAtLeast(1L).toFloat()),
+            onValueChange = { onSeek(it.toLong()) },
+            valueRange = 0f..musicState.durationMs.coerceAtLeast(1L).toFloat(),
+            colors = SliderDefaults.colors(thumbColor = ext.goldAccent, activeTrackColor = ext.goldAccent),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(FormatUtils.formatDuration(musicState.positionMs), style = MaterialTheme.typography.labelMedium)
+            Text(FormatUtils.formatDuration(musicState.durationMs), style = MaterialTheme.typography.labelMedium)
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onToggleShuffle) {
+                Icon(
+                    Icons.Default.Shuffle,
+                    contentDescription = "Shuffle",
+                    tint = if (musicState.shuffleEnabled) ext.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onPrevious) {
+                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(34.dp))
+            }
+            IconButton(
+                onClick = onTogglePlay,
+                modifier = Modifier
+                    .size(72.dp)
+                    .background(ext.goldAccent, CircleShape)
+                    .testTag("now_playing_toggle_button")
+            ) {
+                Icon(
+                    if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = "Play or pause",
+                    tint = ObsidianBlack,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+            IconButton(onClick = onNext) {
+                Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(34.dp))
+            }
+            IconButton(onClick = onCycleRepeat) {
+                Icon(
+                    if (musicState.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                    contentDescription = "Repeat",
+                    tint = if (musicState.repeatMode != Player.REPEAT_MODE_OFF) ext.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Explicit playback mode selector (Sekali -> Lanjut / Ulang 1 / Ulang Semua + Acak / Berurutan)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp)
+        ) {
+            item {
+                FilterChip(
+                    selected = !musicState.shuffleEnabled,
+                    onClick = { if (musicState.shuffleEnabled) onToggleShuffle() },
+                    label = { Text("Berurutan", maxLines = 1) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = musicState.shuffleEnabled,
+                    onClick = { if (!musicState.shuffleEnabled) onToggleShuffle() },
+                    label = { Text("Acak", maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = musicState.repeatMode == Player.REPEAT_MODE_OFF,
+                    onClick = { onSetRepeatMode(Player.REPEAT_MODE_OFF) },
+                    label = { Text("Sekali → Lanjut", maxLines = 1) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = musicState.repeatMode == Player.REPEAT_MODE_ONE,
+                    onClick = { onSetRepeatMode(Player.REPEAT_MODE_ONE) },
+                    label = { Text("Ulang 1", maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Default.RepeatOne, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = musicState.repeatMode == Player.REPEAT_MODE_ALL,
+                    onClick = { onSetRepeatMode(Player.REPEAT_MODE_ALL) },
+                    label = { Text("Ulang Semua", maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            IconButton(onClick = { track?.let(onToggleFavorite) }) {
+                Icon(
+                    if (track?.isFavorite == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = "Favorite",
+                    tint = ext.goldAccent
+                )
+            }
+            IconButton(onClick = { showEqDialog = true }) {
+                Icon(Icons.Default.Equalizer, contentDescription = "Equalizer")
+            }
+            IconButton(onClick = { if (track != null) showInfoDialog = true }) {
+                Icon(Icons.Default.Info, contentDescription = "Informasi lagu")
+            }
+            Box {
+                IconButton(onClick = { showSpeedMenu = true }) {
+                    Icon(Icons.Default.Speed, contentDescription = "Speed")
+                }
+                DropdownMenu(expanded = showSpeedMenu, onDismissRequest = { showSpeedMenu = false }) {
+                    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { s ->
+                        DropdownMenuItem(text = { Text("${s}x") }, onClick = { onSetSpeed(s); showSpeedMenu = false })
+                    }
+                }
+            }
+            Box {
+                IconButton(onClick = { showSleepMenu = true }) {
+                    Icon(Icons.Default.Bedtime, contentDescription = "Sleep timer", tint = if (musicState.sleepTimerRemainingSec > 0) ext.goldAccent else MaterialTheme.colorScheme.onSurface)
+                }
+                DropdownMenu(expanded = showSleepMenu, onDismissRequest = { showSleepMenu = false }) {
+                    listOf(0 to "Nonaktif", 15 to "15 menit", 30 to "30 menit", 60 to "60 menit").forEach { (m, l) ->
+                        DropdownMenuItem(text = { Text(l) }, onClick = { onSetSleepTimer(m); showSleepMenu = false })
+                    }
+                }
+            }
+        }
+        if (musicState.sleepTimerRemainingSec > 0) {
+            Text(
+                "Sleep timer: ${FormatUtils.formatDuration(musicState.sleepTimerRemainingSec * 1000L)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = ext.goldAccent
+            )
+        }
+    }
+
+    if (showQueue) {
+        ModalBottomSheet(onDismissRequest = { showQueue = false }) {
+            Text(
+                "Antrean Pemutaran (${musicState.queue.size})",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+            )
+            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(musicState.queue, key = { it.uri }) { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { onRemoveFromQueue(item.uri) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Remove from queue")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEqDialog) {
+        AlertDialog(
+            onDismissRequest = { showEqDialog = false },
+            title = { Text("Equalizer") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    eqPresets.chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { preset ->
+                                FilterChip(
+                                    selected = musicState.eqPreset == preset,
+                                    onClick = { onApplyEq(preset, musicState.bassBoost, musicState.virtualizer) },
+                                    label = { Text(preset, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
+                    Text("Bass Boost: ${musicState.bassBoost / 10}%")
+                    Slider(value = musicState.bassBoost.toFloat(), onValueChange = { onApplyEq(musicState.eqPreset, it.toInt(), musicState.virtualizer) }, valueRange = 0f..1000f)
+                    Text("Virtualizer: ${musicState.virtualizer / 10}%")
+                    Slider(value = musicState.virtualizer.toFloat(), onValueChange = { onApplyEq(musicState.eqPreset, musicState.bassBoost, it.toInt()) }, valueRange = 0f..1000f)
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showEqDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent)) {
+                    Text("Selesai", color = ObsidianBlack)
+                }
+            }
+        )
+    }
+
+    if (showInfoDialog && track != null) {
+        MediaInfoDialog(track) { showInfoDialog = false }
+    }
+}

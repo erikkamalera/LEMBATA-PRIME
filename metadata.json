@@ -1,0 +1,6 @@
+{
+  "name": "LEMBATA PRIME",
+  "description": "Premium all-in-one multimedia entertainment app with Smart Gallery, Media3 Video & Music Players, official YouTube Center, Download Manager, Smart Scanner, Universal Search, and Storage Analyzer. Created by Erik Kamalera.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
