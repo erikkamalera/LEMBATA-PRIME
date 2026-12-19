@@ -7,6 +7,7 @@ object Routes {
     const val MUSIC = "music"
     const val EQ_STUDIO = "eq_studio"
     const val AUDIO_MIXER = "audio_mixer"
+    const val MEDIA_EDITOR = "media_editor"
     const val YOUTUBE = "youtube"
     const val DOWNLOADS = "downloads"
 

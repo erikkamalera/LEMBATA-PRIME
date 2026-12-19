@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Feedback
@@ -109,6 +110,7 @@ import com.example.ui.screens.FeedbackCenterScreen
 import com.example.ui.screens.GalleryScreen
 import com.example.ui.screens.HelpCenterScreen
 import com.example.ui.screens.HomeDashboardScreen
+import com.example.ui.screens.MediaEditorScreen
 import com.example.ui.screens.MusicLibraryScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
@@ -187,6 +189,8 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
     val activePhotoList by vm.activePhotoList.collectAsStateWithLifecycle()
     val activePhotoIndex by vm.activePhotoIndex.collectAsStateWithLifecycle()
     val mixerInitialTrack by vm.mixerInitialTrack.collectAsStateWithLifecycle()
+    val editorInitialMode by vm.editorInitialMode.collectAsStateWithLifecycle()
+    val editorInitialMedia by vm.editorInitialMedia.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
 
     var pendingFileOpRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -335,6 +339,7 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                     WhaleBrandHeader(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = ext.borderSubtle)
                     val drawerItems = listOf(
+                        Triple("Studio Potong & Gabung", Icons.Default.ContentCut, Routes.MEDIA_EDITOR),
                         Triple("Audio Mixing Studio", Icons.Default.Tune, Routes.AUDIO_MIXER),
                         Triple("Studio EQ Console", Icons.Default.GraphicEq, Routes.EQ_STUDIO),
                         Triple("Koleksi Saya", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
@@ -558,7 +563,11 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                     vm.deleteMediaSmart(context, item, launchPermissionRetry)
                                 },
                                 onAddToPlaylist = vm::addMediaToPlaylist,
-                                onCreatePlaylist = { vm.createPlaylist(it, "Video") }
+                                onCreatePlaylist = { vm.createPlaylist(it, "Video") },
+                                onOpenEditor = { mode, media ->
+                                    vm.setEditorInitial(mode, media)
+                                    navigateTo(Routes.MEDIA_EDITOR)
+                                }
                             )
                             Routes.VIDEO_PLAYER -> activeVideo?.let { vid ->
                                 VideoPlayerScreen(
@@ -610,6 +619,10 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onOpenMixer = { tr ->
                                     vm.setMixerInitialTrack(tr)
                                     navigateTo(Routes.AUDIO_MIXER)
+                                },
+                                onOpenEditor = { mode, media ->
+                                    vm.setEditorInitial(mode, media)
+                                    navigateTo(Routes.MEDIA_EDITOR)
                                 }
                             )
                             Routes.NOW_PLAYING -> NowPlayingScreen(
@@ -710,6 +723,43 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                     )
                                     vm.musicController.playQueue(listOf(tempEntity), 0)
                                     navigateTo(Routes.NOW_PLAYING)
+                                },
+                                onShowMessage = vm::showMessage
+                            )
+                            Routes.MEDIA_EDITOR -> MediaEditorScreen(
+                                videos = videos,
+                                audios = audioTracks,
+                                initialMode = editorInitialMode,
+                                initialMedia = editorInitialMedia,
+                                onBack = {
+                                    vm.setEditorInitial("TRIM_VIDEO", null)
+                                    goBack()
+                                },
+                                onPauseMainPlayer = {
+                                    if (musicState.isPlaying) vm.musicController.togglePlayPause()
+                                },
+                                onMediaSaved = { _, fileName, isVid ->
+                                    vm.scanDeviceMedia(incremental = true)
+                                    val folder = if (isVid) "Movies" else "Music"
+                                    vm.showMessage("Tersimpan di $folder/LEMBATA_EDIT/$fileName • File asli tetap utuh.")
+                                },
+                                onPlayResult = { savedUri, fileName, isVid ->
+                                    val tempEntity = com.example.core.database.MediaItemEntity(
+                                        uri = savedUri,
+                                        mediaStoreId = System.currentTimeMillis(),
+                                        type = if (isVid) MediaType.VIDEO else MediaType.AUDIO,
+                                        displayName = fileName,
+                                        mimeType = if (isVid) "video/mp4" else "audio/wav",
+                                        artist = "LEMBATA PRIME Studio Editor",
+                                        album = "LEMBATA EDIT"
+                                    )
+                                    if (isVid) {
+                                        vm.openVideo(tempEntity, listOf(tempEntity), false)
+                                        navigateTo(Routes.VIDEO_PLAYER)
+                                    } else {
+                                        vm.musicController.playQueue(listOf(tempEntity), 0)
+                                        navigateTo(Routes.NOW_PLAYING)
+                                    }
                                 },
                                 onShowMessage = vm::showMessage
                             )

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
@@ -317,6 +318,61 @@ fun HomeDashboardScreen(
                     accent = EmeraldGreen,
                     onClick = { onNavigate(Routes.MUSIC) }
                 )
+            }
+        }
+
+        // Studio Potong & Gabung Video/Audio Banner
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .border(1.dp, ext.goldAccent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onNavigate(Routes.MEDIA_EDITOR) }
+                    .testTag("home_media_editor_card"),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ext.goldAccent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.ContentCut,
+                            contentDescription = null,
+                            tint = ext.goldAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isIndonesian) "Studio Potong & Gabung" else "Trim & Merge Studio",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isIndonesian) "Potong & gabung video atau audio kualitas studio tanpa ubah file asli." else "Trim & merge video or audio cleanly without altering originals.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isIndonesian) "Buka →" else "Open →",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.goldAccent
+                    )
+                }
             }
         }
 

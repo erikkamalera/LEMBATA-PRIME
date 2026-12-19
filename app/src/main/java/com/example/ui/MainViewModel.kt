@@ -198,6 +198,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _mixerInitialTrack.value = track
     }
 
+    private val _editorInitialMode = MutableStateFlow("TRIM_VIDEO")
+    val editorInitialMode: StateFlow<String> = _editorInitialMode.asStateFlow()
+
+    private val _editorInitialMedia = MutableStateFlow<MediaItemEntity?>(null)
+    val editorInitialMedia: StateFlow<MediaItemEntity?> = _editorInitialMedia.asStateFlow()
+
+    fun setEditorInitial(mode: String, media: MediaItemEntity? = null) {
+        _editorInitialMode.value = mode
+        _editorInitialMedia.value = media
+    }
+
     val duplicates: StateFlow<List<DuplicateGroup>> = combine(allMedia, _isScanning) { items, _ ->
         items.filter { it.sizeBytes > 0L }
             .groupBy { "${it.displayName.lowercase()}|${it.sizeBytes}" }

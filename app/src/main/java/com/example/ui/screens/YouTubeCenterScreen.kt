@@ -3,11 +3,13 @@ package com.example.ui.screens
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,6 +84,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.core.data.YouTubeVideoUi
 import com.example.core.database.YoutubeRecordEntity
@@ -405,13 +409,11 @@ fun YouTubeCenterScreen(
     var activeTab by remember { mutableStateOf("Jelajahi") }
     var downloadDialogVideo by remember { mutableStateOf<YouTubeVideoUi?>(null) }
     var forceWebMode by remember { mutableStateOf(false) }
-    var webTargetUrl by remember { mutableStateOf("https://m.youtube.com/feed/trending") }
+    var webTargetUrl by remember { mutableStateOf("https://m.youtube.com/") }
     var webNavToken by remember { mutableIntStateOf(0) }
 
     val hasApiData = state.results.isNotEmpty() || state.trending.isNotEmpty()
-    val apiBlocked = state.error?.contains("HTTP 403", ignoreCase = true) == true ||
-        state.error?.contains("HTTP 400", ignoreCase = true) == true
-    val useWebExplorer = forceWebMode || !isApiKeyConfigured || (apiBlocked && !hasApiData)
+    val useWebExplorer = forceWebMode || !isApiKeyConfigured || (state.error != null && !hasApiData)
 
     val openExternalYouTube: (String) -> Unit = { url ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -468,7 +470,7 @@ fun YouTubeCenterScreen(
                         webTargetUrl = if (q.isNotBlank()) {
                             "https://m.youtube.com/results?search_query=${Uri.encode(q)}"
                         } else {
-                            "https://m.youtube.com/feed/trending"
+                            "https://m.youtube.com/"
                         }
                         webNavToken++
                     }
@@ -545,6 +547,8 @@ fun YouTubeCenterScreen(
                         targetUrl = webTargetUrl,
                         navToken = webNavToken,
                         onOpenExternal = openExternalYouTube,
+                        onRecordOfflineDownload = onRecordOfflineDownload,
+                        onOpenDownloadOptions = { vid -> downloadDialogVideo = vid },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 12.dp, vertical = 4.dp)
@@ -739,12 +743,38 @@ private fun RecordList(
     }
 }
 
+private fun extractYouTubeVideoId(url: String): String? {
+    val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+    val host = parsed.host?.lowercase().orEmpty()
+    if (!host.contains("youtube.com") && !host.contains("youtu.be")) return null
+    val candidate = when {
+        host.contains("youtu.be") -> parsed.pathSegments.firstOrNull()
+        parsed.path?.startsWith("/watch") == true -> parsed.getQueryParameter("v")
+        parsed.path?.startsWith("/shorts/") == true -> parsed.pathSegments.getOrNull(1)
+        parsed.path?.startsWith("/embed/") == true -> parsed.pathSegments.getOrNull(1)
+        parsed.path?.startsWith("/live/") == true -> parsed.pathSegments.getOrNull(1)
+        else -> null
+    } ?: return null
+    val cleaned = candidate.trim()
+    return cleaned.takeIf { it.length == 11 && it.all { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '-' } }
+}
+
+private fun cleanYouTubePageTitle(rawTitle: String?): String {
+    val trimmed = rawTitle.orEmpty()
+        .replace(" - YouTube", "", ignoreCase = true)
+        .replace("YouTube", "", ignoreCase = true)
+        .trim()
+    return trimmed.ifBlank { "Video YouTube" }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun YouTubeOfficialWebExplorer(
     targetUrl: String,
     navToken: Int,
     onOpenExternal: (String) -> Unit,
+    onRecordOfflineDownload: (YouTubeVideoUi, Boolean) -> Unit,
+    onOpenDownloadOptions: (YouTubeVideoUi) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalLembataColors.current
@@ -755,14 +785,43 @@ private fun YouTubeOfficialWebExplorer(
     var isLoading by remember { mutableStateOf(true) }
     var hasError by remember { mutableStateOf(false) }
     var currentUrl by remember { mutableStateOf(targetUrl) }
+    var currentPageTitle by remember { mutableStateOf("") }
     var lastLoadedToken by remember { mutableIntStateOf(-1) }
+    var fullscreenView by remember { mutableStateOf<View?>(null) }
+    var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
-    BackHandler(enabled = canGoBack) {
-        webViewRef?.goBack()
+    val activeVideoId = remember(currentUrl) { extractYouTubeVideoId(currentUrl) }
+    val activeVideoUi = remember(activeVideoId, currentPageTitle) {
+        activeVideoId?.let { id ->
+            YouTubeVideoUi(
+                id = id,
+                title = cleanYouTubePageTitle(currentPageTitle),
+                channelTitle = "YouTube Mobile",
+                channelId = "",
+                thumbnailUrl = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+                description = "Diputar melalui YouTube Mobile",
+                publishedAt = ""
+            )
+        }
+    }
+
+    val exitFullscreen: () -> Unit = {
+        fullscreenCallback?.onCustomViewHidden()
+        fullscreenCallback = null
+        fullscreenView = null
+    }
+
+    BackHandler(enabled = fullscreenView != null || canGoBack) {
+        if (fullscreenView != null) {
+            exitFullscreen()
+        } else {
+            webViewRef?.goBack()
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
+            exitFullscreen()
             webViewRef?.apply {
                 stopLoading()
                 loadUrl("about:blank")
@@ -813,7 +872,7 @@ private fun YouTubeOfficialWebExplorer(
                     Icon(Icons.Default.Home, contentDescription = "Beranda YouTube", tint = ext.goldAccent, modifier = Modifier.size(20.dp))
                 }
                 Text(
-                    text = "YouTube Resmi",
+                    text = if (activeVideoId != null) cleanYouTubePageTitle(currentPageTitle) else "YouTube Mobile",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
@@ -846,7 +905,11 @@ private fun YouTubeOfficialWebExplorer(
                 )
             }
 
-            Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
@@ -855,6 +918,8 @@ private fun YouTubeOfficialWebExplorer(
                             settings.mediaPlaybackRequiresUserGesture = false
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                     val url = request?.url?.toString().orEmpty()
@@ -876,6 +941,14 @@ private fun YouTubeOfficialWebExplorer(
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     isLoading = false
                                     if (!url.isNullOrBlank()) currentUrl = url
+                                    val t = view?.title.orEmpty()
+                                    if (t.isNotBlank()) currentPageTitle = t
+                                    canGoBack = view?.canGoBack() == true
+                                    canGoForward = view?.canGoForward() == true
+                                }
+
+                                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                    if (!url.isNullOrBlank()) currentUrl = url
                                     canGoBack = view?.canGoBack() == true
                                     canGoForward = view?.canGoForward() == true
                                 }
@@ -894,6 +967,25 @@ private fun YouTubeOfficialWebExplorer(
                             webChromeClient = object : WebChromeClient() {
                                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                     pageProgress = newProgress
+                                }
+
+                                override fun onReceivedTitle(view: WebView?, title: String?) {
+                                    if (!title.isNullOrBlank()) currentPageTitle = title
+                                }
+
+                                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                    if (view == null) return
+                                    if (fullscreenView != null) {
+                                        callback?.onCustomViewHidden()
+                                        return
+                                    }
+                                    fullscreenView = view
+                                    fullscreenCallback = callback
+                                }
+
+                                override fun onHideCustomView() {
+                                    fullscreenCallback = null
+                                    fullscreenView = null
                                 }
                             }
                             lastLoadedToken = navToken
@@ -948,6 +1040,116 @@ private fun YouTubeOfficialWebExplorer(
                         }
                     }
                 }
+            }
+
+            // Docked official Download Video / Audio bar when a YouTube video is playing
+            activeVideoUi?.let { vid ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ext.goldAccent.copy(alpha = 0.35f), RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Download,
+                                contentDescription = null,
+                                tint = ext.goldAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Simpan ke Unduhan & buka offline resmi",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(
+                                onClick = { onOpenDownloadOptions(vid) },
+                                modifier = Modifier.testTag("yt_web_download_options")
+                            ) {
+                                Icon(
+                                    Icons.Default.BookmarkBorder,
+                                    contentDescription = "Opsi simpan & info unduhan",
+                                    tint = ext.goldAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    onRecordOfflineDownload(vid, false)
+                                    onOpenExternal("https://www.youtube.com/watch?v=${vid.id}")
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("yt_web_download_video")
+                            ) {
+                                Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Unduh Video", color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            }
+                            Button(
+                                onClick = {
+                                    onRecordOfflineDownload(vid, true)
+                                    onOpenExternal("https://music.youtube.com/watch?v=${vid.id}")
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("yt_web_download_audio")
+                            ) {
+                                Icon(Icons.Default.Audiotrack, contentDescription = null, tint = ext.onAccent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Unduh Audio", color = ext.onAccent, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fullscreenView?.let { fsView ->
+        Dialog(
+            onDismissRequest = exitFullscreen,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        FrameLayout(ctx).apply {
+                            addView(
+                                fsView,
+                                FrameLayout.LayoutParams(
+                                    FrameLayout.LayoutParams.MATCH_PARENT,
+                                    FrameLayout.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }

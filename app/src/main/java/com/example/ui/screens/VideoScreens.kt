@@ -50,6 +50,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
@@ -158,7 +159,8 @@ fun VideoLibraryScreen(
     onRenameVideo: (MediaItemEntity, String) -> Unit = { _, _ -> },
     onDeleteVideo: (MediaItemEntity) -> Unit = {},
     onAddToPlaylist: (Long, String) -> Unit = { _, _ -> },
-    onCreatePlaylist: (String) -> Unit = {}
+    onCreatePlaylist: (String) -> Unit = {},
+    onOpenEditor: (String, MediaItemEntity?) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val ext = LocalLembataColors.current
@@ -196,6 +198,12 @@ fun VideoLibraryScreen(
             title = "VIDEO PLAYER",
             subtitle = "${videos.size} video tersedia • Preview HD & Studio EQ",
             actions = {
+                IconButton(
+                    onClick = { onOpenEditor("TRIM_VIDEO", null) },
+                    modifier = Modifier.testTag("video_open_editor_button")
+                ) {
+                    Icon(Icons.Default.ContentCut, contentDescription = "Potong & Gabung Video", tint = ext.goldAccent)
+                }
                 Box {
                     IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("video_sort_button")) {
                         Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Urutkan video", tint = ext.goldAccent)
@@ -358,6 +366,7 @@ fun VideoLibraryScreen(
                                         expanded = openMenuUri == vid.uri,
                                         isFavorite = vid.isFavorite,
                                         onDismiss = { openMenuUri = null },
+                                        onTrim = { openMenuUri = null; onOpenEditor("TRIM_VIDEO", vid) },
                                         onRename = { openMenuUri = null; renameTarget = vid },
                                         onDelete = { openMenuUri = null; deleteTarget = vid },
                                         onToggleFavorite = { openMenuUri = null; onToggleFavorite(vid) },
@@ -474,6 +483,7 @@ fun VideoLibraryScreen(
                                     expanded = openMenuUri == vid.uri,
                                     isFavorite = vid.isFavorite,
                                     onDismiss = { openMenuUri = null },
+                                    onTrim = { openMenuUri = null; onOpenEditor("TRIM_VIDEO", vid) },
                                     onRename = { openMenuUri = null; renameTarget = vid },
                                     onDelete = { openMenuUri = null; deleteTarget = vid },
                                     onToggleFavorite = { openMenuUri = null; onToggleFavorite(vid) },
@@ -521,6 +531,7 @@ private fun VideoOverflowMenu(
     expanded: Boolean,
     isFavorite: Boolean,
     onDismiss: () -> Unit,
+    onTrim: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -530,6 +541,11 @@ private fun VideoOverflowMenu(
 ) {
     val ext = LocalLembataColors.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("Potong / Gabung Video") },
+            leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null, tint = ext.goldAccent) },
+            onClick = onTrim
+        )
         DropdownMenuItem(
             text = { Text("Ubah nama file") },
             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },

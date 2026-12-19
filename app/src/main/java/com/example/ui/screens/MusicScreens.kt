@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Equalizer
@@ -132,7 +133,8 @@ fun MusicLibraryScreen(
     onCreatePlaylist: (String) -> Unit,
     onRenameTrack: (MediaItemEntity, String) -> Unit = { _, _ -> },
     onDeleteTrack: (MediaItemEntity) -> Unit = {},
-    onOpenMixer: (MediaItemEntity?) -> Unit = {}
+    onOpenMixer: (MediaItemEntity?) -> Unit = {},
+    onOpenEditor: (String, MediaItemEntity?) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val ext = LocalLembataColors.current
@@ -173,6 +175,12 @@ fun MusicLibraryScreen(
             title = "MUSIC PLAYER",
             subtitle = "${tracks.size} lagu • Hi-Fi Audio & Mixing",
             actions = {
+                IconButton(
+                    onClick = { onOpenEditor("TRIM_AUDIO", musicState.currentTrack) },
+                    modifier = Modifier.testTag("music_open_editor_button")
+                ) {
+                    Icon(Icons.Default.ContentCut, contentDescription = "Potong & Gabung Audio", tint = ext.goldAccent)
+                }
                 IconButton(
                     onClick = { onOpenMixer(musicState.currentTrack) },
                     modifier = Modifier.testTag("music_open_mixer_button")
@@ -381,6 +389,11 @@ fun MusicLibraryScreen(
                                                 text = { Text("Ubah nama file") },
                                                 leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                                                 onClick = { openMenuUri = null; renameTarget = track }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Potong / Gabung Audio") },
+                                                leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null, tint = ext.goldAccent) },
+                                                onClick = { openMenuUri = null; onOpenEditor("TRIM_AUDIO", track) }
                                             )
                                             DropdownMenuItem(
                                                 text = { Text("Mixing Audio") },
