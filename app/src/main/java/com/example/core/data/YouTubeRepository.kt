@@ -4,14 +4,20 @@ import com.example.BuildConfig
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import android.util.Xml
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
+import org.xmlpull.v1.XmlPullParser
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
 import java.io.IOException
+import java.io.StringReader
 import java.util.Locale
 
 const val OFFICIAL_SUPPORT_CHANNEL_ID = "UCBqI8BIKh6Q099XWNxSq_NA"
@@ -173,22 +179,36 @@ data class YouTubeVideoPage(
 )
 
 class YouTubeRepository {
+    private val sanitizedApiKey: String
+        get() = runCatching { BuildConfig.YOUTUBE_API_KEY }
+            .getOrDefault("")
+            .trim()
+            .trim('"', '\'')
+
     val isApiKeyConfigured: Boolean
-        get() = runCatching {
-            val k = BuildConfig.YOUTUBE_API_KEY
-            k.isNotBlank() && k != "MY_YOUTUBE_API_KEY"
-        }.getOrDefault(false)
+        get() {
+            val k = sanitizedApiKey
+            if (k.isBlank()) return false
+            val upper = k.uppercase(Locale.US)
+            return upper != "MY_YOUTUBE_API_KEY" &&
+                upper != "MY_YOUTUBE_API_KEY_DEFAULT_VALUE" &&
+                upper != "YOUR_API_KEY" &&
+                upper != "NULL"
+        }
 
     private val apiKey: String
-        get() = runCatching { BuildConfig.YOUTUBE_API_KEY }.getOrDefault("")
+        get() = sanitizedApiKey
+
+    private val httpClient: OkHttpClient by lazy {
+        val logger = HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
+        OkHttpClient.Builder().addInterceptor(logger).build()
+    }
 
     private val service: YouTubeApiService by lazy {
         val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
-        val logger = HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
-        val client = OkHttpClient.Builder().addInterceptor(logger).build()
         Retrofit.Builder()
             .baseUrl("https://www.googleapis.com/")
-            .client(client)
+            .client(httpClient)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(YouTubeApiService::class.java)
@@ -201,7 +221,7 @@ class YouTubeRepository {
 
     suspend fun search(query: String, type: String = "video"): Result<List<YouTubeVideoUi>> {
         if (!isApiKeyConfigured) {
-            return Result.failure(IllegalStateException("YOUTUBE_API_KEY belum dikonfigurasi pada Secrets panel AI Studio."))
+            return Result.failure(IllegalStateException("Mode Web YouTube aktif untuk pencarian langsung."))
         }
         return runCatching {
             val response = service.search(query = query, type = type, apiKey = apiKey)
@@ -227,7 +247,7 @@ class YouTubeRepository {
 
     suspend fun getTrending(regionCode: String = "ID"): Result<List<YouTubeVideoUi>> {
         if (!isApiKeyConfigured) {
-            return Result.failure(IllegalStateException("YOUTUBE_API_KEY belum dikonfigurasi."))
+            return Result.failure(IllegalStateException("Mode Web YouTube aktif untuk menjelajahi video populer."))
         }
         return runCatching {
             val response = service.trendingVideos(regionCode = regionCode, apiKey = apiKey)
@@ -255,7 +275,7 @@ class YouTubeRepository {
         forceRefresh: Boolean = false
     ): Result<YouTubeChannelUi> {
         if (!isApiKeyConfigured) {
-            return Result.failure(IllegalStateException("YOUTUBE_API_KEY belum dikonfigurasi pada Secrets panel AI Studio."))
+            return Result.failure(IllegalStateException("Menampilkan kanal melalui feed resmi YouTube."))
         }
         val now = System.currentTimeMillis()
         cachedChannel?.let { (ts, data) ->
@@ -297,7 +317,7 @@ class YouTubeRepository {
         forceRefresh: Boolean = false
     ): Result<YouTubeVideoPage> {
         if (!isApiKeyConfigured) {
-            return Result.failure(IllegalStateException("YOUTUBE_API_KEY belum dikonfigurasi pada Secrets panel AI Studio."))
+            return getChannelVideosFromFeed(channelId = channelId, query = query, forceRefresh = forceRefresh)
         }
         val cacheKey = "$channelId|$order|${query.trim()}|${pageToken.orEmpty()}"
         val now = System.currentTimeMillis()
@@ -337,6 +357,129 @@ class YouTubeRepository {
         }.recoverCatching { throw mapApiError(it) }
     }
 
+    /**
+     * Loads real, public latest videos directly from YouTube's official public Atom feed
+     * for a channel without requiring a Data API key.
+     */
+    suspend fun getChannelVideosFromFeed(
+        channelId: String = OFFICIAL_SUPPORT_CHANNEL_ID,
+        query: String = "",
+        forceRefresh: Boolean = false
+    ): Result<YouTubeVideoPage> = withContext(Dispatchers.IO) {
+        val cacheKey = "feed|$channelId"
+        val now = System.currentTimeMillis()
+        val cachedAll = if (!forceRefresh) cachedPages[cacheKey]?.takeIf { now - it.first < cacheTtlMs }?.second?.videos else null
+        val loadedResult = if (cachedAll != null) {
+            Result.success(cachedAll)
+        } else {
+            runCatching {
+                val url = "https://www.youtube.com/feeds/videos.xml?channel_id=$channelId"
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/atom+xml, application/xml, text/xml")
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("Gagal memuat daftar video resmi (HTTP ${response.code}).")
+                    }
+                    val xml = response.body?.string().orEmpty()
+                    if (xml.isBlank()) throw IOException("Feed kanal YouTube kosong.")
+                    val parsed = parseChannelAtomFeed(xml, channelId)
+                    cachedPages[cacheKey] = now to YouTubeVideoPage(videos = parsed, nextPageToken = null)
+                    parsed
+                }
+            }.recoverCatching { throw mapApiError(it) }
+        }
+        loadedResult.map { videos ->
+            val q = query.trim()
+            val filtered = if (q.isBlank()) videos else videos.filter {
+                it.title.contains(q, ignoreCase = true) || it.description.contains(q, ignoreCase = true)
+            }
+            YouTubeVideoPage(videos = filtered, nextPageToken = null)
+        }
+    }
+
+    private fun parseChannelAtomFeed(xml: String, fallbackChannelId: String): List<YouTubeVideoUi> {
+        val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        parser.setInput(StringReader(xml))
+
+        val items = mutableListOf<YouTubeVideoUi>()
+        var inEntry = false
+        var currentTag = ""
+        var feedAuthor = ""
+        var videoId = ""
+        var title = ""
+        var channelTitle = ""
+        var channelId = fallbackChannelId
+        var published = ""
+        var description = ""
+        var thumbUrl = ""
+
+        var eventType = parser.eventType
+        while (eventType != XmlPullParser.END_DOCUMENT) {
+            when (eventType) {
+                XmlPullParser.START_TAG -> {
+                    val name = parser.name ?: ""
+                    currentTag = name
+                    if (name == "entry") {
+                        inEntry = true
+                        videoId = ""
+                        title = ""
+                        channelTitle = feedAuthor
+                        channelId = fallbackChannelId
+                        published = ""
+                        description = ""
+                        thumbUrl = ""
+                    } else if (inEntry && name == "media:thumbnail") {
+                        val u = parser.getAttributeValue(null, "url").orEmpty()
+                        if (u.isNotBlank()) thumbUrl = u
+                    }
+                }
+                XmlPullParser.TEXT -> {
+                    val text = parser.text?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        if (!inEntry && currentTag == "name" && feedAuthor.isBlank()) {
+                            feedAuthor = text
+                        } else if (inEntry) {
+                            when (currentTag) {
+                                "yt:videoId" -> videoId = text
+                                "yt:channelId" -> channelId = text
+                                "title" -> if (title.isBlank()) title = text
+                                "media:title" -> if (title.isBlank()) title = text
+                                "name" -> if (channelTitle.isBlank()) channelTitle = text
+                                "published" -> if (published.isBlank()) published = text.take(10)
+                                "media:description" -> description = text
+                            }
+                        }
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.name == "entry" && inEntry) {
+                        if (videoId.isNotBlank()) {
+                            items.add(
+                                YouTubeVideoUi(
+                                    id = videoId,
+                                    title = title.ifBlank { "Video YouTube" },
+                                    channelTitle = channelTitle.ifBlank { feedAuthor.ifBlank { "Kanal Resmi" } },
+                                    channelId = channelId,
+                                    thumbnailUrl = thumbUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
+                                    description = description,
+                                    publishedAt = published,
+                                    isChannel = false
+                                )
+                            )
+                        }
+                        inEntry = false
+                    }
+                    currentTag = ""
+                }
+            }
+            eventType = parser.next()
+        }
+        return items
+    }
+
     private suspend fun enrichVideos(list: List<YouTubeVideoUi>): List<YouTubeVideoUi> {
         val ids = list.joinToString(",") { it.id }
         val detailsMap = runCatching {
@@ -355,8 +498,8 @@ class YouTubeRepository {
         return when (err) {
             is IOException -> IOException("Tidak ada koneksi internet atau jaringan bermasalah. Periksa koneksi Anda lalu coba lagi.", err)
             is HttpException -> when (err.code()) {
-                403 -> IllegalStateException("Kuota YouTube Data API tercapai atau API Key tidak diizinkan (HTTP 403).", err)
-                400 -> IllegalStateException("Permintaan YouTube API tidak valid (HTTP 400).", err)
+                403 -> IllegalStateException("Layanan YouTube Data API sementara dibatasi (HTTP 403). Beralih ke tampilan resmi YouTube.", err)
+                400 -> IllegalStateException("Permintaan data YouTube tidak dapat diproses (HTTP 400). Beralih ke tampilan resmi YouTube.", err)
                 else -> IllegalStateException("Gagal memuat data YouTube (HTTP ${err.code()}).", err)
             }
             else -> err

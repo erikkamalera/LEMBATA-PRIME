@@ -129,7 +129,7 @@ fun SupportUsScreen(
                 }
                 IconButton(
                     onClick = onRefresh,
-                    enabled = isApiKeyConfigured && !state.isLoadingVideos,
+                    enabled = !state.isLoadingVideos,
                     modifier = Modifier.testTag("support_refresh_button")
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh konten", tint = ext.goldAccent)
@@ -349,8 +349,7 @@ fun SupportUsScreen(
                 }
 
                 // Search & Filter controls for channel videos
-                if (isApiKeyConfigured) {
-                    item(key = "channel_controls") {
+                item(key = "channel_controls") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -396,45 +395,12 @@ fun SupportUsScreen(
                                         label = { Text("Lihat Semua di YouTube") }
                                     )
                                 }
-                            }
                         }
                     }
                 }
 
-                // Fallback when API Key is missing or error/offline
-                if (!isApiKeyConfigured) {
-                    item(key = "api_missing_card") {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, ext.goldAccent.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
-                            color = MaterialTheme.colorScheme.surface
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(Icons.Default.VideoLibrary, contentDescription = null, tint = ext.goldAccent, modifier = Modifier.size(36.dp))
-                                Text("Daftar Video Dinamis Memerlukan API Key", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "Untuk menampilkan nama kanal, foto profil, jumlah subscriber, video terbaru, durasi, dan tayangan secara langsung dari YouTube Data API v3, tambahkan YOUTUBE_API_KEY di Secrets panel AI Studio. Kami tidak menampilkan video palsu.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Button(
-                                    onClick = { openUrl("$OFFICIAL_SUPPORT_CHANNEL_URL/videos") },
-                                    colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("LIHAT SEMUA VIDEO DI YOUTUBE", color = Color.White)
-                                }
-                            }
-                        }
-                    }
-                } else if (state.isLoadingVideos && state.videos.isEmpty()) {
+                // Loading or error state (no API key gate — falls back automatically to official YouTube Atom feed)
+                if (state.isLoadingVideos && state.videos.isEmpty()) {
                     item(key = "loading_state") {
                         Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = ext.goldAccent)

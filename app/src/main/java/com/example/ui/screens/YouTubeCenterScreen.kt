@@ -8,6 +8,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Bookmark
@@ -37,13 +40,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,6 +57,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -396,6 +404,14 @@ fun YouTubeCenterScreen(
     val ext = LocalLembataColors.current
     var activeTab by remember { mutableStateOf("Jelajahi") }
     var downloadDialogVideo by remember { mutableStateOf<YouTubeVideoUi?>(null) }
+    var forceWebMode by remember { mutableStateOf(false) }
+    var webTargetUrl by remember { mutableStateOf("https://m.youtube.com/feed/trending") }
+    var webNavToken by remember { mutableIntStateOf(0) }
+
+    val hasApiData = state.results.isNotEmpty() || state.trending.isNotEmpty()
+    val apiBlocked = state.error?.contains("HTTP 403", ignoreCase = true) == true ||
+        state.error?.contains("HTTP 400", ignoreCase = true) == true
+    val useWebExplorer = forceWebMode || !isApiKeyConfigured || (apiBlocked && !hasApiData)
 
     val openExternalYouTube: (String) -> Unit = { url ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -444,8 +460,18 @@ fun YouTubeCenterScreen(
             Spacer(Modifier.width(8.dp))
             Button(
                 onClick = {
-                    if (isApiKeyConfigured) onSearch()
-                    else if (state.query.isNotBlank()) openExternalYouTube("https://www.youtube.com/results?search_query=${Uri.encode(state.query)}")
+                    val q = state.query.trim()
+                    if (!useWebExplorer) {
+                        onSearch()
+                    } else {
+                        activeTab = "Jelajahi"
+                        webTargetUrl = if (q.isNotBlank()) {
+                            "https://m.youtube.com/results?search_query=${Uri.encode(q)}"
+                        } else {
+                            "https://m.youtube.com/feed/trending"
+                        }
+                        webNavToken++
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                 modifier = Modifier.height(52.dp).testTag("youtube_search_button")
@@ -461,12 +487,28 @@ fun YouTubeCenterScreen(
             items(listOf("Jelajahi", "Riwayat", "Favorit", "Tonton Nanti")) { t ->
                 FilterChip(selected = activeTab == t, onClick = { activeTab = t }, label = { Text(t) })
             }
-            if (activeTab == "Jelajahi") {
+            if (activeTab == "Jelajahi" && !useWebExplorer) {
                 item {
                     FilterChip(
                         selected = state.selectedType == "channel",
                         onClick = { onTypeChange(if (state.selectedType == "video") "channel" else "video") },
                         label = { Text(if (state.selectedType == "channel") "Channel" else "Video") }
+                    )
+                }
+            }
+            if (activeTab == "Jelajahi" && isApiKeyConfigured) {
+                item {
+                    FilterChip(
+                        selected = forceWebMode,
+                        onClick = { forceWebMode = !forceWebMode },
+                        label = { Text(if (forceWebMode) "Mode Katalog" else "Web YouTube") },
+                        leadingIcon = {
+                            Icon(
+                                if (forceWebMode) Icons.Default.OndemandVideo else Icons.Default.Language,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     )
                 }
             }
@@ -498,43 +540,15 @@ fun YouTubeCenterScreen(
             "Favorit" -> RecordList(favorites, onSelectVideo, onToggleFavorite, onToggleWatchLater, "Belum ada favorit YouTube")
             "Tonton Nanti" -> RecordList(watchLater, onSelectVideo, onToggleFavorite, onToggleWatchLater, "Daftar Tonton Nanti kosong")
             else -> {
-                if (!isApiKeyConfigured) {
-                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        item {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, ext.goldAccent.copy(alpha = 0.45f), RoundedCornerShape(20.dp)),
-                                color = MaterialTheme.colorScheme.surface
-                            ) {
-                                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Key, contentDescription = null, tint = ext.goldAccent)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Konfigurasi YouTube Data API v3", style = MaterialTheme.typography.titleMedium)
-                                    }
-                                    Text(
-                                        "Untuk menampilkan pencarian in-app, trending Indonesia, dan metadata channel langsung, tambahkan YOUTUBE_API_KEY pada Secrets panel AI Studio.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        "Kepatuhan Resmi: LEMBATA PRIME tidak mengekstrak stream, tidak melewati DRM, dan tidak menyediakan pengunduhan YouTube tidak resmi.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ext.goldAccent
-                                    )
-                                    OutlinedButton(
-                                        onClick = { openExternalYouTube("https://www.youtube.com/feed/trending") },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Buka Trending Resmi di YouTube")
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if (useWebExplorer) {
+                    YouTubeOfficialWebExplorer(
+                        targetUrl = webTargetUrl,
+                        navToken = webNavToken,
+                        onOpenExternal = openExternalYouTube,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
                 } else if (state.isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = ext.goldAccent)
@@ -724,3 +738,218 @@ private fun RecordList(
         }
     }
 }
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun YouTubeOfficialWebExplorer(
+    targetUrl: String,
+    navToken: Int,
+    onOpenExternal: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalLembataColors.current
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var canGoForward by remember { mutableStateOf(false) }
+    var pageProgress by remember { mutableIntStateOf(0) }
+    var isLoading by remember { mutableStateOf(true) }
+    var hasError by remember { mutableStateOf(false) }
+    var currentUrl by remember { mutableStateOf(targetUrl) }
+    var lastLoadedToken by remember { mutableIntStateOf(-1) }
+
+    BackHandler(enabled = canGoBack) {
+        webViewRef?.goBack()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.apply {
+                stopLoading()
+                loadUrl("about:blank")
+                clearHistory()
+                destroy()
+            }
+            webViewRef = null
+        }
+    }
+
+    Surface(
+        modifier = modifier
+            .border(1.dp, ext.borderSubtle, RoundedCornerShape(18.dp)),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp),
+        tonalElevation = 1.dp
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Compact official browser toolbar (48.dp touch targets)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { webViewRef?.goBack() },
+                    enabled = canGoBack,
+                    modifier = Modifier.testTag("yt_web_back")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", modifier = Modifier.size(20.dp))
+                }
+                IconButton(
+                    onClick = { webViewRef?.goForward() },
+                    enabled = canGoForward,
+                    modifier = Modifier.testTag("yt_web_forward")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Maju", modifier = Modifier.size(20.dp))
+                }
+                IconButton(
+                    onClick = {
+                        hasError = false
+                        webViewRef?.loadUrl("https://m.youtube.com/")
+                    },
+                    modifier = Modifier.testTag("yt_web_home")
+                ) {
+                    Icon(Icons.Default.Home, contentDescription = "Beranda YouTube", tint = ext.goldAccent, modifier = Modifier.size(20.dp))
+                }
+                Text(
+                    text = "YouTube Resmi",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                IconButton(
+                    onClick = {
+                        hasError = false
+                        webViewRef?.reload()
+                    },
+                    modifier = Modifier.testTag("yt_web_reload")
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Muat ulang", modifier = Modifier.size(20.dp))
+                }
+                IconButton(
+                    onClick = { onOpenExternal(currentUrl.ifBlank { "https://www.youtube.com" }) },
+                    modifier = Modifier.testTag("yt_web_open_external")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Buka di aplikasi YouTube", tint = YouTubeRed, modifier = Modifier.size(20.dp))
+                }
+            }
+
+            if (isLoading && pageProgress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { pageProgress / 100f },
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                    color = ext.goldAccent,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                )
+            }
+
+            Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    val url = request?.url?.toString().orEmpty()
+                                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                                        return false
+                                    }
+                                    onOpenExternal(url)
+                                    return true
+                                }
+
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                    isLoading = true
+                                    hasError = false
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                    canGoBack = view?.canGoBack() == true
+                                    canGoForward = view?.canGoForward() == true
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    isLoading = false
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                    canGoBack = view?.canGoBack() == true
+                                    canGoForward = view?.canGoForward() == true
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: WebResourceError?
+                                ) {
+                                    if (request?.isForMainFrame == true) {
+                                        isLoading = false
+                                        hasError = true
+                                    }
+                                }
+                            }
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                    pageProgress = newProgress
+                                }
+                            }
+                            lastLoadedToken = navToken
+                            loadUrl(targetUrl)
+                            webViewRef = this
+                        }
+                    },
+                    update = { web ->
+                        if (navToken != lastLoadedToken) {
+                            lastLoadedToken = navToken
+                            hasError = false
+                            web.loadUrl(targetUrl)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                if (hasError) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Default.WifiOff, contentDescription = null, tint = ext.goldAccent, modifier = Modifier.size(44.dp))
+                            Spacer(Modifier.height(12.dp))
+                            Text("Tidak dapat memuat YouTube", style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Periksa koneksi internet Anda lalu coba muat ulang.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = {
+                                        hasError = false
+                                        webViewRef?.loadUrl(currentUrl.ifBlank { targetUrl })
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent)
+                                ) {
+                                    Text("Coba Lagi", color = ext.onAccent)
+                                }
+                                OutlinedButton(onClick = { onOpenExternal(currentUrl.ifBlank { targetUrl }) }) {
+                                    Text("Buka Aplikasi YouTube")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -100,9 +100,11 @@ import kotlin.math.roundToInt
 @Composable
 fun AudioMixerScreen(
     audioTracks: List<MediaItemEntity>,
+    videoTracks: List<MediaItemEntity> = emptyList(),
     initialTrack: MediaItemEntity? = null,
     onBack: () -> Unit,
     onPauseMainPlayer: () -> Unit,
+    onResetMainPlayerMix: () -> Unit = {},
     onMixSaved: (savedUri: String, fileName: String) -> Unit,
     onPlaySavedMix: (savedUri: String, fileName: String) -> Unit,
     onShowMessage: (String) -> Unit
@@ -701,43 +703,68 @@ fun AudioMixerScreen(
         }
     }
 
-    // Audio Picker Dialog
+    // Audio & Video Picker Dialog (extracts audio track cleanly from videos too)
     showPickerFor?.let { targetDeck ->
+        var pickerFilter by remember(targetDeck) { mutableStateOf("Semua") }
+        val allSources = remember(audioTracks, videoTracks, pickerFilter) {
+            when (pickerFilter) {
+                "Audio" -> audioTracks
+                "Video" -> videoTracks
+                else -> audioTracks + videoTracks
+            }
+        }
         AlertDialog(
             onDismissRequest = { showPickerFor = null },
-            title = { Text("Pilih Audio untuk Deck $targetDeck") },
+            title = { Text("Pilih Audio/Video untuk Deck $targetDeck") },
             text = {
-                if (audioTracks.isEmpty()) {
-                    Text("Belum ada file audio lokal. Pindai musik terlebih dahulu dari tab Beranda atau Musik.")
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.height(320.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(audioTracks, key = { it.uri }) { tr ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        loadTrackIntoDeck(targetDeck, tr)
-                                        showPickerFor = null
-                                    },
-                                color = MaterialTheme.colorScheme.surfaceContainerLow
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Semua", "Audio", "Video").forEach { f ->
+                            FilterChip(
+                                selected = pickerFilter == f,
+                                onClick = { pickerFilter = f },
+                                label = { Text(f, maxLines = 1) }
+                            )
+                        }
+                    }
+                    if (allSources.isEmpty()) {
+                        Text("Belum ada file media lokal. Pindai media terlebih dahulu dari tab Beranda.")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.height(300.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(allSources, key = { it.uri }) { tr ->
+                                val isVid = tr.mimeType.startsWith("video/", ignoreCase = true)
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            loadTrackIntoDeck(targetDeck, tr)
+                                            showPickerFor = null
+                                        },
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow
                                 ) {
-                                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = ext.goldAccent, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(tr.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            "${tr.artist.ifBlank { "Unknown" }} • ${FormatUtils.formatDuration(tr.durationMs)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            if (isVid) Icons.Default.AudioFile else Icons.Default.MusicNote,
+                                            contentDescription = null,
+                                            tint = if (isVid) Color(0xFFD18A00) else ext.goldAccent,
+                                            modifier = Modifier.size(20.dp)
                                         )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(tr.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "${if (isVid) "VIDEO" else tr.artist.ifBlank { "Audio" }} • ${FormatUtils.formatDuration(tr.durationMs)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -806,6 +833,10 @@ fun AudioMixerScreen(
                             res.onSuccess { uri ->
                                 val finalName = if (outputName.endsWith(".wav", true)) outputName else "$outputName.wav"
                                 lastSavedMix = uri to finalName
+                                // Reset mixer & original player back to unmodified flat sound after saving!
+                                params = MixParams()
+                                activePreset = "Studio Flat"
+                                onResetMainPlayerMix()
                                 showSaveDialog = false
                                 onMixSaved(uri, finalName)
                             }.onFailure { err ->
@@ -850,8 +881,8 @@ private fun MixerDeckCard(
                     Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 if (onClear != null) {
-                    IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Hapus deck", modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onClear) {
+                        Icon(Icons.Default.Close, contentDescription = "Hapus deck", modifier = Modifier.size(18.dp))
                     }
                 }
             }

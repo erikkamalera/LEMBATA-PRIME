@@ -13,6 +13,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.AudioProcessor.AudioFormat as Media3AudioFormat
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -89,7 +95,18 @@ data class MixParams(
     val fadeOutSec: Float = 0f,
     val masterGain: Float = 1.0f,
     val limiterEnabled: Boolean = true
-)
+) {
+    /** True when all live DSP controls are at their unmodified flat/original defaults. */
+    fun isIdentity(): Boolean {
+        val bandsFlat = bandGainsDb.all { abs(it) < 0.05f }
+        return bandsFlat &&
+            abs(bassBoostDb) < 0.05f &&
+            abs(stereoWidth - 1.0f) < 0.01f &&
+            reverbMix < 0.005f &&
+            abs(masterGain - 1.0f) < 0.01f &&
+            abs(speed - 1.0f) < 0.01f
+    }
+}
 
 /**
  * RBJ Audio EQ Cookbook Biquad Filter (Double precision coefficients for crystal-clear audio).
@@ -212,11 +229,10 @@ private class StereoReverb {
 }
 
 /**
- * Unified WYSIWYG PCM DSP Engine.
- * BOTH live preview playback and offline WAV export invoke THIS EXACT renderChunk() implementation,
- * guaranteeing 100% identical audio output between what is heard during mixing and the saved file.
+ * Shared stereo mastering DSP chain (6-stage RBJ Biquad EQ + Bass Shelf + Mid/Side Width + Reverb + Soft-Clip Limiter).
+ * Used identically by offline WAV export, dual-deck preview, and real-time Media3 ExoPlayer audio/video playback.
  */
-class MixerDspProcessor {
+class StereoMasteringChain {
     private val band0 = Biquad() // 60 Hz low-shelf
     private val bassShelf = Biquad() // 85 Hz bass boost
     private val band1 = Biquad() // 230 Hz peaking
@@ -227,6 +243,7 @@ class MixerDspProcessor {
 
     private var lastBands: List<Float> = emptyList()
     private var lastBass = Float.NaN
+    private var lastSampleRate = Double.NaN
 
     fun reset() {
         band0.reset()
@@ -238,23 +255,218 @@ class MixerDspProcessor {
         reverb.reset()
     }
 
-    private fun syncFilters(params: MixParams) {
+    fun syncFilters(params: MixParams, sampleRate: Double = MIX_SAMPLE_RATE.toDouble()) {
         val g = params.bandGainsDb
         val b0 = g.getOrElse(0) { 0f }
         val b1 = g.getOrElse(1) { 0f }
         val b2 = g.getOrElse(2) { 0f }
         val b3 = g.getOrElse(3) { 0f }
         val b4 = g.getOrElse(4) { 0f }
-        if (lastBands != g || lastBass != params.bassBoostDb) {
-            band0.setLowShelf(60.0, b0.toDouble())
-            bassShelf.setLowShelf(85.0, params.bassBoostDb.toDouble())
-            band1.setPeaking(230.0, 1.0, b1.toDouble())
-            band2.setPeaking(910.0, 1.0, b2.toDouble())
-            band3.setPeaking(3600.0, 1.0, b3.toDouble())
-            band4.setHighShelf(14000.0, b4.toDouble())
+        if (lastBands != g || lastBass != params.bassBoostDb || lastSampleRate != sampleRate) {
+            band0.setLowShelf(60.0, b0.toDouble(), sampleRate)
+            bassShelf.setLowShelf(85.0, params.bassBoostDb.toDouble(), sampleRate)
+            band1.setPeaking(230.0, 1.0, b1.toDouble(), sampleRate)
+            band2.setPeaking(910.0, 1.0, b2.toDouble(), sampleRate)
+            band3.setPeaking(3600.0, 1.0, b3.toDouble(), sampleRate)
+            band4.setHighShelf(14000.0, b4.toDouble(), sampleRate)
             lastBands = g.toList()
             lastBass = params.bassBoostDb
+            lastSampleRate = sampleRate
         }
+    }
+
+    fun processStereo(
+        inL: Float,
+        inR: Float,
+        params: MixParams,
+        envelope: Float = 1f
+    ): Pair<Float, Float> {
+        val wet = params.reverbMix.coerceIn(0f, 0.6f)
+        val dry = 1f - wet * 0.4f
+        val width = params.stereoWidth.coerceIn(0f, 2f)
+        val master = params.masterGain.coerceIn(0f, 2f)
+
+        var l = band0.processLeft(inL)
+        l = bassShelf.processLeft(l)
+        l = band1.processLeft(l)
+        l = band2.processLeft(l)
+        l = band3.processLeft(l)
+        l = band4.processLeft(l)
+
+        var r = band0.processRight(inR)
+        r = bassShelf.processRight(r)
+        r = band1.processRight(r)
+        r = band2.processRight(r)
+        r = band3.processRight(r)
+        r = band4.processRight(r)
+
+        if (abs(width - 1f) > 0.005f) {
+            val mid = (l + r) * 0.5f
+            val side = (l - r) * 0.5f * width
+            l = mid + side
+            r = mid - side
+        }
+
+        if (wet > 0.005f) {
+            val revL = reverb.processLeft(l)
+            val revR = reverb.processRight(r)
+            l = l * dry + revL * wet
+            r = r * dry + revR * wet
+        }
+
+        l *= master * envelope
+        r *= master * envelope
+
+        if (params.limiterEnabled) {
+            l = softLimit(l)
+            r = softLimit(r)
+        } else {
+            l = l.coerceIn(-1f, 1f)
+            r = r.coerceIn(-1f, 1f)
+        }
+        return l to r
+    }
+
+    private fun softLimit(x: Float): Float {
+        val threshold = 0.85f
+        val ax = abs(x)
+        if (ax <= threshold) return x
+        val sign = if (x >= 0f) 1f else -1f
+        val excess = (ax - threshold) / (1f - threshold)
+        return sign * (threshold + (1f - threshold) * tanh(excess.toDouble()).toFloat())
+    }
+}
+
+/**
+ * Real-time Media3 ExoPlayer AudioProcessor that applies the exact same MixParams DSP
+ * directly to the currently playing AUDIO or VIDEO stream with near-zero latency.
+ * When resetMix() is invoked (e.g. after saving the mix WAV), the original playback returns
+ * immediately to its unmodified flat sound.
+ */
+@OptIn(UnstableApi::class)
+class LiveMixAudioProcessor : BaseAudioProcessor() {
+    @Volatile
+    var params: MixParams = MixParams()
+
+    @Volatile
+    var peakLeft: Float = 0f
+        private set
+
+    @Volatile
+    var peakRight: Float = 0f
+        private set
+
+    private val chain = StereoMasteringChain()
+    private var sampleRateHz: Double = MIX_SAMPLE_RATE.toDouble()
+    private var channelCount: Int = 2
+
+    fun resetMix() {
+        params = MixParams()
+        chain.reset()
+        peakLeft = 0f
+        peakRight = 0f
+    }
+
+    override fun onConfigure(inputAudioFormat: Media3AudioFormat): Media3AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+            return Media3AudioFormat.NOT_SET
+        }
+        if (inputAudioFormat.channelCount != 1 && inputAudioFormat.channelCount != 2) {
+            return Media3AudioFormat.NOT_SET
+        }
+        sampleRateHz = inputAudioFormat.sampleRate.toDouble().coerceAtLeast(8000.0)
+        channelCount = inputAudioFormat.channelCount
+        chain.reset()
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining == 0) return
+
+        val p = params
+        val outBuf = replaceOutputBuffer(remaining)
+        outBuf.order(ByteOrder.LITTLE_ENDIAN)
+        inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+
+        val bypass = p.bandGainsDb.all { abs(it) < 0.05f } &&
+            abs(p.bassBoostDb) < 0.05f &&
+            abs(p.stereoWidth - 1.0f) < 0.01f &&
+            p.reverbMix < 0.005f &&
+            abs(p.masterGain - 1.0f) < 0.01f
+
+        val bytesPerFrame = channelCount * 2
+        val frames = remaining / bytesPerFrame
+        var pkL = 0f
+        var pkR = 0f
+
+        if (bypass) {
+            for (i in 0 until frames) {
+                val sL = inputBuffer.getShort()
+                val sR = if (channelCount == 2) inputBuffer.getShort() else sL
+                val fl = abs(sL / 32768f)
+                val fr = abs(sR / 32768f)
+                if (fl > pkL) pkL = fl
+                if (fr > pkR) pkR = fr
+                outBuf.putShort(sL)
+                if (channelCount == 2) outBuf.putShort(sR)
+            }
+        } else {
+            chain.syncFilters(p, sampleRateHz)
+            for (i in 0 until frames) {
+                val sL = inputBuffer.getShort() / 32768f
+                val sR = if (channelCount == 2) inputBuffer.getShort() / 32768f else sL
+                val (outL, outR) = chain.processStereo(sL, sR, p)
+                val al = abs(outL)
+                val ar = abs(outR)
+                if (al > pkL) pkL = al
+                if (ar > pkR) pkR = ar
+                if (channelCount == 2) {
+                    outBuf.putShort((outL * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                    outBuf.putShort((outR * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                } else {
+                    val mono = ((outL + outR) * 0.5f * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                    outBuf.putShort(mono)
+                }
+            }
+        }
+
+        // Copy any trailing bytes safely if buffer wasn't frame-aligned
+        if (inputBuffer.hasRemaining()) {
+            outBuf.put(inputBuffer)
+        }
+        peakLeft = pkL.coerceIn(0f, 1f)
+        peakRight = pkR.coerceIn(0f, 1f)
+        outBuf.flip()
+    }
+
+    override fun onFlush() {
+        chain.reset()
+        peakLeft = 0f
+        peakRight = 0f
+    }
+
+    override fun onReset() {
+        chain.reset()
+        peakLeft = 0f
+        peakRight = 0f
+    }
+}
+
+/**
+ * Unified WYSIWYG PCM DSP Engine.
+ * BOTH live preview playback and offline WAV export invoke THIS EXACT renderChunk() implementation,
+ * guaranteeing 100% identical audio output between what is heard during mixing and the saved file.
+ */
+class MixerDspProcessor {
+    private val chain = StereoMasteringChain()
+
+    fun reset() {
+        chain.reset()
+    }
+
+    private fun syncFilters(params: MixParams) {
+        chain.syncFilters(params, MIX_SAMPLE_RATE.toDouble())
     }
 
     private fun sampleStereo(pcm: ShortArray, totalFrames: Int, framePos: Double): Pair<Float, Float> {
@@ -335,37 +547,6 @@ class MixerDspProcessor {
                 }
             }
 
-            // 6-stage RBJ Biquad Mastering EQ + Bass Boost
-            l = band0.processLeft(l)
-            l = bassShelf.processLeft(l)
-            l = band1.processLeft(l)
-            l = band2.processLeft(l)
-            l = band3.processLeft(l)
-            l = band4.processLeft(l)
-
-            r = band0.processRight(r)
-            r = bassShelf.processRight(r)
-            r = band1.processRight(r)
-            r = band2.processRight(r)
-            r = band3.processRight(r)
-            r = band4.processRight(r)
-
-            // Stereo Mid/Side Width (3D Spatializer)
-            if (abs(width - 1f) > 0.005f) {
-                val mid = (l + r) * 0.5f
-                val side = (l - r) * 0.5f * width
-                l = mid + side
-                r = mid - side
-            }
-
-            // Stereo Reverb / Studio Room Ambience
-            if (wet > 0.005f) {
-                val revL = reverb.processLeft(l)
-                val revR = reverb.processRight(r)
-                l = l * dry + revL * wet
-                r = r * dry + revR * wet
-            }
-
             // Smooth cosine Fade-In / Fade-Out envelopes
             var env = 1f
             if (fadeInFrames > 0 && outIdx < fadeInFrames) {
@@ -376,36 +557,17 @@ class MixerDspProcessor {
                 env *= (0.5 - 0.5 * cos(PI * rem / fadeOutFrames)).toFloat()
             }
 
-            l *= master * env
-            r *= master * env
+            val (outL, outR) = chain.processStereo(l, r, params, env)
 
-            // Studio soft-knee brickwall limiter prevents digital clipping cleanly
-            if (params.limiterEnabled) {
-                l = softLimit(l)
-                r = softLimit(r)
-            } else {
-                l = l.coerceIn(-1f, 1f)
-                r = r.coerceIn(-1f, 1f)
-            }
-
-            val al = abs(l)
-            val ar = abs(r)
+            val al = abs(outL)
+            val ar = abs(outR)
             if (al > peakL) peakL = al
             if (ar > peakR) peakR = ar
 
-            outBuffer[i * 2] = (l * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-            outBuffer[i * 2 + 1] = (r * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+            outBuffer[i * 2] = (outL * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+            outBuffer[i * 2 + 1] = (outR * 32767f).toInt().coerceIn(-32768, 32767).toShort()
         }
         return peakL to peakR
-    }
-
-    private fun softLimit(x: Float): Float {
-        val threshold = 0.85f
-        val ax = abs(x)
-        if (ax <= threshold) return x
-        val sign = if (x >= 0f) 1f else -1f
-        val excess = (ax - threshold) / (1f - threshold)
-        return sign * (threshold + (1f - threshold) * tanh(excess.toDouble()).toFloat())
     }
 }
 

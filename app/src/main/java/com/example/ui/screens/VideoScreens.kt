@@ -76,6 +76,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,7 +120,10 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -128,9 +132,12 @@ import com.example.core.database.PlaylistEntity
 import com.example.core.util.FormatUtils
 import com.example.media.AudioEffectsEngine
 import com.example.media.AudioGenres
+import com.example.media.LiveMixAudioProcessor
+import com.example.media.MixParams
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.AudioGenreSheet
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.LiveMixStudioSheet
 import com.example.ui.components.LuxuryEmptyState
 import com.example.ui.components.LuxuryTopBar
 import com.example.ui.components.MediaInfoDialog
@@ -585,7 +592,10 @@ fun VideoPlayerScreen(
     onSavePosition: (String, Long) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
     onAddToPlaylist: (Long, String) -> Unit,
-    onCreatePlaylist: (String) -> Unit
+    onCreatePlaylist: (String) -> Unit,
+    onOpenDualDeckMixer: (MediaItemEntity) -> Unit = {},
+    onMixSaved: (savedUri: String, fileName: String) -> Unit = { _, _ -> },
+    onShowMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -617,7 +627,13 @@ fun VideoPlayerScreen(
     var showPlaylist by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showGenreSheet by remember { mutableStateOf(false) }
+    var showLiveMixerSheet by remember { mutableStateOf(false) }
     var externalSubtitleUri by remember { mutableStateOf<Uri?>(null) }
+
+    // Real-time WYSIWYG Live Mixing processor attached directly to the playing video audio stream
+    val videoLiveMixProcessor = remember { LiveMixAudioProcessor() }
+    var liveMixParams by remember { mutableStateOf(MixParams()) }
+    var liveMixPreset by remember { mutableStateOf("Studio Flat") }
 
     // Live Music Genre / DSP Audio Effects attached to the video player audioSessionId
     val videoFxEngine = remember { AudioEffectsEngine() }
@@ -659,7 +675,18 @@ fun VideoPlayerScreen(
     }
 
     val exoPlayer = remember(currentVideo.uri, externalSubtitleUri) {
-        ExoPlayer.Builder(context).build().apply {
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(videoLiveMixProcessor))
+                    .build()
+            }
+        }
+        ExoPlayer.Builder(context, renderersFactory).build().apply {
             val builder = MediaItem.Builder().setUri(Uri.parse(currentVideo.uri))
             externalSubtitleUri?.let { subUri ->
                 val mime = if (subUri.toString().endsWith(".vtt", true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
@@ -673,13 +700,33 @@ fun VideoPlayerScreen(
                 )
             }
             setMediaItem(builder.build())
-            playbackParameters = PlaybackParameters(speed)
+            playbackParameters = PlaybackParameters(speed, pitch)
             if (currentVideo.lastPositionMs > 1000L && currentVideo.lastPositionMs < currentVideo.durationMs - 2000L) {
                 seekTo(currentVideo.lastPositionMs)
             }
             prepare()
             playWhenReady = true
         }
+    }
+
+    val resetVideoLiveMix: () -> Unit = {
+        liveMixParams = MixParams()
+        liveMixPreset = "Studio Flat"
+        videoLiveMixProcessor.resetMix()
+        speed = 1.0f
+        pitch = 1.0f
+        exoPlayer.playbackParameters = PlaybackParameters(1.0f, 1.0f)
+        val flat = listOf(0f, 0f, 0f, 0f, 0f)
+        activeGenre = "Normal"
+        bandFactors = flat
+        bassBoost = 0
+        virtualizer = 0
+        loudnessGain = 0
+        videoFxEngine.setEnabled(false)
+        videoFxEngine.applyBands(flat)
+        videoFxEngine.setBassBoost(0)
+        videoFxEngine.setVirtualizer(0)
+        videoFxEngine.setLoudnessGain(0)
     }
 
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -977,6 +1024,15 @@ fun VideoPlayerScreen(
                     ) {
                         item {
                             FilterChip(
+                                selected = !liveMixParams.isIdentity(),
+                                onClick = { showLiveMixerSheet = true },
+                                label = { Text(if (!liveMixParams.isIdentity()) "Mix: Aktif" else "Mixing", maxLines = 1) },
+                                leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.testTag("video_live_mix_button")
+                            )
+                        }
+                        item {
+                            FilterChip(
                                 selected = activeGenre != "Normal",
                                 onClick = { showGenreSheet = true },
                                 label = { Text("Genre: $activeGenre", maxLines = 1) },
@@ -1264,6 +1320,42 @@ fun VideoPlayerScreen(
                 exoPlayer.playbackParameters = PlaybackParameters(speed, pitch)
             },
             onDismiss = { showGenreSheet = false }
+        )
+    }
+
+    if (showLiveMixerSheet) {
+        LiveMixStudioSheet(
+            sourceMedia = currentVideo,
+            liveProcessor = videoLiveMixProcessor,
+            mixParams = liveMixParams,
+            activePreset = liveMixPreset,
+            isPlaying = isPlaying,
+            onParamsChange = { nextParams, preset ->
+                liveMixParams = nextParams
+                liveMixPreset = if (nextParams.isIdentity()) "Studio Flat" else preset
+                videoLiveMixProcessor.params = nextParams
+                if (!nextParams.isIdentity()) {
+                    videoFxEngine.setEnabled(false)
+                } else {
+                    videoFxEngine.setEnabled(eqEnabled)
+                }
+                val nextSpd = nextParams.speed.coerceIn(0.5f, 2.5f)
+                if (speed != nextSpd) {
+                    speed = nextSpd
+                    exoPlayer.playbackParameters = PlaybackParameters(nextSpd, pitch)
+                }
+            },
+            onResetMix = {
+                resetVideoLiveMix()
+                gestureHudText = "Audio asli kembali normal"
+            },
+            onMixSaved = { uri, name ->
+                gestureHudText = "Hasil mix tersimpan • Audio asli kembali normal"
+                onMixSaved(uri, name)
+            },
+            onOpenDualDeckStudio = { onOpenDualDeckMixer(currentVideo) },
+            onShowMessage = onShowMessage,
+            onDismiss = { showLiveMixerSheet = false }
         )
     }
 

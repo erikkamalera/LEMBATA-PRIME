@@ -656,30 +656,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadSupportChannel(forceRefresh: Boolean = false) {
-        if (!youtubeRepo.isApiKeyConfigured) return
-        if (!forceRefresh && _supportChannelState.value.channel != null && _supportChannelState.value.videos.isNotEmpty()) return
+        if (!forceRefresh && _supportChannelState.value.videos.isNotEmpty()) return
         viewModelScope.launch {
-            _supportChannelState.value = _supportChannelState.value.copy(isLoadingChannel = true, error = null)
-            youtubeRepo.getChannelInfo(forceRefresh = forceRefresh).onSuccess { ch ->
-                _supportChannelState.value = _supportChannelState.value.copy(channel = ch, isLoadingChannel = false)
-            }.onFailure { err ->
-                _supportChannelState.value = _supportChannelState.value.copy(isLoadingChannel = false, error = err.message)
+            if (youtubeRepo.isApiKeyConfigured) {
+                _supportChannelState.value = _supportChannelState.value.copy(isLoadingChannel = true, error = null)
+                youtubeRepo.getChannelInfo(forceRefresh = forceRefresh).onSuccess { ch ->
+                    _supportChannelState.value = _supportChannelState.value.copy(channel = ch, isLoadingChannel = false)
+                }.onFailure {
+                    _supportChannelState.value = _supportChannelState.value.copy(isLoadingChannel = false)
+                }
             }
             loadSupportVideos(reset = true, forceRefresh = forceRefresh)
         }
     }
 
     fun loadSupportVideos(reset: Boolean = true, forceRefresh: Boolean = false) {
-        if (!youtubeRepo.isApiKeyConfigured) return
         val cur = _supportChannelState.value
         viewModelScope.launch {
             _supportChannelState.value = cur.copy(isLoadingVideos = true, error = null)
-            youtubeRepo.getChannelVideos(
+            val primaryResult = youtubeRepo.getChannelVideos(
                 query = cur.query,
                 order = cur.order,
                 pageToken = if (reset) null else cur.nextPageToken,
                 forceRefresh = forceRefresh
-            ).onSuccess { page ->
+            )
+            val finalResult = if (primaryResult.isFailure && youtubeRepo.isApiKeyConfigured && reset) {
+                // Automatic graceful fallback to official public Atom feed if Data API is restricted/over quota
+                youtubeRepo.getChannelVideosFromFeed(
+                    query = cur.query,
+                    forceRefresh = forceRefresh
+                )
+            } else {
+                primaryResult
+            }
+            finalResult.onSuccess { page ->
                 val combined = if (reset) page.videos else (cur.videos + page.videos).distinctBy { it.id }
                 _supportChannelState.value = _supportChannelState.value.copy(
                     videos = combined,

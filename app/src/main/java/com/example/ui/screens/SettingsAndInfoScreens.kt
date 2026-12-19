@@ -224,7 +224,7 @@ fun HelpCenterScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
         "Panduan Smart Gallery" to "Gunakan tab kategori (Semua, Favorit, Screenshot, Folder, Album). Tekan lama foto untuk multi-select, atau ketuk untuk viewer fullscreen dengan pinch-to-zoom dan slideshow.",
         "Panduan Video Player" to "Geser kiri untuk kecerahan, geser kanan untuk volume, geser horizontal untuk seek. Tersedia Picture-in-Picture, subtitle eksternal SRT/VTT, sleep timer, dan kecepatan 0.25x–4x.",
         "Panduan Music Player" to "Mendukung pemutaran latar belakang melalui Media3 MediaSessionService, antrean, shuffle/repeat, equalizer perangkat keras, bass boost, virtualizer, dan mini player.",
-        "Panduan YouTube Center" to "Pencarian in-app & trending menggunakan YouTube Data API v3 resmi apabila YOUTUBE_API_KEY telah dikonfigurasi di AI Studio Secrets. Pemutaran menggunakan IFrame / aplikasi YouTube resmi.",
+        "Panduan YouTube Center" to "Jelajahi, cari, dan tonton video YouTube langsung di dalam aplikasi melalui integrasi resmi YouTube (Data API v3 & tampilan web resmi YouTube).",
         "Panduan Download Manager" to "Masukkan tautan HTTP/HTTPS langsung dari sumber resmi yang mengizinkan pengunduhan. Tautan YouTube tidak didukung untuk unduhan tidak resmi demi kepatuhan kebijakan.",
         "Panduan Izin & Privasi" to "LEMBATA PRIME memproses media secara lokal di perangkat Anda. Media pribadi tidak pernah diunggah tanpa persetujuan eksplisit.",
         "FAQ & Troubleshooting" to "Jika media baru belum tampil, buka menu Scanner lalu jalankan Pindai Cepat atau tambahkan folder melalui SAF."

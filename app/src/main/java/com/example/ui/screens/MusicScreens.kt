@@ -98,11 +98,14 @@ import com.example.R
 import com.example.core.database.MediaItemEntity
 import com.example.core.database.PlaylistEntity
 import com.example.core.util.FormatUtils
+import com.example.media.LiveMixAudioProcessor
+import com.example.media.MixParams
 import com.example.media.MusicPlayerState
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.AudioGenreSheet
 import com.example.ui.components.AudioVisualizerBars
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.LiveMixStudioSheet
 import com.example.ui.components.LuxuryEmptyState
 import com.example.ui.components.LuxuryTopBar
 import com.example.ui.components.MediaInfoDialog
@@ -548,12 +551,18 @@ fun NowPlayingScreen(
     onToggleMute: () -> Unit = {},
     onToggleSkipSilence: (Boolean) -> Unit = {},
     onRemoveFromQueue: (String) -> Unit,
-    onOpenMixer: (MediaItemEntity?) -> Unit = {}
+    onOpenMixer: (MediaItemEntity?) -> Unit = {},
+    liveMixProcessor: LiveMixAudioProcessor? = null,
+    onUpdateLiveMix: (MixParams, String) -> Unit = { _, _ -> },
+    onResetLiveMix: () -> Unit = {},
+    onMixSaved: (savedUri: String, fileName: String) -> Unit = { _, _ -> },
+    onShowMessage: (String) -> Unit = {}
 ) {
     val ext = LocalLembataColors.current
     val track = musicState.currentTrack
     var showQueue by remember { mutableStateOf(false) }
     var showEqDialog by remember { mutableStateOf(false) }
+    var showLiveMixSheet by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showSleepMenu by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
@@ -771,9 +780,12 @@ fun NowPlayingScreen(
                 }
             }
             FilterChip(
-                selected = false,
-                onClick = { onOpenMixer(track) },
-                label = { Text("Mixing", maxLines = 1) },
+                selected = !musicState.mixParams.isIdentity(),
+                onClick = {
+                    if (track != null && liveMixProcessor != null) showLiveMixSheet = true
+                    else onOpenMixer(track)
+                },
+                label = { Text(if (!musicState.mixParams.isIdentity()) "Mix: Aktif" else "Mixing", maxLines = 1) },
                 leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp), tint = ext.goldAccent) },
                 modifier = Modifier.height(48.dp).testTag("now_playing_mixer_button")
             )
@@ -887,6 +899,22 @@ fun NowPlayingScreen(
             onChangeSpeed = onSetSpeed,
             onChangePitch = onChangePitch,
             onDismiss = { showEqDialog = false }
+        )
+    }
+
+    if (showLiveMixSheet && track != null && liveMixProcessor != null) {
+        LiveMixStudioSheet(
+            sourceMedia = track,
+            liveProcessor = liveMixProcessor,
+            mixParams = musicState.mixParams,
+            activePreset = musicState.mixPresetName,
+            isPlaying = musicState.isPlaying,
+            onParamsChange = onUpdateLiveMix,
+            onResetMix = onResetLiveMix,
+            onMixSaved = onMixSaved,
+            onOpenDualDeckStudio = { onOpenMixer(track) },
+            onShowMessage = onShowMessage,
+            onDismiss = { showLiveMixSheet = false }
         )
     }
 

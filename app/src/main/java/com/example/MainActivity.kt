@@ -575,7 +575,16 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                     onSavePosition = vm::saveVideoPosition,
                                     onToggleFavorite = vm::toggleFavorite,
                                     onAddToPlaylist = vm::addMediaToPlaylist,
-                                    onCreatePlaylist = { vm.createPlaylist(it, "Video") }
+                                    onCreatePlaylist = { vm.createPlaylist(it, "Video") },
+                                    onOpenDualDeckMixer = { src ->
+                                        vm.setMixerInitialTrack(src)
+                                        navigateTo(Routes.AUDIO_MIXER)
+                                    },
+                                    onMixSaved = { _, fileName ->
+                                        vm.scanDeviceMedia(incremental = true)
+                                        vm.showMessage("Hasil mix tersimpan ($fileName). Audio video asli kembali semula.")
+                                    },
+                                    onShowMessage = vm::showMessage
                                 )
                             } ?: goBack()
                             Routes.MUSIC -> MusicLibraryScreen(
@@ -630,7 +639,15 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onOpenMixer = { tr ->
                                     vm.setMixerInitialTrack(tr)
                                     navigateTo(Routes.AUDIO_MIXER)
-                                }
+                                },
+                                liveMixProcessor = vm.musicController.liveMixProcessor,
+                                onUpdateLiveMix = { p, preset -> vm.musicController.updateLiveMixParams(p, preset) },
+                                onResetLiveMix = { vm.musicController.resetLiveMix() },
+                                onMixSaved = { _, fileName ->
+                                    vm.scanDeviceMedia(incremental = true)
+                                    vm.showMessage("Hasil mix tersimpan ($fileName). Audio asli kembali semula.")
+                                },
+                                onShowMessage = vm::showMessage
                             )
                             Routes.EQ_STUDIO -> StudioConsoleScreen(
                                 musicState = musicState,
@@ -665,7 +682,8 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                             )
                             Routes.AUDIO_MIXER -> AudioMixerScreen(
                                 audioTracks = audioTracks,
-                                initialTrack = mixerInitialTrack,
+                                videoTracks = videos,
+                                initialTrack = mixerInitialTrack ?: musicState.currentTrack ?: activeVideo,
                                 onBack = {
                                     vm.setMixerInitialTrack(null)
                                     goBack()
@@ -673,9 +691,12 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onPauseMainPlayer = {
                                     if (musicState.isPlaying) vm.musicController.togglePlayPause()
                                 },
+                                onResetMainPlayerMix = {
+                                    vm.musicController.resetLiveMix()
+                                },
                                 onMixSaved = { _, fileName ->
                                     vm.scanDeviceMedia(incremental = true)
-                                    vm.showMessage("Hasil mix tersimpan: Music/LEMBATA_MIX/$fileName")
+                                    vm.showMessage("Hasil mix tersimpan: Music/LEMBATA_MIX/$fileName • Audio asli kembali semula.")
                                 },
                                 onPlaySavedMix = { savedUri, fileName ->
                                     val tempEntity = com.example.core.database.MediaItemEntity(

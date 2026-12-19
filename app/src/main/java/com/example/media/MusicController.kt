@@ -2,13 +2,18 @@ package com.example.media
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.example.core.database.MediaDao
 import com.example.core.database.MediaItemEntity
 import kotlinx.coroutines.CoroutineScope
@@ -42,25 +47,44 @@ data class MusicPlayerState(
     val loudnessGain: Int = 0,
     val skipSilence: Boolean = false,
     val isMuted: Boolean = false,
-    val audioEffectsSupported: Boolean = false
+    val audioEffectsSupported: Boolean = false,
+    val mixParams: MixParams = MixParams(),
+    val mixPresetName: String = "Studio Flat"
 )
 
+@OptIn(UnstableApi::class)
 class MusicController(
     context: Context,
     private val mediaDao: MediaDao
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .setUsage(C.USAGE_MEDIA)
-                .build(),
-            true
-        )
-        .setHandleAudioBecomingNoisy(true)
-        .build()
+    val liveMixProcessor = LiveMixAudioProcessor()
+
+    val player: ExoPlayer = run {
+        val appCtx = context.applicationContext
+        val renderersFactory = object : DefaultRenderersFactory(appCtx) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(liveMixProcessor))
+                    .build()
+            }
+        }
+        ExoPlayer.Builder(appCtx, renderersFactory)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+    }
 
     private val _state = MutableStateFlow(MusicPlayerState())
     val state: StateFlow<MusicPlayerState> = _state.asStateFlow()
@@ -310,6 +334,56 @@ class MusicController(
         val v = gainMb.coerceIn(0, 1000)
         _state.value = _state.value.copy(loudnessGain = v)
         fxEngine.setLoudnessGain(v)
+    }
+
+    /**
+     * Applies live mixing DSP directly to the currently playing song in real time.
+     * Bypasses legacy hardware AudioEffect while non-flat mix is active so audio matches
+     * the saved WAV export 100%.
+     */
+    fun updateLiveMixParams(params: MixParams, presetName: String = "Custom") {
+        liveMixProcessor.params = params
+        val isOriginal = params.isIdentity()
+        if (!isOriginal) {
+            fxEngine.setEnabled(false)
+        } else {
+            fxEngine.setEnabled(_state.value.eqEnabled)
+        }
+        val clampedSpeed = params.speed.coerceIn(0.5f, 2.5f)
+        if (player.playbackParameters.speed != clampedSpeed) {
+            player.playbackParameters = PlaybackParameters(clampedSpeed, _state.value.pitch)
+        }
+        _state.value = _state.value.copy(
+            mixParams = params,
+            mixPresetName = if (isOriginal) "Studio Flat" else presetName,
+            playbackSpeed = clampedSpeed
+        )
+    }
+
+    /**
+     * Restores the currently playing song back to its exact original unmodified audio
+     * (e.g., immediately after saving a mixed WAV copy).
+     */
+    fun resetLiveMix() {
+        liveMixProcessor.resetMix()
+        val flat = listOf(0f, 0f, 0f, 0f, 0f)
+        player.playbackParameters = PlaybackParameters(1.0f, 1.0f)
+        fxEngine.setEnabled(false)
+        fxEngine.applyBands(flat)
+        fxEngine.setBassBoost(0)
+        fxEngine.setVirtualizer(0)
+        fxEngine.setLoudnessGain(0)
+        _state.value = _state.value.copy(
+            mixParams = MixParams(),
+            mixPresetName = "Studio Flat",
+            playbackSpeed = 1.0f,
+            pitch = 1.0f,
+            eqPreset = "Normal",
+            bandFactors = flat,
+            bassBoost = 0,
+            virtualizer = 0,
+            loudnessGain = 0
+        )
     }
 
     fun removeFromQueue(uri: String) {
