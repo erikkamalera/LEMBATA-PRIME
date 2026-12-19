@@ -11,6 +11,8 @@ jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -86,11 +88,21 @@ jobs:
           else
             gradle :app:assembleDebug --no-daemon --stacktrace
           fi
+          cp app/build/outputs/apk/debug/app-debug.apk LEMBATA-PRIME-v1.0.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: LEMBATA-PRIME-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: LEMBATA-PRIME-v1.0.0.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "LEMBATA PRIME v1.0.0 (APK)"
+          body: "Klik file **LEMBATA-PRIME-v1.0.0.apk** di bagian Assets di bawah untuk mengunduh langsung dan memasang di ponsel Android (minimal Android 7.0)."
+          files: LEMBATA-PRIME-v1.0.0.apk
+          prerelease: false
