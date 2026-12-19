@@ -323,9 +323,9 @@ fun SupportUsScreen(
                                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                                         modifier = Modifier.weight(1f).testTag("support_visit_channel_button")
                                     ) {
-                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = ObsidianBlack, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = ext.onAccent, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("KUNJUNGI", color = ObsidianBlack, maxLines = 1)
+                                        Text("KUNJUNGI", color = ext.onAccent, maxLines = 1)
                                     }
                                 }
 
@@ -370,7 +370,7 @@ fun SupportUsScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                                     modifier = Modifier.height(52.dp).testTag("support_search_button")
                                 ) {
-                                    Icon(Icons.Default.Search, contentDescription = "Cari video kanal", tint = ObsidianBlack)
+                                    Icon(Icons.Default.Search, contentDescription = "Cari video kanal", tint = ext.onAccent)
                                 }
                             }
 

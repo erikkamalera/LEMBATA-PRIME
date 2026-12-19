@@ -1,9 +1,6 @@
 package com.example.media
 
 import android.content.Context
-import android.media.audiofx.BassBoost
-import android.media.audiofx.Equalizer
-import android.media.audiofx.Virtualizer
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -34,10 +31,17 @@ data class MusicPlayerState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val playbackSpeed: Float = 1.0f,
+    val pitch: Float = 1.0f,
+    val volume: Float = 1.0f,
     val sleepTimerRemainingSec: Int = 0,
+    val eqEnabled: Boolean = true,
     val eqPreset: String = "Normal",
+    val bandFactors: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
     val bassBoost: Int = 0,
     val virtualizer: Int = 0,
+    val loudnessGain: Int = 0,
+    val skipSilence: Boolean = false,
+    val isMuted: Boolean = false,
     val audioEffectsSupported: Boolean = false
 )
 
@@ -61,13 +65,12 @@ class MusicController(
     private val _state = MutableStateFlow(MusicPlayerState())
     val state: StateFlow<MusicPlayerState> = _state.asStateFlow()
 
-    private var equalizer: Equalizer? = null
-    private var bassBoostFx: BassBoost? = null
-    private var virtualizerFx: Virtualizer? = null
+    private val fxEngine = AudioEffectsEngine()
     private var tickerJob: Job? = null
     private var sleepJob: Job? = null
+    private var lastVolume: Float = 1f
 
-    val eqPresets = listOf("Normal", "Bass Boost", "Rock", "Pop", "Jazz", "Classical", "Electronic", "Vocal", "Custom")
+    val eqPresets: List<String> = AudioGenres.NAMES
 
     init {
         player.addListener(object : Player.Listener {
@@ -101,18 +104,17 @@ class MusicController(
     }
 
     private fun attachAudioEffects() {
-        val sessionId = player.audioSessionId
-        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
-        if (equalizer != null) return
-        runCatching {
-            equalizer = Equalizer(0, sessionId).apply { enabled = true }
-            bassBoostFx = BassBoost(0, sessionId).apply { enabled = true }
-            virtualizerFx = Virtualizer(0, sessionId).apply { enabled = true }
-            _state.value = _state.value.copy(audioEffectsSupported = true)
-            applyEqualizerPreset(_state.value.eqPreset)
-        }.onFailure {
-            _state.value = _state.value.copy(audioEffectsSupported = false)
-        }
+        val s = _state.value
+        val supported = fxEngine.attach(
+            audioSessionId = player.audioSessionId,
+            presetName = s.eqPreset,
+            bass = s.bassBoost,
+            virtualizer = s.virtualizer,
+            loudness = s.loudnessGain,
+            enabled = s.eqEnabled,
+            customBands = s.bandFactors
+        )
+        _state.value = _state.value.copy(audioEffectsSupported = supported)
     }
 
     fun playQueue(tracks: List<MediaItemEntity>, startIndex: Int = 0, shuffle: Boolean? = null) {
@@ -165,8 +167,14 @@ class MusicController(
     }
 
     fun seekTo(ms: Long) {
-        player.seekTo(ms.coerceAtLeast(0L))
-        _state.value = _state.value.copy(positionMs = ms.coerceAtLeast(0L))
+        val clamped = ms.coerceAtLeast(0L)
+        player.seekTo(clamped)
+        _state.value = _state.value.copy(positionMs = clamped)
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val target = (player.currentPosition + deltaMs).coerceIn(0L, player.duration.coerceAtLeast(0L))
+        seekTo(target)
     }
 
     fun next() {
@@ -193,9 +201,39 @@ class MusicController(
     }
 
     fun setSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.25f, 4.0f)
-        player.playbackParameters = PlaybackParameters(clamped)
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        player.playbackParameters = PlaybackParameters(clamped, _state.value.pitch)
         _state.value = _state.value.copy(playbackSpeed = clamped)
+    }
+
+    fun setPitch(pitch: Float) {
+        val clamped = pitch.coerceIn(0.6f, 1.5f)
+        player.playbackParameters = PlaybackParameters(_state.value.playbackSpeed, clamped)
+        _state.value = _state.value.copy(pitch = clamped)
+    }
+
+    fun setVolume(vol: Float) {
+        val clamped = vol.coerceIn(0f, 1f)
+        player.volume = clamped
+        if (clamped > 0f) lastVolume = clamped
+        _state.value = _state.value.copy(volume = clamped, isMuted = clamped == 0f)
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        player.skipSilenceEnabled = enabled
+        _state.value = _state.value.copy(skipSilence = enabled)
+    }
+
+    fun toggleMute() {
+        val nowMuted = !_state.value.isMuted
+        if (nowMuted) {
+            lastVolume = player.volume.coerceAtLeast(0.1f)
+            player.volume = 0f
+            _state.value = _state.value.copy(isMuted = true, volume = 0f)
+        } else {
+            player.volume = lastVolume
+            _state.value = _state.value.copy(isMuted = false, volume = lastVolume)
+        }
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
@@ -218,40 +256,60 @@ class MusicController(
         }
     }
 
+    fun setEqEnabled(enabled: Boolean) {
+        _state.value = _state.value.copy(eqEnabled = enabled)
+        fxEngine.setEnabled(enabled)
+    }
+
+    fun selectGenre(presetName: String) {
+        val preset = AudioGenres.find(presetName)
+        _state.value = _state.value.copy(
+            eqEnabled = true,
+            eqPreset = preset.name,
+            bandFactors = preset.bandFactors,
+            bassBoost = preset.defaultBass,
+            virtualizer = preset.defaultVirtualizer,
+            loudnessGain = preset.defaultLoudness
+        )
+        fxEngine.setEnabled(true)
+        fxEngine.applyBands(preset.bandFactors)
+        fxEngine.setBassBoost(preset.defaultBass)
+        fxEngine.setVirtualizer(preset.defaultVirtualizer)
+        fxEngine.setLoudnessGain(preset.defaultLoudness)
+    }
+
+    fun setBandFactor(bandIndex: Int, factor: Float) {
+        val clamped = factor.coerceIn(-1f, 1f)
+        val updated = _state.value.bandFactors.toMutableList()
+        while (updated.size <= bandIndex) updated.add(0f)
+        updated[bandIndex] = clamped
+        _state.value = _state.value.copy(eqPreset = "Custom", bandFactors = updated, eqEnabled = true)
+        fxEngine.setEnabled(true)
+        fxEngine.setBandFactor(bandIndex, clamped)
+    }
+
     fun applyEqualizerPreset(presetName: String) {
-        _state.value = _state.value.copy(eqPreset = presetName)
-        val eq = equalizer ?: return
-        runCatching {
-            val bands = eq.numberOfBands.toInt()
-            val range = eq.bandLevelRange
-            val max = range[1].toInt()
-            val profile = when (presetName) {
-                "Bass Boost" -> listOf(0.8f, 0.6f, 0.1f, 0f, 0.1f)
-                "Rock" -> listOf(0.6f, 0.3f, -0.1f, 0.3f, 0.6f)
-                "Pop" -> listOf(-0.1f, 0.3f, 0.6f, 0.3f, -0.1f)
-                "Jazz" -> listOf(0.4f, 0.2f, -0.2f, 0.2f, 0.4f)
-                "Classical" -> listOf(0.5f, 0.3f, -0.1f, 0.3f, 0.5f)
-                "Electronic" -> listOf(0.7f, 0.4f, 0.0f, 0.4f, 0.7f)
-                "Vocal" -> listOf(-0.3f, -0.1f, 0.5f, 0.5f, 0.1f)
-                else -> listOf(0f, 0f, 0f, 0f, 0f)
-            }
-            for (b in 0 until bands) {
-                val factor = profile.getOrElse(b) { 0f }
-                eq.setBandLevel(b.toShort(), (max * factor).toInt().toShort())
-            }
-        }
+        val preset = AudioGenres.find(presetName)
+        _state.value = _state.value.copy(eqPreset = presetName, bandFactors = preset.bandFactors)
+        fxEngine.applyBands(preset.bandFactors)
     }
 
     fun setBassBoost(strength: Int) {
         val v = strength.coerceIn(0, 1000)
         _state.value = _state.value.copy(bassBoost = v)
-        runCatching { bassBoostFx?.setStrength(v.toShort()) }
+        fxEngine.setBassBoost(v)
     }
 
     fun setVirtualizer(strength: Int) {
         val v = strength.coerceIn(0, 1000)
         _state.value = _state.value.copy(virtualizer = v)
-        runCatching { virtualizerFx?.setStrength(v.toShort()) }
+        fxEngine.setVirtualizer(v)
+    }
+
+    fun setLoudnessGain(gainMb: Int) {
+        val v = gainMb.coerceIn(0, 1000)
+        _state.value = _state.value.copy(loudnessGain = v)
+        fxEngine.setLoudnessGain(v)
     }
 
     fun removeFromQueue(uri: String) {
@@ -292,9 +350,7 @@ class MusicController(
     fun release() {
         stopTicker()
         sleepJob?.cancel()
-        runCatching { equalizer?.release() }
-        runCatching { bassBoostFx?.release() }
-        runCatching { virtualizerFx?.release() }
+        fxEngine.release()
         player.release()
     }
 }

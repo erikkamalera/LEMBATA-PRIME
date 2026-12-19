@@ -4,12 +4,15 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Feedback
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -50,6 +54,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.DrawerValue
@@ -77,8 +82,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,6 +100,7 @@ import com.example.ui.Routes
 import com.example.ui.components.MiniMusicPlayerBar
 import com.example.ui.components.WhaleBrandHeader
 import com.example.ui.screens.AboutApplicationScreen
+import com.example.ui.screens.AudioMixerScreen
 import com.example.ui.screens.CleanupScreen
 import com.example.ui.screens.CollectionsScreen
 import com.example.ui.screens.DownloadManagerScreen
@@ -111,6 +121,7 @@ import com.example.ui.screens.ScannerScreen
 import com.example.ui.screens.SettingsCenterScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.StorageAnalyzerScreen
+import com.example.ui.screens.StudioConsoleScreen
 import com.example.ui.screens.SupportUsScreen
 import com.example.ui.screens.UniversalSearchScreen
 import com.example.ui.screens.UpdateCenterScreen
@@ -175,7 +186,24 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
     val activeVideoShuffle by vm.activeVideoShuffle.collectAsStateWithLifecycle()
     val activePhotoList by vm.activePhotoList.collectAsStateWithLifecycle()
     val activePhotoIndex by vm.activePhotoIndex.collectAsStateWithLifecycle()
+    val mixerInitialTrack by vm.mixerInitialTrack.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
+
+    var pendingFileOpRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val intentSenderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            pendingFileOpRetry?.invoke()
+        } else {
+            vm.showMessage("Izin perubahan file dibatalkan oleh pengguna.")
+        }
+        pendingFileOpRetry = null
+    }
+    val launchPermissionRetry: (android.content.IntentSender, () -> Unit) -> Unit = { sender, retry ->
+        pendingFileOpRetry = retry
+        intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+    }
 
     var showSplash by remember { mutableStateOf(true) }
     var currentRoute by remember { mutableStateOf(Routes.HOME) }
@@ -255,9 +283,9 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
     val mainTabs = remember {
         listOf(
             NavTab(Routes.HOME, "Beranda", "Home", Icons.Default.Home),
-            NavTab(Routes.GALLERY, "Galeri", "Gallery", Icons.Default.PhotoLibrary),
             NavTab(Routes.VIDEO, "Video", "Video", Icons.Default.VideoLibrary),
             NavTab(Routes.MUSIC, "Musik", "Music", Icons.Default.MusicNote),
+            NavTab(Routes.AUDIO_MIXER, "Mixing", "Mixing", Icons.Default.Tune),
             NavTab(Routes.YOUTUBE, "YouTube", "YouTube", Icons.Default.OndemandVideo),
             NavTab(Routes.DOWNLOADS, "Unduhan", "Downloads", Icons.Default.Download)
         )
@@ -307,6 +335,8 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                     WhaleBrandHeader(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = ext.borderSubtle)
                     val drawerItems = listOf(
+                        Triple("Audio Mixing Studio", Icons.Default.Tune, Routes.AUDIO_MIXER),
+                        Triple("Studio EQ Console", Icons.Default.GraphicEq, Routes.EQ_STUDIO),
                         Triple("Koleksi Saya", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
                         Triple("Favorit", Icons.Default.Favorite, Routes.FAVORITES),
                         Triple("Pencarian Universal", Icons.Default.Search, Routes.SEARCH),
@@ -348,11 +378,43 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
             }
         }
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            // Full-screen atmospheric Lamalera fisherman whale-hunting ocean background
+            if (!isFullScreenMedia) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_lamalera_whale_bg_1797646591919),
+                    contentDescription = "Latar nelayan tradisional Lamalera menangkap ikan paus di laut biru Lembata",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            if (ext.isDark) {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xD9061A2C),
+                                        Color(0xC80B2942),
+                                        Color(0xE8061A2C)
+                                    )
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xD8E9F5FD),
+                                        Color(0xC9F5FAFF),
+                                        Color(0xE8FFFFFF)
+                                    )
+                                )
+                            }
+                        )
+                )
+            }
             val useRail = maxWidth >= 840.dp && !isFullScreenMedia
 
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = if (isFullScreenMedia) MaterialTheme.colorScheme.background else Color.Transparent,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
@@ -482,12 +544,21 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                             )
                             Routes.VIDEO -> VideoLibraryScreen(
                                 videos = videos,
+                                playlists = playlists,
                                 onScanNow = { if (hasMediaPermission) vm.scanDeviceMedia() else permissionLauncher.launch(mediaPermissions) },
                                 onOpenVideo = { vid, list, shuffle ->
                                     vm.openVideo(vid, list, shuffle)
                                     navigateTo(Routes.VIDEO_PLAYER)
                                 },
-                                onToggleFavorite = vm::toggleFavorite
+                                onToggleFavorite = vm::toggleFavorite,
+                                onRenameVideo = { item, newName ->
+                                    vm.renameMediaSmart(context, item, newName, launchPermissionRetry)
+                                },
+                                onDeleteVideo = { item ->
+                                    vm.deleteMediaSmart(context, item, launchPermissionRetry)
+                                },
+                                onAddToPlaylist = vm::addMediaToPlaylist,
+                                onCreatePlaylist = { vm.createPlaylist(it, "Video") }
                             )
                             Routes.VIDEO_PLAYER -> activeVideo?.let { vid ->
                                 VideoPlayerScreen(
@@ -496,6 +567,10 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                     initialShuffle = activeVideoShuffle,
                                     playlists = playlists,
                                     initialSpeed = prefs.defaultPlaybackSpeed,
+                                    initialGenre = prefs.equalizerPreset,
+                                    initialBassBoost = prefs.bassBoostStrength,
+                                    initialVirtualizer = prefs.virtualizerStrength,
+                                    onSaveAudioProfile = vm::applyEq,
                                     onBack = goBack,
                                     onSavePosition = vm::saveVideoPosition,
                                     onToggleFavorite = vm::toggleFavorite,
@@ -516,7 +591,17 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onToggleFavorite = vm::toggleFavorite,
                                 onApplyEq = vm::applyEq,
                                 onAddToPlaylist = vm::addMediaToPlaylist,
-                                onCreatePlaylist = { vm.createPlaylist(it, "Audio") }
+                                onCreatePlaylist = { vm.createPlaylist(it, "Audio") },
+                                onRenameTrack = { item, newName ->
+                                    vm.renameMediaSmart(context, item, newName, launchPermissionRetry)
+                                },
+                                onDeleteTrack = { item ->
+                                    vm.deleteMediaSmart(context, item, launchPermissionRetry)
+                                },
+                                onOpenMixer = { tr ->
+                                    vm.setMixerInitialTrack(tr)
+                                    navigateTo(Routes.AUDIO_MIXER)
+                                }
                             )
                             Routes.NOW_PLAYING -> NowPlayingScreen(
                                 musicState = musicState,
@@ -533,7 +618,79 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onSetSleepTimer = { vm.musicController.setSleepTimerMinutes(it) },
                                 onToggleFavorite = vm::toggleFavorite,
                                 onApplyEq = vm::applyEq,
-                                onRemoveFromQueue = { vm.musicController.removeFromQueue(it) }
+                                onSelectGenre = vm::selectGenre,
+                                onToggleEq = { vm.musicController.setEqEnabled(it) },
+                                onChangeBand = { idx, f -> vm.musicController.setBandFactor(idx, f) },
+                                onChangeLoudness = { vm.musicController.setLoudnessGain(it) },
+                                onChangeVolume = { vm.musicController.setVolume(it) },
+                                onChangePitch = { vm.musicController.setPitch(it) },
+                                onToggleMute = vm::toggleMusicMute,
+                                onToggleSkipSilence = vm::setMusicSkipSilence,
+                                onRemoveFromQueue = { vm.musicController.removeFromQueue(it) },
+                                onOpenMixer = { tr ->
+                                    vm.setMixerInitialTrack(tr)
+                                    navigateTo(Routes.AUDIO_MIXER)
+                                }
+                            )
+                            Routes.EQ_STUDIO -> StudioConsoleScreen(
+                                musicState = musicState,
+                                audioTracks = audioTracks,
+                                onBack = {
+                                    backStack = emptyList()
+                                    currentRoute = Routes.HOME
+                                },
+                                onToggleEq = { vm.musicController.setEqEnabled(it) },
+                                onSelectGenre = vm::selectGenre,
+                                onChangeBand = { idx, f -> vm.musicController.setBandFactor(idx, f) },
+                                onChangeBass = { vm.applyEq(musicState.eqPreset, it, musicState.virtualizer) },
+                                onChangeVirtualizer = { vm.applyEq(musicState.eqPreset, musicState.bassBoost, it) },
+                                onChangeLoudness = { vm.musicController.setLoudnessGain(it) },
+                                onChangeVolume = { vm.musicController.setVolume(it) },
+                                onChangeSpeed = { vm.musicController.setSpeed(it) },
+                                onChangePitch = { vm.musicController.setPitch(it) },
+                                onPlayPause = { vm.musicController.togglePlayPause() },
+                                onPrev = { vm.musicController.previous() },
+                                onNext = { vm.musicController.next() },
+                                onRewind = { vm.musicController.seekBy(-10_000L) },
+                                onForward = { vm.musicController.seekBy(10_000L) },
+                                onToggleShuffle = { vm.musicController.toggleShuffle() },
+                                onSetRepeatMode = { vm.musicController.setRepeatMode(it) },
+                                onToggleSkipSilence = vm::setMusicSkipSilence,
+                                onSetSleepTimer = { vm.musicController.setSleepTimerMinutes(it) },
+                                onPlayTrack = { list, idx -> vm.musicController.playQueue(list, idx) },
+                                onOpenMixer = {
+                                    vm.setMixerInitialTrack(musicState.currentTrack)
+                                    navigateTo(Routes.AUDIO_MIXER)
+                                }
+                            )
+                            Routes.AUDIO_MIXER -> AudioMixerScreen(
+                                audioTracks = audioTracks,
+                                initialTrack = mixerInitialTrack,
+                                onBack = {
+                                    vm.setMixerInitialTrack(null)
+                                    goBack()
+                                },
+                                onPauseMainPlayer = {
+                                    if (musicState.isPlaying) vm.musicController.togglePlayPause()
+                                },
+                                onMixSaved = { _, fileName ->
+                                    vm.scanDeviceMedia(incremental = true)
+                                    vm.showMessage("Hasil mix tersimpan: Music/LEMBATA_MIX/$fileName")
+                                },
+                                onPlaySavedMix = { savedUri, fileName ->
+                                    val tempEntity = com.example.core.database.MediaItemEntity(
+                                        uri = savedUri,
+                                        mediaStoreId = System.currentTimeMillis(),
+                                        type = MediaType.AUDIO,
+                                        displayName = fileName,
+                                        mimeType = "audio/wav",
+                                        artist = "LEMBATA PRIME Studio Mixer",
+                                        album = "LEMBATA MIX"
+                                    )
+                                    vm.musicController.playQueue(listOf(tempEntity), 0)
+                                    navigateTo(Routes.NOW_PLAYING)
+                                },
+                                onShowMessage = vm::showMessage
                             )
                             Routes.YOUTUBE -> YouTubeCenterScreen(
                                 state = ytState,

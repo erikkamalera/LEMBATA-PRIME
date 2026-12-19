@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MusicNote
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,6 +75,7 @@ import com.example.core.database.MediaType
 import com.example.core.util.FormatUtils
 import com.example.ui.Routes
 import com.example.ui.StorageStats
+import com.example.ui.components.VideoThumbnailImage
 import com.example.ui.components.WhaleBrandHeader
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.EmeraldGreen
@@ -171,8 +174,8 @@ fun HomeDashboardScreen(
                     .border(1.dp, ext.goldAccent.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_hero_ocean),
-                    contentDescription = "Lembata ocean twilight hero banner",
+                    painter = painterResource(id = R.drawable.img_lamalera_whale_bg_1797646591919),
+                    contentDescription = "Nelayan Lamalera menangkap ikan paus di laut biru Lembata",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
@@ -182,9 +185,9 @@ fun HomeDashboardScreen(
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    ObsidianBlack.copy(alpha = 0.90f),
-                                    ObsidianBlack.copy(alpha = 0.52f),
-                                    Color.Transparent
+                                    Color(0xDD043B6E),
+                                    Color(0x88026EB2),
+                                    Color(0x180077C2)
                                 )
                             )
                         )
@@ -199,7 +202,7 @@ fun HomeDashboardScreen(
                         Text(
                             text = FormatUtils.greetingForHour(isIndonesian),
                             style = MaterialTheme.typography.labelLarge,
-                            color = ext.champagne
+                            color = Color(0xFFB3E5FC)
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -209,10 +212,10 @@ fun HomeDashboardScreen(
                             maxLines = 2
                         )
                         Text(
-                            text = if (isIndonesian) "Galeri • Video • Musik • YouTube • Unduhan"
-                            else "Gallery • Video • Music • YouTube • Downloads",
+                            text = if (isIndonesian) "Video • Musik • Mixing • Studio EQ • YouTube"
+                            else "Video • Music • Mixing • Studio EQ • YouTube",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.78f)
+                            color = Color.White.copy(alpha = 0.92f)
                         )
                     }
 
@@ -222,10 +225,10 @@ fun HomeDashboardScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .border(1.dp, ext.goldAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
                             .clickable { onNavigate(Routes.SEARCH) }
                             .testTag("home_search_bar"),
-                        color = ObsidianBlack.copy(alpha = 0.65f)
+                        color = if (ext.isDark) ObsidianBlack.copy(alpha = 0.72f) else Color(0xF5FFFFFF)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp),
@@ -234,9 +237,9 @@ fun HomeDashboardScreen(
                             Icon(Icons.Default.Search, contentDescription = "Search", tint = ext.goldAccent, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = if (isIndonesian) "Cari foto, video, musik, playlist, YouTube..." else "Search photos, videos, music, YouTube...",
+                                text = if (isIndonesian) "Cari video, musik, playlist, YouTube..." else "Search videos, music, playlists, YouTube...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = if (ext.isDark) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -292,11 +295,11 @@ fun HomeDashboardScreen(
             ) {
                 StatTile(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Default.PhotoLibrary,
-                    label = if (isIndonesian) "Foto" else "Photos",
-                    value = imagesCount.toString(),
+                    icon = Icons.Default.Tune,
+                    label = "Mixing",
+                    value = "MIX",
                     accent = ElectricBlue,
-                    onClick = { onNavigate(Routes.GALLERY) }
+                    onClick = { onNavigate(Routes.AUDIO_MIXER) }
                 )
                 StatTile(
                     modifier = Modifier.weight(1f),
@@ -409,6 +412,7 @@ fun HomeDashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val shortcuts = listOf(
+                    Triple("Studio EQ", Icons.Default.GraphicEq, Routes.EQ_STUDIO),
                     Triple(if (isIndonesian) "Koleksi" else "Collections", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
                     Triple(if (isIndonesian) "Favorit ($favoritesCount)" else "Favorites ($favoritesCount)", Icons.Default.Favorite, Routes.FAVORITES),
                     Triple("Playlist", Icons.AutoMirrored.Filled.QueueMusic, Routes.PLAYLISTS),
@@ -474,8 +478,8 @@ fun HomeDashboardScreen(
                                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    AsyncImage(
-                                        model = Uri.parse(vid.uri),
+                                    VideoThumbnailImage(
+                                        videoUri = vid.uri,
                                         contentDescription = vid.displayName,
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop
@@ -615,7 +619,24 @@ fun HomeDashboardScreen(
                                     }
                                 }
                         ) {
-                            if (item.type == MediaType.IMAGE || item.type == MediaType.VIDEO) {
+                            if (item.type == MediaType.VIDEO) {
+                                VideoThumbnailImage(
+                                    videoUri = item.uri,
+                                    contentDescription = item.displayName,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(ObsidianBlack.copy(alpha = 0.6f))
+                                        .align(Alignment.Center),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = ext.goldAccent, modifier = Modifier.size(16.dp))
+                                }
+                            } else if (item.type == MediaType.IMAGE) {
                                 AsyncImage(
                                     model = Uri.parse(item.uri),
                                     contentDescription = item.displayName,

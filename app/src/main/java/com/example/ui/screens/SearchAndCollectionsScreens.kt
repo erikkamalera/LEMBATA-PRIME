@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +78,7 @@ import com.example.ui.Routes
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.LuxuryEmptyState
 import com.example.ui.components.LuxuryTopBar
+import com.example.ui.components.VideoThumbnailImage
 import com.example.ui.theme.LocalLembataColors
 import com.example.ui.theme.ObsidianBlack
 
@@ -233,15 +235,27 @@ private fun MediaSearchRow(item: MediaItemEntity, onClick: () -> Unit) {
         color = MaterialTheme.colorScheme.surface
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                when (item.type) {
-                    MediaType.VIDEO -> Icons.Default.VideoLibrary
-                    MediaType.AUDIO -> Icons.Default.MusicNote
-                    else -> Icons.Default.PhotoLibrary
-                },
-                contentDescription = null,
-                tint = ext.goldAccent
-            )
+            if (item.type == MediaType.VIDEO) {
+                VideoThumbnailImage(
+                    videoUri = item.uri,
+                    contentDescription = item.displayName,
+                    modifier = Modifier
+                        .width(56.dp)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.dp, ext.borderSubtle, RoundedCornerShape(6.dp)),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Icon(
+                    when (item.type) {
+                        MediaType.AUDIO -> Icons.Default.MusicNote
+                        else -> Icons.Default.PhotoLibrary
+                    },
+                    contentDescription = null,
+                    tint = ext.goldAccent
+                )
+            }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(item.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -331,15 +345,27 @@ fun FavoritesScreen(
                         color = MaterialTheme.colorScheme.surface
                     ) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                when (item.type) {
-                                    MediaType.VIDEO -> Icons.Default.VideoLibrary
-                                    MediaType.AUDIO -> Icons.Default.MusicNote
-                                    else -> Icons.Default.PhotoLibrary
-                                },
-                                contentDescription = null,
-                                tint = ext.goldAccent
-                            )
+                            if (item.type == MediaType.VIDEO) {
+                                VideoThumbnailImage(
+                                    videoUri = item.uri,
+                                    contentDescription = item.displayName,
+                                    modifier = Modifier
+                                        .width(56.dp)
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .border(1.dp, ext.borderSubtle, RoundedCornerShape(6.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(
+                                    when (item.type) {
+                                        MediaType.AUDIO -> Icons.Default.MusicNote
+                                        else -> Icons.Default.PhotoLibrary
+                                    },
+                                    contentDescription = null,
+                                    tint = ext.goldAccent
+                                )
+                            }
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -400,7 +426,7 @@ fun PlaylistManagerScreen(
                 FloatingActionButton(
                     onClick = { showAddMediaPicker = true },
                     containerColor = ext.goldAccent,
-                    contentColor = ObsidianBlack,
+                    contentColor = ext.onAccent,
                     modifier = Modifier.testTag("playlist_add_media_fab")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Tambah media ke playlist")
@@ -439,9 +465,9 @@ fun PlaylistManagerScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                             modifier = Modifier.weight(1f).testTag("playlist_play_sequential")
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = ObsidianBlack, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = ext.onAccent, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Putar Berurutan", color = ObsidianBlack, maxLines = 1)
+                            Text("Putar Berurutan", color = ext.onAccent, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = {
@@ -464,7 +490,7 @@ fun PlaylistManagerScreen(
                     LuxuryEmptyState(
                         Icons.AutoMirrored.Filled.QueueMusic,
                         "Playlist masih kosong",
-                        "Ketuk tombol + untuk memilih lagu, video, atau foto dari perangkat Anda.",
+                        "Ketuk tombol + untuk memilih Video atau Audio dari perangkat Anda.",
                         "Tambah Media",
                         { showAddMediaPicker = true }
                     )
@@ -501,16 +527,28 @@ fun PlaylistManagerScreen(
                                         color = ext.goldAccent,
                                         modifier = Modifier.width(24.dp)
                                     )
-                                    Icon(
-                                        when (media.type) {
-                                            MediaType.VIDEO -> Icons.Default.VideoLibrary
-                                            MediaType.AUDIO -> Icons.Default.MusicNote
-                                            else -> Icons.Default.PhotoLibrary
-                                        },
-                                        contentDescription = null,
-                                        tint = ext.goldAccent,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    if (media.type == MediaType.VIDEO) {
+                                        VideoThumbnailImage(
+                                            videoUri = media.uri,
+                                            contentDescription = media.displayName,
+                                            modifier = Modifier
+                                                .width(52.dp)
+                                                .height(32.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .border(1.dp, ext.borderSubtle, RoundedCornerShape(6.dp)),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        Icon(
+                                            when (media.type) {
+                                                MediaType.AUDIO -> Icons.Default.MusicNote
+                                                else -> Icons.Default.PhotoLibrary
+                                            },
+                                            contentDescription = null,
+                                            tint = ext.goldAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                     Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(media.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -552,7 +590,8 @@ fun PlaylistManagerScreen(
         if (showAddMediaPicker) {
             MultiSelectMediaPickerDialog(
                 available = allMedia.filter { m ->
-                    active.category == "MIXED" || m.type == active.category
+                    val isPlayable = m.type == MediaType.VIDEO || m.type == MediaType.AUDIO
+                    isPlayable && (active.category == "MIXED" || m.type == active.category)
                 },
                 existingUris = entries.map { it.uri }.toSet(),
                 onAdd = { uris ->
@@ -568,7 +607,7 @@ fun PlaylistManagerScreen(
                 FloatingActionButton(
                     onClick = { showCreate = true },
                     containerColor = ext.goldAccent,
-                    contentColor = ObsidianBlack,
+                    contentColor = ext.onAccent,
                     modifier = Modifier.testTag("playlist_create_fab")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Buat playlist")
@@ -682,7 +721,7 @@ fun PlaylistManagerScreen(
                     OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Deskripsi (opsional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text("Kategori:", style = MaterialTheme.typography.labelLarge)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf("MIXED" to "Campuran", "AUDIO" to "Musik", "VIDEO" to "Video", "IMAGE" to "Foto")) { (k, l) ->
+                        items(listOf("MIXED" to "Video & Audio", "AUDIO" to "Musik", "VIDEO" to "Video")) { (k, l) ->
                             FilterChip(selected = category == k, onClick = { category = k }, label = { Text(l) })
                         }
                     }
@@ -691,9 +730,9 @@ fun PlaylistManagerScreen(
             confirmButton = {
                 Button(
                     onClick = { if (name.isNotBlank()) { onCreatePlaylist(name, desc, category); showCreate = false } },
-                    colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
+                    colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent, contentColor = ext.onAccent),
                     modifier = Modifier.testTag("playlist_save_button")
-                ) { Text("Buat", color = ObsidianBlack) }
+                ) { Text("Buat") }
             },
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Batal") } }
         )
@@ -715,8 +754,8 @@ fun PlaylistManagerScreen(
                 Button(onClick = {
                     if (name.isNotBlank()) onRenamePlaylist(pl.id, name, desc)
                     editingPlaylist = null
-                }, colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent)) {
-                    Text("Simpan", color = ObsidianBlack)
+                }, colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent, contentColor = ext.onAccent)) {
+                    Text("Simpan")
                 }
             },
             dismissButton = { TextButton(onClick = { editingPlaylist = null }) { Text("Batal") } }
@@ -747,19 +786,20 @@ private fun MultiSelectMediaPickerDialog(
     var search by remember { mutableStateOf("") }
     val candidates = remember(available, existingUris, search) {
         available
+            .filter { it.type == MediaType.VIDEO || it.type == MediaType.AUDIO }
             .filter { it.uri !in existingUris }
             .filter { search.isBlank() || it.displayName.contains(search, true) || it.artist.contains(search, true) }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pilih Media (${checked.size})") },
+        title = { Text("Pilih Video / Audio (${checked.size})") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    placeholder = { Text("Cari lagu / video / foto...") },
+                    placeholder = { Text("Cari video atau lagu...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -778,6 +818,18 @@ private fun MultiSelectMediaPickerDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(checked = isOn, onCheckedChange = { checked = if (it) checked + m.uri else checked - m.uri })
+                                if (m.type == MediaType.VIDEO) {
+                                    VideoThumbnailImage(
+                                        videoUri = m.uri,
+                                        contentDescription = m.displayName,
+                                        modifier = Modifier
+                                            .width(44.dp)
+                                            .height(28.dp)
+                                            .clip(RoundedCornerShape(5.dp)),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(m.displayName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(m.type, style = MaterialTheme.typography.labelSmall, color = ext.goldAccent)
@@ -792,8 +844,8 @@ private fun MultiSelectMediaPickerDialog(
             Button(
                 onClick = { onAdd(checked.toList()) },
                 enabled = checked.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent)
-            ) { Text("Tambahkan", color = ObsidianBlack) }
+                colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent, contentColor = ext.onAccent)
+            ) { Text("Tambahkan") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )

@@ -32,12 +32,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -45,10 +51,12 @@ import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,6 +86,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -91,10 +100,14 @@ import com.example.core.database.PlaylistEntity
 import com.example.core.util.FormatUtils
 import com.example.media.MusicPlayerState
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.AudioGenreSheet
 import com.example.ui.components.AudioVisualizerBars
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.LuxuryEmptyState
 import com.example.ui.components.LuxuryTopBar
 import com.example.ui.components.MediaInfoDialog
+import com.example.ui.components.RenameMediaDialog
+import com.example.ui.components.shareMedia
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.LocalLembataColors
 import com.example.ui.theme.ObsidianBlack
@@ -113,16 +126,26 @@ fun MusicLibraryScreen(
     onToggleFavorite: (MediaItemEntity) -> Unit,
     onApplyEq: (String, Int, Int) -> Unit,
     onAddToPlaylist: (Long, String) -> Unit,
-    onCreatePlaylist: (String) -> Unit
+    onCreatePlaylist: (String) -> Unit,
+    onRenameTrack: (MediaItemEntity, String) -> Unit = { _, _ -> },
+    onDeleteTrack: (MediaItemEntity) -> Unit = {},
+    onOpenMixer: (MediaItemEntity?) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val ext = LocalLembataColors.current
     val tabs = listOf("Lagu", "Artis", "Album", "Terbaru", "Populer", "Favorit", "EQ")
     var selectedTab by remember { mutableStateOf("Lagu") }
+    var sortMode by remember { mutableStateOf("TERBARU") }
+    var showSortMenu by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
     var playlistTarget by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var renameTarget by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var deleteTarget by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var infoTarget by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var openMenuUri by remember { mutableStateOf<String?>(null) }
 
-    val activeTracks = remember(tracks, recentlyPlayed, mostPlayed, selectedTab, search) {
+    val activeTracks = remember(tracks, recentlyPlayed, mostPlayed, selectedTab, search, sortMode) {
         var list = when (selectedTab) {
             "Terbaru" -> recentlyPlayed.filter { it.type == "AUDIO" }
             "Populer" -> mostPlayed.filter { it.type == "AUDIO" }
@@ -134,14 +157,35 @@ fun MusicLibraryScreen(
                 it.displayName.contains(search, true) || it.artist.contains(search, true) || it.album.contains(search, true)
             }
         }
-        list
+        when (sortMode) {
+            "NAMA" -> list.sortedBy { it.displayName.lowercase() }
+            "DURASI" -> list.sortedByDescending { it.durationMs }
+            "UKURAN" -> list.sortedByDescending { it.sizeBytes }
+            else -> list
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
             title = "MUSIC PLAYER",
-            subtitle = "${tracks.size} lagu • Hi-Fi Audio Engine",
+            subtitle = "${tracks.size} lagu • Hi-Fi Audio & Mixing",
             actions = {
+                IconButton(
+                    onClick = { onOpenMixer(musicState.currentTrack) },
+                    modifier = Modifier.testTag("music_open_mixer_button")
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = "Audio Mixing Studio", tint = ext.goldAccent)
+                }
+                Box {
+                    IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("music_sort_button")) {
+                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Urutkan musik", tint = ext.goldAccent)
+                    }
+                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                        listOf("TERBARU" to "Terbaru", "NAMA" to "Nama A–Z", "DURASI" to "Durasi Terpanjang", "UKURAN" to "Ukuran Terbesar").forEach { (k, l) ->
+                            DropdownMenuItem(text = { Text(l) }, onClick = { sortMode = k; showSortMenu = false })
+                        }
+                    }
+                }
                 IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("music_search_toggle")) {
                     Icon(Icons.Default.Search, contentDescription = "Search music", tint = ext.goldAccent)
                 }
@@ -315,6 +359,64 @@ fun MusicLibraryScreen(
                                             tint = ext.goldAccent
                                         )
                                     }
+                                    Box {
+                                        IconButton(
+                                            onClick = { openMenuUri = track.uri },
+                                            modifier = Modifier.testTag("audio_more_${track.mediaStoreId}")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.MoreVert,
+                                                contentDescription = "Menu lainnya",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = openMenuUri == track.uri,
+                                            onDismissRequest = { openMenuUri = null }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Ubah nama file") },
+                                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                                onClick = { openMenuUri = null; renameTarget = track }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Mixing Audio") },
+                                                leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, tint = ext.goldAccent) },
+                                                onClick = { openMenuUri = null; onOpenMixer(track) }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Tambah ke Playlist") },
+                                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null) },
+                                                onClick = { openMenuUri = null; playlistTarget = track }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(if (track.isFavorite) "Hapus dari Favorit" else "Tambah ke Favorit") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                                        contentDescription = null,
+                                                        tint = ext.goldAccent
+                                                    )
+                                                },
+                                                onClick = { openMenuUri = null; onToggleFavorite(track) }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Bagikan") },
+                                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                                onClick = { openMenuUri = null; shareMedia(context, track) }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Info File") },
+                                                leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                                                onClick = { openMenuUri = null; infoTarget = track }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Hapus", color = MaterialTheme.colorScheme.error) },
+                                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                                onClick = { openMenuUri = null; deleteTarget = track }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -331,6 +433,23 @@ fun MusicLibraryScreen(
             onCreateNew = { onCreatePlaylist(it) },
             onDismiss = { playlistTarget = null }
         )
+    }
+    renameTarget?.let { target ->
+        RenameMediaDialog(
+            currentName = target.displayName,
+            onConfirm = { newName -> onRenameTrack(target, newName) },
+            onDismiss = { renameTarget = null }
+        )
+    }
+    deleteTarget?.let { target ->
+        ConfirmDeleteDialog(
+            itemName = target.displayName,
+            onConfirm = { onDeleteTrack(target) },
+            onDismiss = { deleteTarget = null }
+        )
+    }
+    infoTarget?.let { target ->
+        MediaInfoDialog(target) { infoTarget = null }
     }
 }
 
@@ -420,7 +539,16 @@ fun NowPlayingScreen(
     onSetSleepTimer: (Int) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
     onApplyEq: (String, Int, Int) -> Unit,
-    onRemoveFromQueue: (String) -> Unit
+    onSelectGenre: (String) -> Unit = {},
+    onToggleEq: (Boolean) -> Unit = {},
+    onChangeBand: (Int, Float) -> Unit = { _, _ -> },
+    onChangeLoudness: (Int) -> Unit = {},
+    onChangeVolume: (Float) -> Unit = {},
+    onChangePitch: (Float) -> Unit = {},
+    onToggleMute: () -> Unit = {},
+    onToggleSkipSilence: (Boolean) -> Unit = {},
+    onRemoveFromQueue: (String) -> Unit,
+    onOpenMixer: (MediaItemEntity?) -> Unit = {}
 ) {
     val ext = LocalLembataColors.current
     val track = musicState.currentTrack
@@ -545,7 +673,7 @@ fun NowPlayingScreen(
                 Icon(
                     if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = "Play or pause",
-                    tint = ObsidianBlack,
+                    tint = ext.onAccent,
                     modifier = Modifier.size(38.dp)
                 )
             }
@@ -610,6 +738,55 @@ fun NowPlayingScreen(
 
         Spacer(Modifier.height(10.dp))
 
+        // Prominent Music Genre button (affects audio live via DSP Equalizer)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, ext.goldAccent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                    .clickable { showEqDialog = true }
+                    .testTag("music_genre_button"),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.GraphicEq, contentDescription = null, tint = ext.goldAccent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Genre: ${musicState.eqPreset}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            FilterChip(
+                selected = false,
+                onClick = { onOpenMixer(track) },
+                label = { Text("Mixing", maxLines = 1) },
+                leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp), tint = ext.goldAccent) },
+                modifier = Modifier.height(48.dp).testTag("now_playing_mixer_button")
+            )
+            FilterChip(
+                selected = musicState.skipSilence,
+                onClick = { onToggleSkipSilence(!musicState.skipSilence) },
+                label = { Text("No Jeda", maxLines = 1) },
+                modifier = Modifier.height(48.dp)
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             IconButton(onClick = { track?.let(onToggleFavorite) }) {
                 Icon(
@@ -618,8 +795,15 @@ fun NowPlayingScreen(
                     tint = ext.goldAccent
                 )
             }
+            IconButton(onClick = onToggleMute) {
+                Icon(
+                    if (musicState.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = if (musicState.isMuted) "Bunyikan" else "Bisukan",
+                    tint = if (musicState.isMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                )
+            }
             IconButton(onClick = { showEqDialog = true }) {
-                Icon(Icons.Default.Equalizer, contentDescription = "Equalizer")
+                Icon(Icons.Default.Equalizer, contentDescription = "Genre dan Equalizer", tint = ext.goldAccent)
             }
             IconButton(onClick = { if (track != null) showInfoDialog = true }) {
                 Icon(Icons.Default.Info, contentDescription = "Informasi lagu")
@@ -681,33 +865,28 @@ fun NowPlayingScreen(
     }
 
     if (showEqDialog) {
-        AlertDialog(
-            onDismissRequest = { showEqDialog = false },
-            title = { Text("Equalizer") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    eqPresets.chunked(3).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            row.forEach { preset ->
-                                FilterChip(
-                                    selected = musicState.eqPreset == preset,
-                                    onClick = { onApplyEq(preset, musicState.bassBoost, musicState.virtualizer) },
-                                    label = { Text(preset, maxLines = 1) }
-                                )
-                            }
-                        }
-                    }
-                    Text("Bass Boost: ${musicState.bassBoost / 10}%")
-                    Slider(value = musicState.bassBoost.toFloat(), onValueChange = { onApplyEq(musicState.eqPreset, it.toInt(), musicState.virtualizer) }, valueRange = 0f..1000f)
-                    Text("Virtualizer: ${musicState.virtualizer / 10}%")
-                    Slider(value = musicState.virtualizer.toFloat(), onValueChange = { onApplyEq(musicState.eqPreset, musicState.bassBoost, it.toInt()) }, valueRange = 0f..1000f)
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showEqDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent)) {
-                    Text("Selesai", color = ObsidianBlack)
-                }
-            }
+        AudioGenreSheet(
+            activeGenre = musicState.eqPreset,
+            bassBoost = musicState.bassBoost,
+            virtualizer = musicState.virtualizer,
+            loudnessGain = musicState.loudnessGain,
+            volume = musicState.volume,
+            speed = musicState.playbackSpeed,
+            pitch = musicState.pitch,
+            eqEnabled = musicState.eqEnabled,
+            isPlaying = musicState.isPlaying,
+            bandFactors = musicState.bandFactors,
+            audioFxSupported = musicState.audioEffectsSupported,
+            onToggleEq = onToggleEq,
+            onSelectGenre = { onSelectGenre(it) },
+            onChangeBand = onChangeBand,
+            onChangeBass = { onApplyEq(musicState.eqPreset, it, musicState.virtualizer) },
+            onChangeVirtualizer = { onApplyEq(musicState.eqPreset, musicState.bassBoost, it) },
+            onChangeLoudness = onChangeLoudness,
+            onChangeVolume = onChangeVolume,
+            onChangeSpeed = onSetSpeed,
+            onChangePitch = onChangePitch,
+            onDismiss = { showEqDialog = false }
         )
     }
 

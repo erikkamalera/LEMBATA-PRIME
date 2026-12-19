@@ -7,7 +7,10 @@ import android.os.Environment
 import android.os.StatFs
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.content.IntentSender
 import com.example.LembataPrimeApp
+import com.example.core.data.MediaFileOpResult
+import com.example.core.data.MediaFileOps
 import com.example.core.data.ScanResult
 import com.example.core.data.UserPreferences
 import com.example.core.data.YouTubeChannelUi
@@ -188,6 +191,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
+    private val _mixerInitialTrack = MutableStateFlow<MediaItemEntity?>(null)
+    val mixerInitialTrack: StateFlow<MediaItemEntity?> = _mixerInitialTrack.asStateFlow()
+
+    fun setMixerInitialTrack(track: MediaItemEntity?) {
+        _mixerInitialTrack.value = track
+    }
+
     val duplicates: StateFlow<List<DuplicateGroup>> = combine(allMedia, _isScanning) { items, _ ->
         items.filter { it.sizeBytes > 0L }
             .groupBy { "${it.displayName.lowercase()}|${it.sizeBytes}" }
@@ -292,8 +302,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun renameMedia(item: MediaItemEntity, newName: String) {
         if (newName.isBlank()) return
         viewModelScope.launch {
-            mediaDao.updateName(item.uri, newName.trim())
-            showMessage("Nama diperbarui menjadi ${newName.trim()}")
+            val finalName = MediaFileOps.resolveFinalFileName(item.displayName, newName)
+            mediaDao.updateName(item.uri, finalName)
+            showMessage("Nama diperbarui menjadi $finalName")
+        }
+    }
+
+    fun renameMediaSmart(
+        context: Context,
+        item: MediaItemEntity,
+        newName: String,
+        onNeedsPermission: (IntentSender, () -> Unit) -> Unit
+    ) {
+        if (newName.isBlank()) return
+        viewModelScope.launch {
+            when (val res = MediaFileOps.renameFile(context, item, newName)) {
+                is MediaFileOpResult.Success -> {
+                    val finalName = res.finalName.ifBlank { MediaFileOps.resolveFinalFileName(item.displayName, newName) }
+                    mediaDao.updateName(item.uri, finalName)
+                    showMessage("Nama file diubah menjadi: $finalName")
+                }
+                is MediaFileOpResult.NeedsPermission -> {
+                    onNeedsPermission(res.intentSender) {
+                        renameMediaSmart(context, item, newName, onNeedsPermission)
+                    }
+                }
+                is MediaFileOpResult.Error -> {
+                    showMessage(res.message)
+                }
+            }
         }
     }
 
@@ -311,6 +348,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshStorageStats()
             withContext(Dispatchers.Main) {
                 showMessage("Media dihapus: ${item.displayName}")
+            }
+        }
+    }
+
+    fun deleteMediaSmart(
+        context: Context,
+        item: MediaItemEntity,
+        onNeedsPermission: (IntentSender, () -> Unit) -> Unit
+    ) {
+        viewModelScope.launch {
+            when (val res = MediaFileOps.deleteFile(context, item)) {
+                is MediaFileOpResult.Success -> {
+                    mediaDao.deleteByUri(item.uri)
+                    refreshStorageStats()
+                    showMessage("File dihapus: ${item.displayName}")
+                }
+                is MediaFileOpResult.NeedsPermission -> {
+                    onNeedsPermission(res.intentSender) {
+                        deleteMediaSmart(context, item, onNeedsPermission)
+                    }
+                }
+                is MediaFileOpResult.Error -> {
+                    showMessage(res.message)
+                }
             }
         }
     }
@@ -705,5 +766,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         musicController.setBassBoost(bass)
         musicController.setVirtualizer(virtualizer)
         viewModelScope.launch { prefsRepo.setEqualizer(preset, bass, virtualizer) }
+    }
+
+    fun selectGenre(genreName: String) {
+        val preset = com.example.media.AudioGenres.find(genreName)
+        applyEq(preset.name, preset.defaultBass, preset.defaultVirtualizer)
+    }
+
+    fun toggleMusicMute() {
+        musicController.toggleMute()
+    }
+
+    fun setMusicSkipSilence(enabled: Boolean) {
+        musicController.setSkipSilence(enabled)
+        showMessage(if (enabled) "Lewati jeda sunyi diaktifkan" else "Lewati jeda sunyi dimatikan")
     }
 }

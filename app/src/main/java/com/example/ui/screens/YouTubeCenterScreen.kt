@@ -234,9 +234,9 @@ fun OfficialYouTubePlayerCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.weight(1f).testTag("yt_player_download_button")
                     ) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = ObsidianBlack, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Download, contentDescription = null, tint = ext.onAccent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Unduh / Offline", color = ObsidianBlack, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text("Unduh / Offline", color = ext.onAccent, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
                     IconButton(onClick = onToggleFavorite) {
                         Icon(
@@ -450,7 +450,7 @@ fun YouTubeCenterScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                 modifier = Modifier.height(52.dp).testTag("youtube_search_button")
             ) {
-                Icon(Icons.Default.Search, contentDescription = "Search YouTube", tint = ObsidianBlack)
+                Icon(Icons.Default.Search, contentDescription = "Search YouTube", tint = ext.onAccent)
             }
         }
 

@@ -14,16 +14,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 enum class AppThemeMode(val labelId: String, val labelEn: String) {
-    DARK("Mode Gelap", "Dark Mode"),
-    LIGHT("Mode Terang", "Light Mode"),
+    LIGHT("Biru Laut Cerah", "Bright Ocean"),
+    DARK("Samudra Malam", "Deep Ocean"),
     SYSTEM("Ikuti Sistem", "System Default")
 }
 
 enum class AppAccent(val label: String, val primaryDark: Color, val primaryLight: Color, val containerDark: Color) {
-    ROYAL_GOLD("Royal Gold", RoyalGold, LightGold, GoldTint),
-    ELECTRIC_BLUE("Electric Blue", ElectricBlue, Color(0xFF0284C7), ElectricBlueTint),
-    EMERALD("Emerald Green", EmeraldGreen, Color(0xFF059669), EmeraldTint),
-    CHAMPAGNE("Champagne", ChampagneGold, Color(0xFF8C6B14), Color(0x22F3D98B))
+    ROYAL_GOLD("Biru Laut", RoyalGold, LightGold, GoldTint),
+    ELECTRIC_BLUE("Biru Cerah", Color(0xFF00B0FF), OceanSapphire, ElectricBlueTint),
+    EMERALD("Zamrud Laut", EmeraldGreen, Color(0xFF00796B), EmeraldTint),
+    CHAMPAGNE("Emas Mentari", ChampagneGold, Color(0xFFC27B00), Color(0x28F5B82E))
 }
 
 data class LembataExtendedColors(
@@ -33,18 +33,20 @@ data class LembataExtendedColors(
     val obsidian: Color,
     val emerald: Color,
     val electricBlue: Color,
+    val onAccent: Color,
     val isDark: Boolean
 )
 
 val LocalLembataColors = staticCompositionLocalOf {
     LembataExtendedColors(
-        borderSubtle = NavyBorder,
-        goldAccent = RoyalGold,
+        borderSubtle = LightBorder,
+        goldAccent = LightGold,
         champagne = ChampagneGold,
-        obsidian = ObsidianBlack,
+        obsidian = PearlWhite,
         emerald = EmeraldGreen,
-        electricBlue = ElectricBlue,
-        isDark = true
+        electricBlue = OceanSapphire,
+        onAccent = Color.White,
+        isDark = false
     )
 }
 
@@ -52,10 +54,10 @@ private fun darkPalette(accent: AppAccent): ColorScheme = darkColorScheme(
     primary = accent.primaryDark,
     onPrimary = ObsidianBlack,
     primaryContainer = accent.containerDark,
-    onPrimaryContainer = ChampagneGold,
-    secondary = ElectricBlue,
+    onPrimaryContainer = SoftWhite,
+    secondary = Color(0xFF4FC3F7),
     onSecondary = ObsidianBlack,
-    secondaryContainer = ElectricBlueTint,
+    secondaryContainer = Color(0x264FC3F7),
     onSecondaryContainer = SoftWhite,
     tertiary = EmeraldGreen,
     onTertiary = ObsidianBlack,
@@ -68,12 +70,12 @@ private fun darkPalette(accent: AppAccent): ColorScheme = darkColorScheme(
     surfaceVariant = NavySurface,
     onSurfaceVariant = SlateMuted,
     surfaceContainerLowest = ObsidianBlack,
-    surfaceContainerLow = Color(0xFF0A1424),
+    surfaceContainerLow = Color(0xFF0A2237),
     surfaceContainer = DeepNavy,
     surfaceContainerHigh = NavySurface,
     surfaceContainerHighest = NavyElevated,
     outline = NavyBorder,
-    outlineVariant = Color(0xFF1A2D47),
+    outlineVariant = Color(0xFF1A4364),
     error = CrimsonAlert,
     onError = Color.White
 )
@@ -83,28 +85,28 @@ private fun lightPalette(accent: AppAccent): ColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = LightGoldContainer,
     onPrimaryContainer = LightInk,
-    secondary = Color(0xFF0284C7),
+    secondary = OceanSapphire,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0F2FE),
-    onSecondaryContainer = Color(0xFF0C4A6E),
-    tertiary = Color(0xFF059669),
+    secondaryContainer = SapphireContainer,
+    onSecondaryContainer = Color(0xFF043456),
+    tertiary = Color(0xFF00796B),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD1FAE5),
-    onTertiaryContainer = Color(0xFF064E3B),
+    tertiaryContainer = EmeraldContainer,
+    onTertiaryContainer = Color(0xFF064435),
     background = PearlWhite,
     onBackground = LightInk,
     surface = IvorySurface,
     onSurface = LightInk,
     surfaceVariant = IvoryElevated,
     onSurfaceVariant = LightInkMuted,
-    surfaceContainerLowest = IvorySurface,
-    surfaceContainerLow = PearlWhite,
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xF5F6FBFF),
     surfaceContainer = IvoryElevated,
-    surfaceContainerHigh = Color(0xFFE4E9F2),
-    surfaceContainerHighest = Color(0xFFD9E0EC),
+    surfaceContainerHigh = IvoryHigh,
+    surfaceContainerHighest = Color(0xFFC7E0F4),
     outline = LightBorder,
-    outlineVariant = Color(0xFFE6EAF2),
-    error = CrimsonAlert,
+    outlineVariant = Color(0xFFD5E6F4),
+    error = Color(0xFFC62828),
     onError = Color.White
 )
 
@@ -118,7 +120,7 @@ val LembataShapes = Shapes(
 
 @Composable
 fun LembataPrimeTheme(
-    themeMode: AppThemeMode = AppThemeMode.DARK,
+    themeMode: AppThemeMode = AppThemeMode.LIGHT,
     accent: AppAccent = AppAccent.ROYAL_GOLD,
     content: @Composable () -> Unit
 ) {
@@ -131,10 +133,11 @@ fun LembataPrimeTheme(
     val extended = LembataExtendedColors(
         borderSubtle = if (isDark) NavyBorder else LightBorder,
         goldAccent = if (isDark) accent.primaryDark else accent.primaryLight,
-        champagne = if (isDark) ChampagneGold else LightInk,
+        champagne = if (isDark) ChampagneGold else Color(0xFFD18A00),
         obsidian = if (isDark) ObsidianBlack else PearlWhite,
         emerald = EmeraldGreen,
-        electricBlue = ElectricBlue,
+        electricBlue = if (isDark) Color(0xFF4FC3F7) else OceanSapphire,
+        onAccent = if (isDark) ObsidianBlack else Color.White,
         isDark = isDark
     )
     CompositionLocalProvider(LocalLembataColors provides extended) {

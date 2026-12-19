@@ -5,6 +5,8 @@ object Routes {
     const val GALLERY = "gallery"
     const val VIDEO = "video"
     const val MUSIC = "music"
+    const val EQ_STUDIO = "eq_studio"
+    const val AUDIO_MIXER = "audio_mixer"
     const val YOUTUBE = "youtube"
     const val DOWNLOADS = "downloads"
 

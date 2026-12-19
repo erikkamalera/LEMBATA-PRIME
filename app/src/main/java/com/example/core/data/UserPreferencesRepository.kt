@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "lembata_prime_prefs")
 
 data class UserPreferences(
-    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val accent: AppAccent = AppAccent.ROYAL_GOLD,
     val language: String = "id", // "id" or "en"
     val galleryGridColumns: Int = 3,
@@ -69,7 +69,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { p ->
         UserPreferences(
-            themeMode = runCatching { AppThemeMode.valueOf(p[Keys.THEME_MODE] ?: "DARK") }.getOrDefault(AppThemeMode.DARK),
+            themeMode = runCatching { AppThemeMode.valueOf(p[Keys.THEME_MODE] ?: "LIGHT") }.getOrDefault(AppThemeMode.LIGHT),
             accent = runCatching { AppAccent.valueOf(p[Keys.ACCENT] ?: "ROYAL_GOLD") }.getOrDefault(AppAccent.ROYAL_GOLD),
             language = p[Keys.LANGUAGE] ?: "id",
             galleryGridColumns = p[Keys.GRID_COLUMNS] ?: 3,

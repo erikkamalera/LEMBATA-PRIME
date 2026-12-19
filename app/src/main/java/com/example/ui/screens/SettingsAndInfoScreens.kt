@@ -189,7 +189,7 @@ fun SettingsCenterScreen(
                         onClick = onResetSettings,
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Reset Pengaturan ke Default", color = ObsidianBlack) }
+                    ) { Text("Reset Pengaturan ke Default", color = ext.onAccent) }
                 }
             }
         }
@@ -308,7 +308,7 @@ fun UpdateCenterScreen(onBack: () -> Unit) {
                         onClick = { checkedText = "Anda menggunakan versi rilis lokal terbaru (${BuildConfig.VERSION_NAME})." },
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Periksa Status Rilis", color = ObsidianBlack) }
+                    ) { Text("Periksa Status Rilis", color = ext.onAccent) }
                 }
             }
             item {
@@ -349,7 +349,7 @@ fun FeedbackCenterScreen(onBack: () -> Unit) {
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Kirim / Bagikan Laporan", color = ObsidianBlack) }
+                    ) { Text("Kirim / Bagikan Laporan", color = ext.onAccent) }
                 }
             }
         }
@@ -426,9 +426,9 @@ fun AboutApplicationScreen(onBack: () -> Unit) {
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = null, tint = ObsidianBlack, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Share, contentDescription = null, tint = ext.onAccent, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Bagikan Aplikasi", color = ObsidianBlack)
+                            Text("Bagikan Aplikasi", color = ext.onAccent)
                         }
                     }
                 }

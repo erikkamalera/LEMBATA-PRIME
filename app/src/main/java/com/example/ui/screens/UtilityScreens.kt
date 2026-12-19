@@ -110,8 +110,8 @@ fun ScannerScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                if (isScanning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ObsidianBlack)
-                                else Text("Pindai Cepat", color = ObsidianBlack)
+                                if (isScanning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ext.onAccent)
+                                else Text("Pindai Cepat", color = ext.onAccent)
                             }
                             OutlinedButton(onClick = onFullScan, enabled = !isScanning, modifier = Modifier.weight(1f)) {
                                 Text("Pindai Penuh")
@@ -203,7 +203,7 @@ fun StorageAnalyzerScreen(
                         onClick = onClearCache,
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                         modifier = Modifier.weight(1f)
-                    ) { Text("Bersihkan Cache", color = ObsidianBlack) }
+                    ) { Text("Bersihkan Cache", color = ext.onAccent) }
                 }
             }
         }
@@ -259,7 +259,7 @@ fun CleanupScreen(
                             Text(FormatUtils.formatSize(cacheBytes), style = MaterialTheme.typography.labelMedium, color = ext.goldAccent)
                         }
                         Button(onClick = onClearCache, colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent)) {
-                            Text("Bersihkan", color = ObsidianBlack)
+                            Text("Bersihkan", color = ext.onAccent)
                         }
                     }
                 }
