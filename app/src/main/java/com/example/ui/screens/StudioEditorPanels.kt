@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -48,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,16 +66,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.media.EditorAdjustments
 import com.example.media.EditorAudioTrackState
 import com.example.media.EditorClip
 import com.example.media.EditorFilterCategory
 import com.example.media.EditorSpeedCurve
 import com.example.media.EditorStickerPreset
+import com.example.media.EditorSubtitleTemplate
+import com.example.media.EditorTextAnimPreset
 import com.example.media.EditorVoicePreset
 import com.example.media.StudioPresets
 import com.example.media.StudioProjectState
 import com.example.media.StudioToolTab
+import com.example.media.evaluateSpeedCurve
 import com.example.media.formatStudioTimecode
 import com.example.media.toComposeColor
 
@@ -162,7 +173,8 @@ internal fun StudioEditPanel(
     onSplitClip: () -> Unit,
     onDuplicateClip: () -> Unit,
     onSetTrimStartHere: () -> Unit = {},
-    onSetTrimEndHere: () -> Unit = {}
+    onSetTrimEndHere: () -> Unit = {},
+    onFreezeFrame: () -> Unit = {}
 ) {
     if (clip == null) {
         EmptyPanelHint("Pilih atau tambahkan klip video terlebih dahulu.", "Tambah Klip", onAddClip)
@@ -175,7 +187,7 @@ internal fun StudioEditPanel(
         // Trim Range Slider
         val maxDur = clip.originalDurationMs.coerceAtLeast(1000L).toFloat()
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Potong Klip (Trim)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (clip.isFreezeFrame) "Durasi Freeze Frame" else "Potong Klip (Trim)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(
                 "${formatStudioTimecode(clip.trimStartMs)} → ${formatStudioTimecode(clip.trimEndMs)}",
                 color = PanelAccent,
@@ -193,6 +205,21 @@ internal fun StudioEditPanel(
             valueRange = 0f..maxDur,
             colors = SliderDefaults.colors(thumbColor = PanelGold, activeTrackColor = PanelAccent)
         )
+        // Precision ±0.1s trim nudge chips
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StudioPillChip("Awal -0.1d", false) {
+                onUpdateClip { it.copy(trimStartMs = (it.trimStartMs - 100L).coerceAtLeast(0L)) }
+            }
+            StudioPillChip("Awal +0.1d", false) {
+                onUpdateClip { it.copy(trimStartMs = (it.trimStartMs + 100L).coerceAtMost((it.trimEndMs - 300L).coerceAtLeast(0L))) }
+            }
+            StudioPillChip("Akhir -0.1d", false) {
+                onUpdateClip { it.copy(trimEndMs = (it.trimEndMs - 100L).coerceAtLeast(it.trimStartMs + 300L)) }
+            }
+            StudioPillChip("Akhir +0.1d", false) {
+                onUpdateClip { it.copy(trimEndMs = (it.trimEndMs + 100L).coerceAtMost(it.originalDurationMs)) }
+            }
+        }
 
         // Speed & Curve
         StudioLabeledSlider(
@@ -201,7 +228,7 @@ internal fun StudioEditPanel(
             range = 0.25f..4f,
             onValueChange = { v -> onUpdateClip { it.copy(speed = v) } }
         )
-        Text("Speed Curve (CapCut Pro)", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text("Speed Curve (Kurva Kecepatan)", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             EditorSpeedCurve.entries.forEach { curve ->
                 StudioPillChip(
@@ -211,6 +238,9 @@ internal fun StudioEditPanel(
                     onClick = { onUpdateClip { it.copy(speedCurve = curve, speed = curve.avgMultiplier) } }
                 )
             }
+        }
+        if (clip.speedCurve != EditorSpeedCurve.NORMAL) {
+            SpeedCurveGraphCard(curve = clip.speedCurve)
         }
 
         // Volume
@@ -224,6 +254,7 @@ internal fun StudioEditPanel(
         // Transform & playhead trim buttons
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StudioSmallActionButton(Icons.Default.ContentCut, "Bagi di Playhead") { onSplitClip() }
+            StudioSmallActionButton(Icons.Default.AcUnit, "Freeze Frame") { onFreezeFrame() }
             StudioSmallActionButton(Icons.Default.Refresh, "Set Awal") { onSetTrimStartHere() }
             StudioSmallActionButton(Icons.Default.Refresh, "Set Akhir") { onSetTrimEndHere() }
             StudioSmallActionButton(Icons.Default.Flip, if (clip.flipH) "Mirror H ✓" else "Mirror H") { onUpdateClip { it.copy(flipH = !it.flipH) } }
@@ -385,10 +416,22 @@ internal fun StudioAudioPanel(
             }
             Text("Auto Beat Marker (Cut on Beat)", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0 to "Off", 90 to "90 BPM", 105 to "105 BPM", 120 to "120 BPM", 135 to "135 BPM", 150 to "150 BPM").forEach { (bpm, label) ->
-                    StudioPillChip(label, audioTrack.beatBpm == bpm, bpm > 0) {
+                listOf(
+                    0 to "Off", 75 to "75", 86 to "86", 100 to "100",
+                    112 to "112", 120 to "120", 128 to "128", 132 to "132",
+                    140 to "140", 150 to "150", 160 to "160"
+                ).forEach { (bpm, label) ->
+                    StudioPillChip(if (bpm == 0) label else "$label BPM", audioTrack.beatBpm == bpm, bpm > 0) {
                         onUpdateAudio { it.copy(beatBpm = bpm) }
                     }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onAddMergeAudio, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Text("Gabung Audio ($mergeAudioCount)", color = PanelAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(onClick = onOpenExportAudio, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Text("Ekspor WAV", color = PanelGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -429,6 +472,31 @@ internal fun StudioTextPanel(
             }
         }
         if (selected != null) {
+            Text("Template Subtitle Cepat (1-Ketuk)", color = PanelGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                EditorSubtitleTemplate.entries.forEach { tpl ->
+                    StudioPillChip(tpl.label, selected.style == tpl.style && selected.colorHex == tpl.colorHex, true) {
+                        onUpdateSelectedText {
+                            it.copy(
+                                style = tpl.style,
+                                colorHex = tpl.colorHex,
+                                bgHex = tpl.bgHex,
+                                fontSizeSp = tpl.fontSizeSp,
+                                yFraction = tpl.yFraction,
+                                animId = tpl.animId
+                            )
+                        }
+                    }
+                }
+            }
+            Text("Animasi Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                EditorTextAnimPreset.entries.forEach { anim ->
+                    StudioPillChip(anim.label, selected.animId == anim.id, anim != EditorTextAnimPreset.NONE) {
+                        onUpdateSelectedText { it.copy(animId = anim.id) }
+                    }
+                }
+            }
             Text("Gaya Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.example.media.EditorTextStyle.entries.forEach { st ->
@@ -437,11 +505,18 @@ internal fun StudioTextPanel(
                     }
                 }
             }
+            Text("Posisi Cepat & Aksi Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StudioPillChip("Atas", selected.yFraction < 0.30f) { onUpdateSelectedText { it.copy(xFraction = 0.5f, yFraction = 0.16f) } }
+                StudioPillChip("Tengah", selected.yFraction in 0.38f..0.62f) { onUpdateSelectedText { it.copy(xFraction = 0.5f, yFraction = 0.5f) } }
+                StudioPillChip("Bawah", selected.yFraction > 0.70f) { onUpdateSelectedText { it.copy(xFraction = 0.5f, yFraction = 0.82f) } }
+            }
             Text("Warna Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 StudioPresets.textColorPalette.forEach { hex ->
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(28.dp)
                             .clip(CircleShape)
                             .background(hex.toComposeColor())
@@ -567,6 +642,28 @@ internal fun StudioStickerPanel(
             StudioLabeledSlider("Rotasi (${selected.rotationDeg.toInt()}°)", selected.rotationDeg, -60f..60f) { v ->
                 onUpdateSelectedSticker { it.copy(rotationDeg = v) }
             }
+            val totalMs = project.totalDurationMs.coerceAtLeast(1000L).toFloat()
+            Text(
+                "Durasi Tampil: ${formatStudioTimecode(selected.startMs)} → ${formatStudioTimecode(selected.endMs.coerceAtMost(totalMs.toLong()))}",
+                color = PanelAccent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            RangeSlider(
+                value = selected.startMs.toFloat().coerceIn(0f, totalMs)..selected.endMs.toFloat().coerceIn(0f, totalMs),
+                onValueChange = { r ->
+                    val s = r.start.toLong().coerceAtLeast(0L)
+                    val e = r.endInclusive.toLong().coerceAtLeast(s + 400L)
+                    onUpdateSelectedSticker { it.copy(startMs = s, endMs = e) }
+                },
+                valueRange = 0f..totalMs,
+                colors = SliderDefaults.colors(thumbColor = PanelGold, activeTrackColor = PanelAccent)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StudioPillChip("Tengah", false) { onUpdateSelectedSticker { it.copy(xFraction = 0.5f, yFraction = 0.5f) } }
+                StudioPillChip("Pojok Atas", false) { onUpdateSelectedSticker { it.copy(xFraction = 0.82f, yFraction = 0.18f) } }
+                StudioPillChip("Reset Rotasi", false) { onUpdateSelectedSticker { it.copy(rotationDeg = 0f, scale = 1f) } }
+            }
         }
     }
 }
@@ -596,6 +693,9 @@ internal fun StudioFilterPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("AUTO PRO:", color = PanelGold, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+            if (selectedFilterId != "normal") {
+                StudioPillChip("Reset Filter", false, false) { onSelectFilter("normal") }
+            }
             com.example.media.EditorAutoEnhancePreset.entries.forEach { preset ->
                 StudioPillChip(preset.label, selectedFilterId == preset.filterId, true) {
                     onApplyAutoEnhance(preset)
@@ -664,8 +764,25 @@ internal fun StudioAdjustPanel(
                 color = PanelAccent,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { onChange(EditorAdjustments()) }.padding(4.dp)
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onChange(EditorAdjustments()) }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             )
+        }
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StudioPillChip("Netral", adjustments == EditorAdjustments(), false) {
+                onChange(EditorAdjustments())
+            }
+            StudioPillChip("Hangat", adjustments.warmth > 0.25f && adjustments.contrast > 0.05f, false) {
+                onChange(adjustments.copy(warmth = 0.35f, saturation = 0.14f, contrast = 0.10f, highlights = -0.06f))
+            }
+            StudioPillChip("Sejuk", adjustments.warmth < -0.2f, false) {
+                onChange(adjustments.copy(warmth = -0.32f, tint = -0.08f, contrast = 0.12f, shadows = 0.08f))
+            }
+            StudioPillChip("Kontras HD", adjustments.contrast > 0.25f && adjustments.sharpen > 0.2f, true) {
+                onChange(adjustments.copy(contrast = 0.30f, vibrance = 0.24f, sharpen = 0.32f, vignette = 0.18f))
+            }
         }
         Text("Split-Tone Grading", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -724,6 +841,7 @@ internal fun StudioPillChip(
         shape = RoundedCornerShape(99.dp),
         color = if (selected) PanelAccent else PanelCard,
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .height(34.dp)
             .clip(RoundedCornerShape(99.dp))
             .border(1.dp, if (selected) PanelAccent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(99.dp))
@@ -743,7 +861,11 @@ internal fun StudioSmallActionButton(icon: ImageVector, label: String, onClick: 
     Surface(
         color = PanelCard,
         shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.height(40.dp).clip(RoundedCornerShape(10.dp)).clickable { onClick() }
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .height(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
     ) {
         Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Icon(icon, contentDescription = label, tint = PanelAccent, modifier = Modifier.size(16.dp))
@@ -766,6 +888,55 @@ internal fun EmptyPanelHint(message: String, buttonLabel: String, onClick: () ->
             modifier = Modifier.height(42.dp)
         ) {
             Text(buttonLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun SpeedCurveGraphCard(curve: EditorSpeedCurve) {
+    Surface(
+        color = PanelCard,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, PanelGold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Grafik Kurva: ${curve.label}", color = PanelGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("0.3× — 3.2×", color = PanelMuted, fontSize = 9.sp)
+            }
+            Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                val w = size.width
+                val h = size.height
+                val baseY = h - ((1.0f - 0.3f) / 2.9f) * h
+                drawLine(
+                    color = Color.White.copy(alpha = 0.16f),
+                    start = Offset(0f, baseY),
+                    end = Offset(w, baseY),
+                    strokeWidth = 1.dp.toPx()
+                )
+                val path = Path()
+                val steps = 28
+                for (i in 0..steps) {
+                    val p = i / steps.toFloat()
+                    val spd = evaluateSpeedCurve(curve, p).coerceIn(0.3f, 3.2f)
+                    val x = p * w
+                    val y = h - ((spd - 0.3f) / 2.9f) * (h - 8f) - 4f
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(
+                    path = path,
+                    color = PanelAccent,
+                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+                listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { kp ->
+                    val spd = evaluateSpeedCurve(curve, kp).coerceIn(0.3f, 3.2f)
+                    val x = kp * w
+                    val y = h - ((spd - 0.3f) / 2.9f) * (h - 8f) - 4f
+                    drawCircle(color = PanelGold, radius = 3.5.dp.toPx(), center = Offset(x, y))
+                }
+            }
         }
     }
 }

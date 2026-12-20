@@ -113,6 +113,59 @@ enum class EditorSpeedCurve(val label: String, val isPremium: Boolean = false, v
     FLASH_OUT("Flash Out", true, 1.15f)
 }
 
+fun evaluateSpeedCurve(curve: EditorSpeedCurve, progress: Float): Float {
+    val p = progress.coerceIn(0f, 1f)
+    return when (curve) {
+        EditorSpeedCurve.NORMAL -> 1.0f
+        EditorSpeedCurve.MONTAGE -> when {
+            p < 0.25f -> 0.85f + p * 2.6f
+            p < 0.65f -> 1.5f + (0.4f - kotlin.math.abs(p - 0.45f)) * 2.0f
+            else -> 1.9f - (p - 0.65f) * 2.8f
+        }.coerceIn(0.45f, 3.0f)
+        EditorSpeedCurve.HERO -> when {
+            p < 0.25f -> 1.8f - p * 4.8f
+            p < 0.75f -> 0.50f
+            else -> 0.50f + (p - 0.75f) * 5.2f
+        }.coerceIn(0.35f, 2.8f)
+        EditorSpeedCurve.BULLET -> when {
+            p < 0.2f -> 2.4f - p * 9.5f
+            p < 0.8f -> 0.35f
+            else -> 0.35f + (p - 0.8f) * 9.0f
+        }.coerceIn(0.3f, 3.0f)
+        EditorSpeedCurve.JUMP_CUT -> if (((p * 6f).toInt() % 2) == 0) 2.2f else 0.75f
+        EditorSpeedCurve.FLASH_IN -> (3.2f - p * 2.3f).coerceIn(0.7f, 3.2f)
+        EditorSpeedCurve.FLASH_OUT -> (0.85f + p * 2.35f).coerceIn(0.7f, 3.2f)
+    }
+}
+
+enum class EditorTextAnimPreset(val id: String, val label: String) {
+    NONE("none", "Statis"),
+    FADE("in_fade", "Fade"),
+    SLIDE_UP("in_slide_up", "Naik"),
+    POP("in_pop", "Pop"),
+    BOUNCE("in_bounce", "Mantul"),
+    TYPEWRITER("in_typewriter", "Ketik"),
+    GLOW("in_glow", "Kilau")
+}
+
+enum class EditorSubtitleTemplate(
+    val label: String,
+    val sampleText: String,
+    val style: EditorTextStyle,
+    val colorHex: Long,
+    val bgHex: Long,
+    val fontSizeSp: Float,
+    val yFraction: Float,
+    val animId: String
+) {
+    KARAOKE_GOLD("Karaoke Gold", "Lirik / Subtitle", EditorTextStyle.PILL_GOLD, 0xFF14110A, 0xEEFFC857, 20f, 0.82f, "in_pop"),
+    REEL_BOLD("Reel Bold", "JUDUL MENARIK", EditorTextStyle.OUTLINE, 0xFFFFFFFF, 0x00000000, 26f, 0.50f, "in_bounce"),
+    NEWS_BAR("News Bar", "Breaking Story • HD", EditorTextStyle.PILL_OCEAN, 0xFFFFFFFF, 0xEE0077B6, 17f, 0.86f, "in_slide_up"),
+    NEON_POP("Neon Pop", "VIBES MALAM", EditorTextStyle.NEON, 0xFF00F5D4, 0xAA07131E, 23f, 0.76f, "in_glow"),
+    CINEMA_LOWER("Cinema Title", "Chapter I • Lembata", EditorTextStyle.CINEMA, 0xFFF8FAFC, 0x88000000, 19f, 0.84f, "in_fade"),
+    TYPEWRITER_RETRO("Retro Ketik", "Catatan Perjalanan...", EditorTextStyle.TYPEWRITER, 0xFFE2E8F0, 0xCC111827, 18f, 0.78f, "in_typewriter")
+}
+
 enum class EditorTextStyle(val label: String) {
     CLEAN("Bersih"),
     PILL_DARK("Pill Gelap"),
@@ -326,6 +379,56 @@ data class EditorStickerOverlay(
     }
 }
 
+data class EditorPipOverlay(
+    val id: String = UUID.randomUUID().toString(),
+    val uri: String,
+    val name: String,
+    val isVideo: Boolean = true,
+    val scale: Float = 0.36f,          // fraction of canvas width (0.18..0.85)
+    val opacity: Float = 1f,           // 0.2..1f
+    val cornerRadiusDp: Float = 12f,   // 0..32f
+    val rotationDeg: Float = 0f,       // -45..45f
+    val borderColorHex: Long = 0xFFFFFFFF,
+    val xFraction: Float = 0.76f,
+    val yFraction: Float = 0.24f,
+    val startMs: Long = 0L,
+    val endMs: Long = 60_000L
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("uri", uri)
+        put("name", name)
+        put("isVideo", isVideo)
+        put("scale", scale)
+        put("opacity", opacity)
+        put("cornerRadiusDp", cornerRadiusDp)
+        put("rotationDeg", rotationDeg)
+        put("borderColorHex", borderColorHex)
+        put("xFraction", xFraction)
+        put("yFraction", yFraction)
+        put("startMs", startMs)
+        put("endMs", endMs)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): EditorPipOverlay = EditorPipOverlay(
+            id = o.optString("id", UUID.randomUUID().toString()),
+            uri = o.optString("uri", ""),
+            name = o.optString("name", "Overlay"),
+            isVideo = o.optBoolean("isVideo", true),
+            scale = o.optDouble("scale", 0.36).toFloat(),
+            opacity = o.optDouble("opacity", 1.0).toFloat(),
+            cornerRadiusDp = o.optDouble("cornerRadiusDp", 12.0).toFloat(),
+            rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
+            borderColorHex = o.optLong("borderColorHex", 0xFFFFFFFF),
+            xFraction = o.optDouble("xFraction", 0.76).toFloat(),
+            yFraction = o.optDouble("yFraction", 0.24).toFloat(),
+            startMs = o.optLong("startMs", 0L),
+            endMs = o.optLong("endMs", 60_000L)
+        )
+    }
+}
+
 data class EditorClip(
     val id: String = UUID.randomUUID().toString(),
     val uri: String,
@@ -353,7 +456,9 @@ data class EditorClip(
     val kfStartOffsetX: Float = 0f,
     val kfEndOffsetX: Float = 0f,
     val kfStartAlpha: Float = 1f,
-    val kfEndAlpha: Float = 1f
+    val kfEndAlpha: Float = 1f,
+    val isFreezeFrame: Boolean = false,
+    val freezeImagePath: String? = null
 ) {
     val trimmedDurationMs: Long
         get() = ((trimEndMs - trimStartMs).coerceAtLeast(300L) / speed.coerceIn(0.2f, 4f)).toLong()
@@ -386,6 +491,8 @@ data class EditorClip(
         put("kfEndOffsetX", kfEndOffsetX)
         put("kfStartAlpha", kfStartAlpha)
         put("kfEndAlpha", kfEndAlpha)
+        put("isFreezeFrame", isFreezeFrame)
+        if (!freezeImagePath.isNullOrBlank()) put("freezeImagePath", freezeImagePath)
     }
 
     companion object {
@@ -416,7 +523,9 @@ data class EditorClip(
             kfStartOffsetX = o.optDouble("kfStartOffsetX", 0.0).toFloat(),
             kfEndOffsetX = o.optDouble("kfEndOffsetX", 0.0).toFloat(),
             kfStartAlpha = o.optDouble("kfStartAlpha", 1.0).toFloat(),
-            kfEndAlpha = o.optDouble("kfEndAlpha", 1.0).toFloat()
+            kfEndAlpha = o.optDouble("kfEndAlpha", 1.0).toFloat(),
+            isFreezeFrame = o.optBoolean("isFreezeFrame", false),
+            freezeImagePath = o.optString("freezeImagePath", "").takeIf { it.isNotBlank() }
         )
     }
 }
@@ -494,6 +603,8 @@ data class StudioProjectState(
     val selectedTextId: String? = null,
     val stickerOverlays: List<EditorStickerOverlay> = emptyList(),
     val selectedStickerId: String? = null,
+    val pipOverlays: List<EditorPipOverlay> = emptyList(),
+    val selectedPipId: String? = null,
     val filterId: String = "normal",
     val filterIntensity: Float = 0.85f,
     val adjustments: EditorAdjustments = EditorAdjustments(),
@@ -514,7 +625,7 @@ data class StudioProjectState(
 
     val hasVisualGrades: Boolean
         get() = filterId != "normal" || !adjustments.isDefault || effectId != "none" ||
-            textOverlays.isNotEmpty() || stickerOverlays.isNotEmpty() ||
+            textOverlays.isNotEmpty() || stickerOverlays.isNotEmpty() || pipOverlays.isNotEmpty() ||
             framePreset != EditorFramePreset.NONE || aspectRatio != EditorAspectRatio.ORIGINAL
 
     fun toJson(): String = JSONObject().apply {
@@ -529,6 +640,7 @@ data class StudioProjectState(
         put("mergeAudioTracks", JSONArray().apply { mergeAudioTracks.forEach { put(it.toJson()) } })
         put("textOverlays", JSONArray().apply { textOverlays.forEach { put(it.toJson()) } })
         put("stickerOverlays", JSONArray().apply { stickerOverlays.forEach { put(it.toJson()) } })
+        put("pipOverlays", JSONArray().apply { pipOverlays.forEach { put(it.toJson()) } })
         put("filterId", filterId)
         put("filterIntensity", filterIntensity)
         put("adjustments", adjustments.toJson())
@@ -563,6 +675,10 @@ data class StudioProjectState(
             val stickers = buildList {
                 for (i in 0 until stickersArr.length()) add(EditorStickerOverlay.fromJson(stickersArr.getJSONObject(i)))
             }
+            val pipsArr = o.optJSONArray("pipOverlays") ?: JSONArray()
+            val pips = buildList {
+                for (i in 0 until pipsArr.length()) add(EditorPipOverlay.fromJson(pipsArr.getJSONObject(i)))
+            }
             StudioProjectState(
                 id = o.optString("id", UUID.randomUUID().toString()),
                 title = o.optString("title", "Proyek Lembata"),
@@ -575,6 +691,7 @@ data class StudioProjectState(
                 mergeAudioTracks = mergeAudios,
                 textOverlays = texts,
                 stickerOverlays = stickers,
+                pipOverlays = pips,
                 filterId = o.optString("filterId", "normal"),
                 filterIntensity = o.optDouble("filterIntensity", 0.85).toFloat(),
                 adjustments = EditorAdjustments.fromJson(o.optJSONObject("adjustments")),

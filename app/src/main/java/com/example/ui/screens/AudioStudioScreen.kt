@@ -23,7 +23,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,8 +31,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,18 +42,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.database.MediaItemEntity
+import com.example.media.VocalTakeRecord
+import com.example.media.VocalTakeSessionStore
 import com.example.ui.theme.LocalLembataColors
+import kotlinx.coroutines.launch
 
 enum class AudioStudioTool {
     HUB,
     TEMPO_DETECTOR,
     VOCAL_SEPARATOR,
-    FL_STUDIO
+    VOCAL_RECORDER,
+    PITCH_CORRECTION,
+    VOCAL_MIXING,
+    AUDIO_MASTERING
 }
 
 @Composable
@@ -65,8 +73,11 @@ fun AudioStudioScreen(
     onMediaLibraryUpdated: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var activeTool by remember { mutableStateOf(AudioStudioTool.HUB) }
-    var studioBpm by remember { mutableStateOf<Float?>(null) }
+    var activeVocalTake by remember { mutableStateOf<VocalTakeRecord?>(null) }
+    var recorderRefreshKey by remember { mutableIntStateOf(0) }
 
     when (activeTool) {
         AudioStudioTool.TEMPO_DETECTOR -> TempoDetectorScreen(
@@ -74,10 +85,7 @@ fun AudioStudioScreen(
             initialTrack = initialTrack,
             onBack = { activeTool = AudioStudioTool.HUB },
             onSendBpmToStudio = { bpm ->
-                studioBpm = bpm
-                onPauseMainPlayer()
-                activeTool = AudioStudioTool.FL_STUDIO
-                onShowMessage("BPM ${String.format("%.1f", bpm)} dikirim ke Audio Studio (FL).")
+                onShowMessage("BPM ${String.format("%.1f", bpm)} siap dipakai di metronom & Video Editor.")
             },
             onShowMessage = onShowMessage
         )
@@ -96,16 +104,109 @@ fun AudioStudioScreen(
             onShowMessage = onShowMessage
         )
 
-        AudioStudioTool.FL_STUDIO -> FlStudioScreen(
-            initialBpm = studioBpm,
+        AudioStudioTool.VOCAL_RECORDER -> VocalRecorderScreen(
+            audioTracks = audioTracks,
+            refreshKey = recorderRefreshKey,
             onBack = { activeTool = AudioStudioTool.HUB },
-            onExported = { uri, fileName ->
+            onStopBeatPlayback = onPauseMainPlayer,
+            onVocalSaved = { _, fileName ->
                 onMediaLibraryUpdated()
-                onShowMessage("Audio Studio tersimpan: Music/LEMBATA_STUDIO/$fileName")
-                onPlayExportedAudio(uri, fileName, "LEMBATA STUDIO")
+                onShowMessage("Tersimpan di Music/LEMBATA_VOCALS/: $fileName")
+            },
+            onPlayVocal = { uri, fileName ->
+                onPlayExportedAudio(uri, fileName, "LEMBATA VOCALS")
+            },
+            onOpenPitchCorrection = { record ->
+                onPauseMainPlayer()
+                activeVocalTake = record
+                activeTool = AudioStudioTool.PITCH_CORRECTION
+            },
+            onOpenVocalMixing = { record ->
+                onPauseMainPlayer()
+                activeVocalTake = record
+                activeTool = AudioStudioTool.VOCAL_MIXING
+            },
+            onOpenAudioMastering = { record ->
+                onPauseMainPlayer()
+                activeVocalTake = record
+                activeTool = AudioStudioTool.AUDIO_MASTERING
             },
             onShowMessage = onShowMessage
         )
+
+        AudioStudioTool.PITCH_CORRECTION -> {
+            val take = activeVocalTake
+            if (take == null) {
+                activeTool = AudioStudioTool.VOCAL_RECORDER
+            } else {
+                VocalPitchCorrectionScreen(
+                    take = take,
+                    onBack = { activeTool = AudioStudioTool.VOCAL_RECORDER },
+                    onSaved = { updated, goToMixing ->
+                        scope.launch {
+                            VocalTakeSessionStore.upsert(context, updated)
+                            recorderRefreshKey++
+                            onMediaLibraryUpdated()
+                            activeVocalTake = updated
+                            activeTool = if (goToMixing) {
+                                AudioStudioTool.VOCAL_MIXING
+                            } else {
+                                AudioStudioTool.VOCAL_RECORDER
+                            }
+                        }
+                    },
+                    onShowMessage = onShowMessage
+                )
+            }
+        }
+
+        AudioStudioTool.VOCAL_MIXING -> {
+            val take = activeVocalTake
+            if (take == null) {
+                activeTool = AudioStudioTool.VOCAL_RECORDER
+            } else {
+                VocalMixingScreen(
+                    take = take,
+                    onBack = { activeTool = AudioStudioTool.VOCAL_RECORDER },
+                    onSaved = { updated, goToMastering ->
+                        scope.launch {
+                            VocalTakeSessionStore.upsert(context, updated)
+                            recorderRefreshKey++
+                            onMediaLibraryUpdated()
+                            activeVocalTake = updated
+                            activeTool = if (goToMastering) {
+                                AudioStudioTool.AUDIO_MASTERING
+                            } else {
+                                AudioStudioTool.VOCAL_RECORDER
+                            }
+                        }
+                    },
+                    onShowMessage = onShowMessage
+                )
+            }
+        }
+
+        AudioStudioTool.AUDIO_MASTERING -> {
+            val take = activeVocalTake
+            if (take == null) {
+                activeTool = AudioStudioTool.VOCAL_RECORDER
+            } else {
+                AudioMasteringScreen(
+                    take = take,
+                    onBack = { activeTool = AudioStudioTool.VOCAL_RECORDER },
+                    onSaved = { updated ->
+                        scope.launch {
+                            VocalTakeSessionStore.upsert(context, updated)
+                            recorderRefreshKey++
+                            onMediaLibraryUpdated()
+                            activeVocalTake = updated
+                            activeTool = AudioStudioTool.VOCAL_RECORDER
+                        }
+                    },
+                    onShowMessage = onShowMessage
+                )
+            }
+        }
 
         AudioStudioTool.HUB -> {
             BackHandler(onBack = onBack)
@@ -114,13 +215,86 @@ fun AudioStudioScreen(
                 initialTrackName = initialTrack?.displayName,
                 onBack = onBack,
                 onOpenTool = { tool ->
-                    if (tool == AudioStudioTool.FL_STUDIO || tool == AudioStudioTool.VOCAL_SEPARATOR) {
+                    if (tool == AudioStudioTool.VOCAL_RECORDER || tool == AudioStudioTool.VOCAL_SEPARATOR) {
                         onPauseMainPlayer()
                     }
                     activeTool = tool
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun VocalRecorderScreen(
+    audioTracks: List<MediaItemEntity>,
+    refreshKey: Int,
+    onBack: () -> Unit,
+    onStopBeatPlayback: () -> Unit,
+    onVocalSaved: (uri: String, fileName: String) -> Unit,
+    onPlayVocal: (uri: String, fileName: String) -> Unit,
+    onOpenPitchCorrection: (VocalTakeRecord) -> Unit,
+    onOpenVocalMixing: (VocalTakeRecord) -> Unit,
+    onOpenAudioMastering: (VocalTakeRecord) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val ext = LocalLembataColors.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF0A0F17), Color(0xFF101722), Color(0xFF0B111A))
+                )
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("vocal_recorder_back")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Rekam Vokal 15 cm",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White
+                )
+                Text(
+                    "Karaoke • Pitch Correction • Mixing • Mastering",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.goldAccent
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF47D16C).copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Mic, contentDescription = null, tint = Color(0xFF47D16C))
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+
+        VocalRecorderPanel(
+            audioTracks = audioTracks,
+            refreshKey = refreshKey,
+            onStopBeatPlayback = onStopBeatPlayback,
+            onVocalSaved = onVocalSaved,
+            onPlayVocal = onPlayVocal,
+            onOpenPitchCorrection = onOpenPitchCorrection,
+            onOpenVocalMixing = onOpenVocalMixing,
+            onOpenAudioMastering = onOpenAudioMastering,
+            onShowMessage = onShowMessage
+        )
     }
 }
 
@@ -160,7 +334,7 @@ private fun AudioStudioHubContent(
                     color = Color.White
                 )
                 Text(
-                    "Suite Produksi Musik Profesional • $tracksCount Audio Siap",
+                    "Alat Audio Profesional • $tracksCount Audio Siap",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.goldAccent
                 )
@@ -204,7 +378,7 @@ private fun AudioStudioHubContent(
             AudioStudioFeatureCard(
                 numberBadge = "01",
                 title = "Deteksi Tempo Musik",
-                subtitle = "Analisis BPM sangat akurat (presisi 0.1 BPM) dengan comb-filter autocorrelation, peta transien, spektrum korelasi, Tap Tempo & metronom klik.",
+                subtitle = "Analisis BPM akurat (presisi 0.1 BPM) dengan comb-filter autocorrelation, peta transien, Tap Tempo, metronom klik & hitungan waktu delay/bar.",
                 badges = listOf("Akurasi Tinggi", "Metronom", "Tap Tempo"),
                 icon = Icons.Default.Speed,
                 accentColor = Color(0xFF28D7B4),
@@ -218,22 +392,22 @@ private fun AudioStudioHubContent(
                 title = "Pemisah Vokal dengan Musik",
                 subtitle = "Pisahkan vokal & instrumen kualitas studio (Mid/Side + 4th-order crossover), pratinjau A/B real-time, lalu ekspor 2 file WAV 44.1 kHz.",
                 badges = listOf("Vokal + Karaoke", "A/B Mixer", "WAV 44.1kHz"),
-                icon = Icons.Default.Mic,
+                icon = Icons.Default.GraphicEq,
                 accentColor = Color(0xFFA97BFF),
                 testTag = "audio_studio_vocal_card",
                 onClick = { onOpenTool(AudioStudioTool.VOCAL_SEPARATOR) }
             )
 
-            // 3. Audio Studio (FL Studio Style)
+            // 3. Rekam Vokal Jarak 15 cm (Standalone + Karaoke)
             AudioStudioFeatureCard(
                 numberBadge = "03",
-                title = "Audio Studio",
-                subtitle = "Workstation musik bergaya FL Studio lengkap: Channel Rack 16-step, 8 instrumen synth, Piano Roll, Mixer + FX (Reverb/Delay/Drive), 8-Bar Playlist & ekspor WAV.",
-                badges = listOf("Channel Rack", "Piano Roll", "Mixer & Playlist"),
-                icon = Icons.Default.Piano,
-                accentColor = Color(0xFFFF7A2F),
-                testTag = "audio_studio_fl_card",
-                onClick = { onOpenTool(AudioStudioTool.FL_STUDIO) }
+                title = "Rekam Vokal Jarak 15 cm",
+                subtitle = "Rekam vokal anti-bising ±15 cm dengan pilihan audio karaoke anti-bocor (headset & speaker), lalu simpan hasil vokal terpisah dan mix menyatu.",
+                badges = listOf("Karaoke Anti-Bocor", "Vokal + Mix", "WAV 44.1kHz"),
+                icon = Icons.Default.Mic,
+                accentColor = Color(0xFF47D16C),
+                testTag = "audio_studio_recorder_card",
+                onClick = { onOpenTool(AudioStudioTool.VOCAL_RECORDER) }
             )
 
             Spacer(Modifier.height(20.dp))

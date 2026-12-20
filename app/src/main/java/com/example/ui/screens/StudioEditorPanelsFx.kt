@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
@@ -36,11 +37,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +66,7 @@ import com.example.media.EditorCanvasBg
 import com.example.media.EditorClip
 import com.example.media.EditorExportResolution
 import com.example.media.EditorFramePreset
+import com.example.media.EditorPipOverlay
 import com.example.media.StudioDraftSummary
 import com.example.media.StudioPresets
 import com.example.media.StudioProjectState
@@ -144,7 +149,10 @@ internal fun StudioAnimationPanel(
                 color = PanelGold,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { onReplayPreview() }.padding(6.dp)
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onReplayPreview() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             )
         }
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -191,14 +199,29 @@ internal fun StudioTransitionPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Transisi Klip Ini → Berikutnya", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Terapkan Semua",
-                color = PanelAccent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { onApplyAll(clip.transitionToNextId) }.padding(4.dp)
-            )
+            Text("Transisi Klip Ini → Berikutnya", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Hapus Semua",
+                    color = Color(0xFFFF6B6B),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable { onApplyAll("none") }
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                )
+                Text(
+                    "Terapkan Semua",
+                    color = PanelAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable { onApplyAll(clip.transitionToNextId) }
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                )
+            }
         }
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StudioPresets.transitions.forEach { tr ->
@@ -257,12 +280,99 @@ internal fun StudioOverlayPanel(
     project: StudioProjectState,
     onChangeFrame: (EditorFramePreset) -> Unit,
     onToggleWatermark: (Boolean) -> Unit,
-    onChangeWatermarkText: (String) -> Unit
+    onChangeWatermarkText: (String) -> Unit,
+    onAddPipClick: () -> Unit = {},
+    onSelectPip: (String) -> Unit = {},
+    onUpdateSelectedPip: ((EditorPipOverlay) -> EditorPipOverlay) -> Unit = {},
+    onDeletePip: (String) -> Unit = {}
 ) {
+    val selectedPip = project.pipOverlays.firstOrNull { it.id == project.selectedPipId }
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Picture-in-Picture (PiP) Overlay Section
+        Text("Layer Overlay / Picture-in-Picture (PiP)", color = PanelGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onAddPipClick,
+                colors = ButtonDefaults.buttonColors(containerColor = PanelAccent, contentColor = Color.Black),
+                modifier = Modifier.height(42.dp).testTag("studio_add_pip_btn")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("+ PiP Video/Foto", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                project.pipOverlays.forEach { pip ->
+                    StudioPillChip(
+                        label = pip.name.take(12),
+                        selected = pip.id == project.selectedPipId,
+                        isPro = pip.isVideo,
+                        onClick = { onSelectPip(pip.id) }
+                    )
+                }
+            }
+        }
+        if (selectedPip != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                StudioPillChip("Pojok Kanan", selectedPip.xFraction > 0.65f) {
+                    onUpdateSelectedPip { it.copy(xFraction = 0.78f, yFraction = 0.24f) }
+                }
+                StudioPillChip("Pojok Kiri", selectedPip.xFraction < 0.35f) {
+                    onUpdateSelectedPip { it.copy(xFraction = 0.22f, yFraction = 0.24f) }
+                }
+                StudioPillChip("Tengah", selectedPip.xFraction in 0.4f..0.6f) {
+                    onUpdateSelectedPip { it.copy(xFraction = 0.5f, yFraction = 0.5f) }
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { onDeletePip(selectedPip.id) }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Hapus PiP", tint = Color(0xFFFF595E))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Ukuran (${(selectedPip.scale * 100).toInt()}%)", selectedPip.scale, 0.18f..0.85f) { v ->
+                        onUpdateSelectedPip { it.copy(scale = v) }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Opasitas (${(selectedPip.opacity * 100).toInt()}%)", selectedPip.opacity, 0.2f..1f) { v ->
+                        onUpdateSelectedPip { it.copy(opacity = v) }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Sudut (${selectedPip.cornerRadiusDp.toInt()}dp)", selectedPip.cornerRadiusDp, 0f..28f) { v ->
+                        onUpdateSelectedPip { it.copy(cornerRadiusDp = v) }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    StudioLabeledSlider("Rotasi (${selectedPip.rotationDeg.toInt()}°)", selectedPip.rotationDeg, -45f..45f) { v ->
+                        onUpdateSelectedPip { it.copy(rotationDeg = v) }
+                    }
+                }
+            }
+            val totalMs = project.totalDurationMs.coerceAtLeast(1000L).toFloat()
+            Text(
+                "Durasi Tampil PiP: ${formatStudioTimecode(selectedPip.startMs)} → ${formatStudioTimecode(selectedPip.endMs.coerceAtMost(totalMs.toLong()))}",
+                color = PanelAccent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            RangeSlider(
+                value = selectedPip.startMs.toFloat().coerceIn(0f, totalMs)..selectedPip.endMs.toFloat().coerceIn(0f, totalMs),
+                onValueChange = { r ->
+                    val s = r.start.toLong().coerceAtLeast(0L)
+                    val e = r.endInclusive.toLong().coerceAtLeast(s + 400L)
+                    onUpdateSelectedPip { it.copy(startMs = s, endMs = e) }
+                },
+                valueRange = 0f..totalMs,
+                colors = SliderDefaults.colors(thumbColor = PanelGold, activeTrackColor = PanelAccent)
+            )
+        }
+
         Text("Bingkai & Overlay Sinematik", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             EditorFramePreset.entries.forEach { fr ->
@@ -288,6 +398,13 @@ internal fun StudioOverlayPanel(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("LEMBATA PRIME", "© Lembata Studio", "ORIGINAL HD", "DRAFT").forEach { preset ->
+                    StudioPillChip(preset, project.watermarkText == preset, false) {
+                        onChangeWatermarkText(preset)
+                    }
+                }
+            }
         }
     }
 }

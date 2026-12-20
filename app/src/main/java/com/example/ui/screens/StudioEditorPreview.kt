@@ -66,10 +66,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -84,9 +86,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import android.net.Uri
+import coil.compose.AsyncImage
 import com.example.media.EditorClip
 import com.example.media.EditorFramePreset
 import com.example.media.EditorGridOverlay
+import com.example.media.EditorPipOverlay
 import com.example.media.EditorSplitTonePreset
 import com.example.media.EditorStickerOverlay
 import com.example.media.EditorTextOverlay
@@ -96,6 +101,8 @@ import com.example.media.StudioProjectState
 import com.example.media.buildStudioColorMatrix
 import com.example.media.formatStudioTimecode
 import com.example.media.toComposeColor
+import com.example.ui.components.VideoThumbnailImage
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -134,6 +141,9 @@ internal fun StudioEditorPreviewSection(
     onSelectSticker: (String?) -> Unit,
     onMoveSticker: (String, Float, Float) -> Unit,
     onDeleteSticker: (String) -> Unit,
+    onSelectPip: (String?) -> Unit = {},
+    onMovePip: (String, Float, Float) -> Unit = { _, _, _ -> },
+    onDeletePip: (String) -> Unit = {},
     onOpenRatioTab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -170,6 +180,7 @@ internal fun StudioEditorPreviewSection(
                 .clickable(enabled = true) {
                     onSelectText(null)
                     onSelectSticker(null)
+                    onSelectPip(null)
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -229,6 +240,29 @@ internal fun StudioEditorPreviewSection(
                         "out_flash" -> flashWhiteAlpha = maxOf(flashWhiteAlpha, outP * 0.9f)
                     }
                 }
+                // Live clip-to-clip transition preview at end of clip
+                var transitionBlackAlpha = 0f
+                var transitionOceanWipe = 0f
+                if (activeClip.transitionToNextId != "none" && project.selectedClipIndex < project.clips.lastIndex) {
+                    val trDur = activeClip.transitionDurationMs.coerceIn(200L, 1500L).toFloat()
+                    if (remaining < trDur.toLong()) {
+                        val trP = (1f - remaining / trDur).coerceIn(0f, 1f)
+                        when (activeClip.transitionToNextId) {
+                            "fade_black", "dip_black" -> transitionBlackAlpha = trP * 0.95f
+                            "flash_white", "flash" -> flashWhiteAlpha = maxOf(flashWhiteAlpha, trP * 0.92f)
+                            "dissolve", "crossfade" -> alphaMod *= (1f - trP * 0.72f)
+                            "zoom_in", "zoom_blur" -> {
+                                val s = 1f + 0.42f * trP
+                                scaleXMod *= s; scaleYMod *= s
+                                alphaMod *= (1f - trP * 0.55f)
+                            }
+                            "slide_left" -> transX += -260f * trP
+                            "slide_right" -> transX += 260f * trP
+                            "ocean_wipe", "wipe" -> transitionOceanWipe = trP
+                            else -> transitionBlackAlpha = trP * 0.65f
+                        }
+                    }
+                }
                 // Combo animation (active continuously)
                 when (activeClip.animComboId) {
                     "combo_ken_burns" -> { val s = 1f + 0.12f * pulsePhase; scaleXMod *= s; scaleYMod *= s }
@@ -274,8 +308,28 @@ internal fun StudioEditorPreviewSection(
                     val boxWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
                     val boxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
 
-                    // 1. Live video player surface
-                    if (player != null) {
+                    // 1. Live video player surface or Freeze Frame still
+                    if (activeClip.isFreezeFrame && !activeClip.freezeImagePath.isNullOrBlank()) {
+                        val composeColorMatrix = remember(colorMatrix) {
+                            androidx.compose.ui.graphics.ColorMatrix(colorMatrix.array)
+                        }
+                        AsyncImage(
+                            model = File(activeClip.freezeImagePath),
+                            contentDescription = "Freeze Frame ${activeClip.name}",
+                            contentScale = ContentScale.Fit,
+                            colorFilter = if (compareOriginal) null else ColorFilter.colorMatrix(composeColorMatrix),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = scaleXMod
+                                    scaleY = scaleYMod
+                                    translationX = transX
+                                    translationY = transY
+                                    rotationZ = rot
+                                    alpha = alphaMod.coerceIn(0f, 1f)
+                                }
+                        )
+                    } else if (player != null) {
                         AndroidView(
                             factory = { ctx ->
                                 PlayerView(ctx).apply {
@@ -360,7 +414,9 @@ internal fun StudioEditorPreviewSection(
                         pulse = pulsePhase,
                         vignette = if (compareOriginal) 0f else project.adjustments.vignette,
                         framePreset = if (compareOriginal) EditorFramePreset.NONE else project.framePreset,
-                        flashWhiteAlpha = flashWhiteAlpha
+                        flashWhiteAlpha = flashWhiteAlpha,
+                        transitionBlackAlpha = transitionBlackAlpha,
+                        transitionOceanWipe = transitionOceanWipe
                     )
 
                     // 3b. Pro Safe-Zone / Rule-of-Thirds Grid Overlay
@@ -425,9 +481,28 @@ internal fun StudioEditorPreviewSection(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            if (project.filterId != "normal") {
+                            if (activeClip.isFreezeFrame) {
+                                Text(" • FREEZE", color = Color(0xFF00F5D4), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                            } else if (project.filterId != "normal") {
                                 Text(" • ${filterPreset.name}", color = StudioAccentGold, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                             }
+                        }
+                    }
+
+                    // 5b. Draggable Picture-in-Picture (PiP) Overlay Layers
+                    val boxWidthDp = maxWidth
+                    project.pipOverlays.forEach { pip ->
+                        if (globalPositionMs in pip.startMs..pip.endMs || project.selectedPipId == pip.id) {
+                            DraggablePipOverlay(
+                                pip = pip,
+                                isSelected = project.selectedPipId == pip.id,
+                                parentWidthPx = boxWidthPx,
+                                parentHeightPx = boxHeightPx,
+                                parentWidthDp = boxWidthDp.value,
+                                onSelect = { onSelectPip(pip.id) },
+                                onMove = { nx, ny -> onMovePip(pip.id, nx, ny) },
+                                onDelete = { onDeletePip(pip.id) }
+                            )
                         }
                     }
 
@@ -446,11 +521,13 @@ internal fun StudioEditorPreviewSection(
                         }
                     }
 
-                    // 7. Draggable Texts (timed visibility)
+                    // 7. Draggable Texts (timed visibility + live CapCut text animations)
                     project.textOverlays.forEach { tx ->
                         if (globalPositionMs in tx.startMs..tx.endMs || project.selectedTextId == tx.id) {
                             DraggableTextOverlay(
                                 textOverlay = tx,
+                                globalPositionMs = globalPositionMs,
+                                pulsePhase = pulsePhase,
                                 isSelected = project.selectedTextId == tx.id,
                                 parentWidthPx = boxWidthPx,
                                 parentHeightPx = boxHeightPx,
@@ -637,7 +714,9 @@ private fun StudioEffectsCanvas(
     pulse: Float,
     vignette: Float,
     framePreset: EditorFramePreset,
-    flashWhiteAlpha: Float
+    flashWhiteAlpha: Float,
+    transitionBlackAlpha: Float = 0f,
+    transitionOceanWipe: Float = 0f
 ) {
     val k = intensity.coerceIn(0f, 1f)
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -771,9 +850,22 @@ private fun StudioEffectsCanvas(
             )
         }
 
-        // Transition / Animation flash overlay
+        // Transition / Animation flash, dip-to-black & ocean wipe overlays
         if (flashWhiteAlpha > 0.01f) {
             drawRect(Color.White.copy(alpha = flashWhiteAlpha.coerceIn(0f, 1f)))
+        }
+        if (transitionBlackAlpha > 0.01f) {
+            drawRect(Color.Black.copy(alpha = transitionBlackAlpha.coerceIn(0f, 1f)))
+        }
+        if (transitionOceanWipe > 0.01f) {
+            val wipeW = w * transitionOceanWipe.coerceIn(0f, 1f)
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color(0xFF0077B6), Color(0xFF00B4D8), Color(0xFF90E0EF))
+                ),
+                topLeft = Offset.Zero,
+                size = Size(wipeW, h)
+            )
         }
 
         // Frame Overlays
@@ -834,8 +926,105 @@ private fun StudioEffectsCanvas(
 }
 
 @Composable
+private fun DraggablePipOverlay(
+    pip: EditorPipOverlay,
+    isSelected: Boolean,
+    parentWidthPx: Float,
+    parentHeightPx: Float,
+    parentWidthDp: Float,
+    onSelect: () -> Unit,
+    onMove: (Float, Float) -> Unit,
+    onDelete: () -> Unit
+) {
+    val pipW = (parentWidthDp * pip.scale.coerceIn(0.18f, 0.85f)).coerceIn(56f, 260f)
+    val pipH = (pipW * 0.62f).coerceIn(40f, 180f)
+    val density = LocalDensity.current
+    val halfW = with(density) { (pipW.dp / 2f).toPx() }
+    val halfH = with(density) { (pipH.dp / 2f).toPx() }
+    val offsetX = (pip.xFraction * parentWidthPx - halfW).roundToInt()
+    val offsetY = (pip.yFraction * parentHeightPx - halfH).roundToInt()
+
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(offsetX, offsetY) }
+            .pointerInput(pip.id, parentWidthPx, parentHeightPx) {
+                detectDragGestures(
+                    onDragStart = { onSelect() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        if (parentWidthPx > 1f && parentHeightPx > 1f) {
+                            val nx = (pip.xFraction + dragAmount.x / parentWidthPx).coerceIn(0.1f, 0.9f)
+                            val ny = (pip.yFraction + dragAmount.y / parentHeightPx).coerceIn(0.1f, 0.9f)
+                            onMove(nx, ny)
+                        }
+                    }
+                )
+            }
+            .clickable { onSelect() }
+    ) {
+        val shape = RoundedCornerShape(pip.cornerRadiusDp.dp)
+        Box(
+            modifier = Modifier
+                .width(pipW.dp)
+                .height(pipH.dp)
+                .graphicsLayer {
+                    rotationZ = pip.rotationDeg
+                    alpha = pip.opacity.coerceIn(0.2f, 1f)
+                }
+                .shadow(6.dp, shape)
+                .clip(shape)
+                .background(Color(0xFF101826))
+                .border(
+                    width = if (isSelected) 2.dp else 1.2.dp,
+                    color = if (isSelected) StudioAccentBlue else pip.borderColorHex.toComposeColor().copy(alpha = 0.85f),
+                    shape = shape
+                )
+        ) {
+            if (pip.isVideo) {
+                VideoThumbnailImage(
+                    videoUri = pip.uri,
+                    contentDescription = "PiP ${pip.name}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier.align(Alignment.BottomStart).padding(3.dp)
+                ) {
+                    Text("PiP", color = StudioAccentBlue, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                }
+            } else {
+                AsyncImage(
+                    model = Uri.parse(pip.uri),
+                    contentDescription = "PiP ${pip.name}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
+        }
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 8.dp, y = (-8).dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFE53935))
+                    .clickable { onDelete() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "Hapus PiP", tint = Color.White, modifier = Modifier.size(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
 private fun DraggableTextOverlay(
     textOverlay: EditorTextOverlay,
+    globalPositionMs: Long,
+    pulsePhase: Float,
     isSelected: Boolean,
     parentWidthPx: Float,
     parentHeightPx: Float,
@@ -846,15 +1035,49 @@ private fun DraggableTextOverlay(
     val offsetX = (textOverlay.xFraction * parentWidthPx).roundToInt()
     val offsetY = (textOverlay.yFraction * parentHeightPx).roundToInt()
 
+    // Live animation progress inside text visibility window
+    val elapsed = (globalPositionMs - textOverlay.startMs).coerceAtLeast(0L)
+    val p = (elapsed / 700f).coerceIn(0f, 1f)
+    var animAlpha = 1f
+    var animScale = 1f
+    var animTransY = 0f
+    var displayedText = textOverlay.text
+    when (textOverlay.animId) {
+        "in_fade" -> { animAlpha = if (isSelected && elapsed < 100L) 1f else p.coerceAtLeast(0.25f) }
+        "in_slide_up" -> {
+            val inv = 1f - p
+            animTransY = if (isSelected && elapsed < 100L) 0f else inv * 56f
+            animAlpha = p.coerceAtLeast(0.35f)
+        }
+        "in_pop" -> {
+            animScale = if (isSelected && elapsed < 100L) 1f else (0.58f + 0.42f * p + sin(p * PI).toFloat() * 0.14f)
+        }
+        "in_bounce" -> {
+            animTransY = if (isSelected && elapsed < 100L) 0f else -abs(sin(p * PI * 2.0).toFloat()) * (1f - p) * 28f
+            animScale = 0.88f + 0.12f * p
+        }
+        "in_typewriter" -> {
+            if (!isSelected && elapsed < 1100L && textOverlay.text.isNotEmpty()) {
+                val frac = (elapsed / 1000f).coerceIn(0.08f, 1f)
+                val chars = (textOverlay.text.length * frac).roundToInt().coerceIn(1, textOverlay.text.length)
+                displayedText = textOverlay.text.take(chars)
+            }
+        }
+        "in_glow" -> {
+            animScale = 1f + 0.035f * pulsePhase
+        }
+    }
+
     val bgColor = when (textOverlay.style) {
         EditorTextStyle.PILL_DARK -> textOverlay.bgHex.toComposeColor()
         EditorTextStyle.PILL_OCEAN -> Color(0xDD0077B6)
         EditorTextStyle.PILL_GOLD -> Color(0xE6C59B27)
         else -> Color.Transparent
     }
-    val shadow = when (textOverlay.style) {
-        EditorTextStyle.OUTLINE, EditorTextStyle.CINEMA -> Shadow(Color.Black, Offset(0f, 2f), 8f)
-        EditorTextStyle.NEON -> Shadow(Color(0xFF00E5FF), Offset.Zero, 16f)
+    val shadow = when {
+        textOverlay.animId == "in_glow" -> Shadow(Color(0xFF00F5D4).copy(alpha = 0.65f + 0.35f * pulsePhase), Offset.Zero, 18f)
+        textOverlay.style == EditorTextStyle.OUTLINE || textOverlay.style == EditorTextStyle.CINEMA -> Shadow(Color.Black, Offset(0f, 2f), 8f)
+        textOverlay.style == EditorTextStyle.NEON -> Shadow(Color(0xFF00E5FF), Offset.Zero, 16f)
         else -> null
     }
     val fontFamily = when (textOverlay.style) {
@@ -884,8 +1107,11 @@ private fun DraggableTextOverlay(
         Box(
             modifier = Modifier
                 .graphicsLayer {
+                    scaleX = animScale
+                    scaleY = animScale
+                    translationY = animTransY
                     rotationZ = textOverlay.rotationDeg
-                    alpha = textOverlay.opacity.coerceIn(0.1f, 1f)
+                    alpha = (textOverlay.opacity * animAlpha).coerceIn(0.1f, 1f)
                 }
                 .clip(RoundedCornerShape(8.dp))
                 .background(bgColor)
@@ -896,7 +1122,7 @@ private fun DraggableTextOverlay(
                 .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
             Text(
-                text = textOverlay.text,
+                text = displayedText,
                 color = textOverlay.colorHex.toComposeColor(),
                 style = TextStyle(
                     fontSize = textOverlay.fontSizeSp.sp,

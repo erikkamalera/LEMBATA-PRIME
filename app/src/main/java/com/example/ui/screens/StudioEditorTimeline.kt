@@ -29,6 +29,9 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.CopyAll
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TextFields
@@ -92,6 +95,9 @@ internal fun StudioEditorTimeline(
     onOpenTextTab: () -> Unit,
     onOpenStickerTab: () -> Unit,
     onOpenEffectTab: () -> Unit,
+    onOpenOverlayTab: () -> Unit = {},
+    beatSnapEnabled: Boolean = false,
+    onToggleBeatSnap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeClip = project.selectedClip
@@ -171,13 +177,69 @@ internal fun StudioEditorTimeline(
                 onClick = { zoomFactor = (zoomFactor + 0.2f).coerceAtMost(2.2f) },
                 tag = "timeline_zoom_in"
             )
+            TimelineActionChip(
+                icon = Icons.Default.FastRewind,
+                label = "-0.1d",
+                enabled = activeClip != null,
+                onClick = { onSeekGlobal((globalPositionMs - 100L).coerceAtLeast(0L)) },
+                tag = "timeline_nudge_back"
+            )
+            TimelineActionChip(
+                icon = Icons.Default.FastForward,
+                label = "+0.1d",
+                enabled = activeClip != null,
+                onClick = { onSeekGlobal((globalPositionMs + 100L).coerceAtMost(totalMs)) },
+                tag = "timeline_nudge_fwd"
+            )
+            if ((project.audioTrack?.beatBpm ?: 0) in 60..200) {
+                TimelineActionChip(
+                    icon = Icons.Default.MusicNote,
+                    label = if (beatSnapEnabled) "Snap ✓" else "Snap",
+                    enabled = true,
+                    tint = if (beatSnapEnabled) TimelineGold else TimelineAccent,
+                    onClick = onToggleBeatSnap,
+                    tag = "timeline_beat_snap"
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = Color(0xFF1A2436),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .clickable { zoomFactor = 1f }
+                    .testTag("timeline_zoom_reset")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "${String.format("%.1f", zoomFactor)}× • ${project.clips.size} klip • ${formatStudioTimecode(totalMs)}",
+                        color = TimelineGold,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
-        // Interactive Global Scrubbing Bar (Frame-Accurate Multi-Clip Seek)
+        // Interactive Global Scrubbing Bar (Frame-Accurate Multi-Clip Seek + optional Beat Snap)
         if (project.clips.isNotEmpty()) {
             Slider(
                 value = globalPositionMs.toFloat().coerceIn(0f, totalMs.toFloat()),
-                onValueChange = { onSeekGlobal(it.toLong()) },
+                onValueChange = { raw ->
+                    val bpm = project.audioTrack?.beatBpm ?: 0
+                    val target = if (beatSnapEnabled && bpm in 60..200) {
+                        val stepMs = 60_000f / bpm
+                        val snapped = (kotlin.math.round(raw / stepMs) * stepMs).toLong()
+                        if (abs(snapped - raw.toLong()) <= (stepMs * 0.28f).toLong()) snapped else raw.toLong()
+                    } else raw.toLong()
+                    onSeekGlobal(target.coerceIn(0L, totalMs))
+                },
                 valueRange = 0f..totalMs.toFloat(),
                 colors = SliderDefaults.colors(
                     thumbColor = TimelineGold,
@@ -199,8 +261,10 @@ internal fun StudioEditorTimeline(
                 .horizontalScroll(scrollState)
                 .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
+            val clipCountWidth = (project.clips.sumOf { (clipCardWidthDp(it, zoomFactor)).toDouble() }.toFloat() + 140f).coerceAtLeast(360f)
+            val playheadFraction = (globalPositionMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+            Box(modifier = Modifier.width(clipCountWidth.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                val clipCountWidth = (project.clips.sumOf { (clipCardWidthDp(it, zoomFactor)).toDouble() }.toFloat() + 140f).coerceAtLeast(360f)
                 // 1. Timecode ruler
                 Row(
                     modifier = Modifier
@@ -348,7 +412,37 @@ internal fun StudioEditorTimeline(
                         color = TimelineGold,
                         onClick = onOpenEffectTab
                     )
+                    OverlayTrackPill(
+                        icon = Icons.Default.Layers,
+                        label = if (project.pipOverlays.isEmpty()) "+ PiP" else "${project.pipOverlays.size} PiP",
+                        active = project.pipOverlays.isNotEmpty(),
+                        color = TimelineAccent,
+                        onClick = onOpenOverlayTab
+                    )
                 }
+            }
+            if (project.clips.isNotEmpty()) {
+                val trackSpanWidth = (clipCountWidth - 52f).coerceAtLeast(180f)
+                Canvas(
+                    modifier = Modifier
+                        .matchParentSize()
+                ) {
+                    val x = (playheadFraction * (trackSpanWidth / clipCountWidth) * size.width)
+                        .coerceIn(2f, size.width - 2f)
+                    drawLine(
+                        color = TimelineGold,
+                        start = Offset(x, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = TimelineGold,
+                        radius = 4.dp.toPx(),
+                        center = Offset(x, 4.dp.toPx())
+                    )
+                }
+            }
             }
         }
     }
@@ -415,6 +509,17 @@ private fun VideoClipTrackCard(
                         fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            if (clip.isFreezeFrame) {
+                Surface(color = Color(0xFF00F5D4).copy(alpha = 0.92f), shape = RoundedCornerShape(4.dp)) {
+                    Text(
+                        "FREEZE",
+                        color = Color.Black,
+                        fontSize = 7.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
                     )
                 }
             }

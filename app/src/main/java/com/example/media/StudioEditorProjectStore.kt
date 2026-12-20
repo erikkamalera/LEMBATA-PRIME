@@ -88,6 +88,44 @@ object StudioEditorProjectStore {
     }
 
     /**
+     * Captures the video frame at [positionMs] into app-private storage so a CapCut-style
+     * Freeze Frame clip can be inserted onto the timeline and persisted in drafts.
+     */
+    suspend fun captureFreezeFramePng(
+        context: Context,
+        clip: EditorClip,
+        positionMs: Long
+    ): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.filesDir, "studio_freeze").apply { if (!exists()) mkdirs() }
+            val outFile = File(dir, "freeze_${System.currentTimeMillis()}.png")
+            val frame: Bitmap? = if (clip.isFreezeFrame && !clip.freezeImagePath.isNullOrBlank()) {
+                android.graphics.BitmapFactory.decodeFile(clip.freezeImagePath)
+            } else {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(context, Uri.parse(clip.uri))
+                    mmr.getFrameAtTime(
+                        (positionMs.coerceAtLeast(0L) * 1000L),
+                        MediaMetadataRetriever.OPTION_CLOSEST
+                    ) ?: mmr.getFrameAtTime(
+                        (positionMs.coerceAtLeast(0L) * 1000L),
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    )
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }
+            if (frame == null) return@runCatching null
+            FileOutputStream(outFile).use { fos ->
+                frame.compress(Bitmap.CompressFormat.PNG, 92, fos)
+            }
+            frame.recycle()
+            outFile.absolutePath
+        }.getOrNull()
+    }
+
+    /**
      * Renders the active clip frame at [positionMs] with aspect ratio canvas background,
      * ColorMatrix filter & adjustments, FX tint/vignette, frame preset, watermark,
      * and all text & sticker overlays directly into an HD PNG saved under Pictures/LEMBATA_EDIT.

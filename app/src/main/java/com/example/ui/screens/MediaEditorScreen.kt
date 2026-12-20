@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +65,8 @@ import com.example.core.database.MediaItemEntity
 import com.example.core.database.MediaType
 import com.example.media.EditorAudioTrackState
 import com.example.media.EditorClip
+import com.example.media.EditorPipOverlay
+import com.example.media.EditorSpeedCurve
 import com.example.media.EditorStickerOverlay
 import com.example.media.EditorTextOverlay
 import com.example.media.MediaEditorEngine
@@ -68,6 +74,7 @@ import com.example.media.StudioDraftSummary
 import com.example.media.StudioEditorProjectStore
 import com.example.media.StudioProjectState
 import com.example.media.StudioToolTab
+import com.example.media.evaluateSpeedCurve
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -165,6 +172,7 @@ fun MediaEditorScreen(
     var gridMode by remember { mutableStateOf(com.example.media.EditorGridOverlay.OFF) }
     var compareOriginal by remember { mutableStateOf(false) }
     var isFullscreenPreview by remember { mutableStateOf(false) }
+    var beatSnapEnabled by remember { mutableStateOf(false) }
 
     // Dialog states
     var showVideoPicker by remember { mutableStateOf(false) }
@@ -220,11 +228,48 @@ fun MediaEditorScreen(
     var loadedAudioUri by remember { mutableStateOf<String?>(null) }
     var audioWaveform by remember { mutableStateOf<FloatArray?>(null) }
 
-    LaunchedEffect(activeClip?.uri) {
+    // Zero-permission Android Photo Picker for Picture-in-Picture (PiP) image/video overlays
+    val pipPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val mime = context.contentResolver.getType(uri).orEmpty()
+            val isVid = mime.startsWith("video/", ignoreCase = true)
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.take(20)
+                ?: if (isVid) "PiP Video" else "PiP Foto"
+            val newPip = EditorPipOverlay(
+                uri = uri.toString(),
+                name = name,
+                isVideo = isVid,
+                startMs = globalPositionMs,
+                endMs = (globalPositionMs + 6000L).coerceAtMost(project.totalDurationMs.coerceAtLeast(6000L))
+            )
+            mutateProject { st ->
+                st.copy(
+                    pipOverlays = st.pipOverlays + newPip,
+                    selectedPipId = newPip.id,
+                    selectedTextId = null,
+                    selectedStickerId = null
+                )
+            }
+            onShowMessage("Layer PiP '${newPip.name}' ditambahkan. Geser langsung di layar preview!")
+        }
+    }
+
+    LaunchedEffect(activeClip?.uri, activeClip?.isFreezeFrame) {
         val clip = activeClip
         if (clip == null) {
             videoPlayer.stop()
             loadedClipUri = null
+        } else if (clip.isFreezeFrame) {
+            videoPlayer.pause()
+            clipPositionMs = clip.trimStartMs
         } else if (clip.uri != loadedClipUri) {
             loadedClipUri = clip.uri
             videoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(clip.uri)))
@@ -234,10 +279,12 @@ fun MediaEditorScreen(
         }
     }
 
-    LaunchedEffect(activeClip?.speed, activeClip?.volume, activeClip?.isMuted) {
+    LaunchedEffect(activeClip?.speed, activeClip?.volume, activeClip?.isMuted, activeClip?.isFreezeFrame) {
         val clip = activeClip ?: return@LaunchedEffect
-        videoPlayer.playbackParameters = PlaybackParameters(clip.speed.coerceIn(0.25f, 4f))
-        videoPlayer.volume = if (clip.isMuted) 0f else clip.volume.coerceIn(0f, 1.5f)
+        if (!clip.isFreezeFrame) {
+            videoPlayer.playbackParameters = PlaybackParameters(clip.speed.coerceIn(0.25f, 4f))
+            videoPlayer.volume = if (clip.isMuted) 0f else clip.volume.coerceIn(0f, 1.5f)
+        }
     }
 
     LaunchedEffect(project.audioTrack?.uri) {
@@ -265,21 +312,38 @@ fun MediaEditorScreen(
         }
     }
 
-    LaunchedEffect(project.audioTrack?.volume, project.audioTrack?.autoDucking, activeClip?.isMuted, activeClip?.volume) {
+    LaunchedEffect(project.audioTrack?.volume, project.audioTrack?.autoDucking, project.audioTrack?.voicePreset, activeClip?.isMuted, activeClip?.volume) {
         val audio = project.audioTrack ?: return@LaunchedEffect
         val clipAudible = activeClip != null && !activeClip.isMuted && activeClip.volume > 0.05f
         val duckFactor = if (clipAudible) (1f - audio.autoDucking.coerceIn(0f, 0.85f)) else 1f
         audioPlayer.volume = (audio.volume * duckFactor).coerceIn(0f, 1.5f)
+        val (spd, ptch) = when (audio.voicePreset) {
+            com.example.media.EditorVoicePreset.ORIGINAL -> 1.0f to 1.0f
+            com.example.media.EditorVoicePreset.STUDIO -> 1.0f to 1.03f
+            com.example.media.EditorVoicePreset.BASS -> 0.97f to 0.86f
+            com.example.media.EditorVoicePreset.PODCAST -> 1.0f to 0.96f
+            com.example.media.EditorVoicePreset.RADIO -> 1.02f to 1.10f
+            com.example.media.EditorVoicePreset.HALL -> 0.95f to 0.98f
+            com.example.media.EditorVoicePreset.CLARITY -> 1.0f to 1.06f
+        }
+        audioPlayer.playbackParameters = PlaybackParameters(spd, ptch)
     }
 
     // Play/Pause synchronization
-    LaunchedEffect(isPlaying, activeClip?.id, project.audioTrack?.uri) {
+    LaunchedEffect(isPlaying, activeClip?.id, activeClip?.isFreezeFrame, project.audioTrack?.uri) {
         if (isPlaying && activeClip != null) {
-            val pos = videoPlayer.currentPosition
-            if (pos < activeClip.trimStartMs || pos >= activeClip.trimEndMs - 150L) {
-                videoPlayer.seekTo(activeClip.trimStartMs)
+            if (activeClip.isFreezeFrame) {
+                videoPlayer.pause()
+                if (clipPositionMs < activeClip.trimStartMs || clipPositionMs >= activeClip.trimEndMs - 100L) {
+                    clipPositionMs = activeClip.trimStartMs
+                }
+            } else {
+                val pos = videoPlayer.currentPosition
+                if (pos < activeClip.trimStartMs || pos >= activeClip.trimEndMs - 150L) {
+                    videoPlayer.seekTo(activeClip.trimStartMs)
+                }
+                videoPlayer.play()
             }
-            videoPlayer.play()
             if (project.audioTrack != null) audioPlayer.play()
         } else {
             videoPlayer.pause()
@@ -287,13 +351,28 @@ fun MediaEditorScreen(
         }
     }
 
-    // Playhead polling + live audio fade-in/out envelope + automatic multi-clip advance
+    // Playhead polling + dynamic speed curve + freeze frame timer + audio fade envelope + multi-clip advance
     LaunchedEffect(isPlaying, project.selectedClipIndex, project.clips, project.audioTrack) {
         while (true) {
             val clip = project.selectedClip
             if (clip != null) {
-                val pos = videoPlayer.currentPosition.coerceAtLeast(0L)
+                val pos = if (clip.isFreezeFrame) {
+                    if (isPlaying) (clipPositionMs + 80L).coerceAtMost(clip.trimEndMs) else clipPositionMs
+                } else {
+                    videoPlayer.currentPosition.coerceAtLeast(0L)
+                }
                 clipPositionMs = pos
+
+                // Dynamic Speed Curve playback modulation
+                if (isPlaying && !clip.isFreezeFrame && clip.speedCurve != EditorSpeedCurve.NORMAL) {
+                    val dur = (clip.trimEndMs - clip.trimStartMs).coerceAtLeast(300L).toFloat()
+                    val prog = ((pos - clip.trimStartMs).toFloat() / dur).coerceIn(0f, 1f)
+                    val dynSpeed = (clip.speed * evaluateSpeedCurve(clip.speedCurve, prog)).coerceIn(0.25f, 4f)
+                    if (kotlin.math.abs(videoPlayer.playbackParameters.speed - dynSpeed) > 0.04f) {
+                        videoPlayer.playbackParameters = PlaybackParameters(dynSpeed)
+                    }
+                }
+
                 // Real-time audio fade-in / fade-out & auto-ducking gain envelope
                 project.audioTrack?.let { aud ->
                     val clipAudible = !clip.isMuted && clip.volume > 0.05f
@@ -311,12 +390,15 @@ fun MediaEditorScreen(
                         val nextIdx = project.selectedClipIndex + 1
                         val nextClip = project.clips[nextIdx]
                         project = project.copy(selectedClipIndex = nextIdx)
-                        if (nextClip.uri == clip.uri) {
+                        clipPositionMs = nextClip.trimStartMs
+                        if (!nextClip.isFreezeFrame && nextClip.uri == clip.uri) {
                             videoPlayer.seekTo(nextClip.trimStartMs)
                         }
                     } else {
+                        val firstClip = project.clips.first()
                         project = project.copy(selectedClipIndex = 0)
-                        videoPlayer.seekTo(project.clips.first().trimStartMs)
+                        clipPositionMs = firstClip.trimStartMs
+                        if (!firstClip.isFreezeFrame) videoPlayer.seekTo(firstClip.trimStartMs)
                         project.audioTrack?.let { audioPlayer.seekTo(it.trimStartMs) }
                     }
                 }
@@ -628,19 +710,26 @@ fun MediaEditorScreen(
                 }
             },
             onAddClipClick = { showVideoPicker = true },
-            onSelectText = { id -> project = project.copy(selectedTextId = id, selectedStickerId = null) },
+            onSelectText = { id -> project = project.copy(selectedTextId = id, selectedStickerId = null, selectedPipId = null) },
             onMoveText = { id, nx, ny ->
                 project = project.copy(textOverlays = project.textOverlays.map { if (it.id == id) it.copy(xFraction = nx, yFraction = ny) else it })
             },
             onDeleteText = { id ->
                 mutateProject { st -> st.copy(textOverlays = st.textOverlays.filterNot { it.id == id }, selectedTextId = null) }
             },
-            onSelectSticker = { id -> project = project.copy(selectedStickerId = id, selectedTextId = null) },
+            onSelectSticker = { id -> project = project.copy(selectedStickerId = id, selectedTextId = null, selectedPipId = null) },
             onMoveSticker = { id, nx, ny ->
                 project = project.copy(stickerOverlays = project.stickerOverlays.map { if (it.id == id) it.copy(xFraction = nx, yFraction = ny) else it })
             },
             onDeleteSticker = { id ->
                 mutateProject { st -> st.copy(stickerOverlays = st.stickerOverlays.filterNot { it.id == id }, selectedStickerId = null) }
+            },
+            onSelectPip = { id -> project = project.copy(selectedPipId = id, selectedTextId = null, selectedStickerId = null) },
+            onMovePip = { id, nx, ny ->
+                project = project.copy(pipOverlays = project.pipOverlays.map { if (it.id == id) it.copy(xFraction = nx, yFraction = ny) else it })
+            },
+            onDeletePip = { id ->
+                mutateProject { st -> st.copy(pipOverlays = st.pipOverlays.filterNot { it.id == id }, selectedPipId = null) }
             },
             onOpenRatioTab = { selectedTab = StudioToolTab.RATIO },
             modifier = Modifier.weight(1f)
@@ -742,7 +831,13 @@ fun MediaEditorScreen(
             onOpenAudioTab = { selectedTab = StudioToolTab.AUDIO },
             onOpenTextTab = { selectedTab = StudioToolTab.TEXT },
             onOpenStickerTab = { selectedTab = StudioToolTab.STICKER },
-            onOpenEffectTab = { selectedTab = StudioToolTab.EFFECT }
+            onOpenEffectTab = { selectedTab = StudioToolTab.EFFECT },
+            onOpenOverlayTab = { selectedTab = StudioToolTab.OVERLAY },
+            beatSnapEnabled = beatSnapEnabled,
+            onToggleBeatSnap = {
+                beatSnapEnabled = !beatSnapEnabled
+                onShowMessage(if (beatSnapEnabled) "Beat Snap aktif." else "Beat Snap dimatikan.")
+            }
         )
 
         HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
@@ -823,6 +918,35 @@ fun MediaEditorScreen(
                                 st.copy(clips = list)
                             }
                             onShowMessage("Titik akhir klip diatur ke playhead.")
+                        },
+                        onFreezeFrame = {
+                            val clip = activeClip ?: return@StudioEditPanel
+                            isPlaying = false
+                            scope.launch {
+                                val path = StudioEditorProjectStore.captureFreezeFramePng(context, clip, clipPositionMs)
+                                if (path != null) {
+                                    val freezeClip = EditorClip(
+                                        uri = clip.uri,
+                                        name = "Freeze_${clip.name.take(12)}",
+                                        isVideo = false,
+                                        originalDurationMs = 8000L,
+                                        trimStartMs = 0L,
+                                        trimEndMs = 3000L,
+                                        isMuted = true,
+                                        isFreezeFrame = true,
+                                        freezeImagePath = path
+                                    )
+                                    mutateProject { st ->
+                                        val list = st.clips.toMutableList()
+                                        val insertIdx = (st.selectedClipIndex + 1).coerceIn(0, list.size)
+                                        list.add(insertIdx, freezeClip)
+                                        st.copy(clips = list, selectedClipIndex = insertIdx)
+                                    }
+                                    onShowMessage("Freeze Frame 3.0d disisipkan di timeline!")
+                                } else {
+                                    onShowMessage("Gagal menangkap frame video untuk Freeze Frame.")
+                                }
+                            }
                         }
                     )
                     StudioToolTab.AUDIO -> StudioAudioPanel(
@@ -935,7 +1059,22 @@ fun MediaEditorScreen(
                         project = project,
                         onChangeFrame = { fr -> mutateProject { it.copy(framePreset = fr) } },
                         onToggleWatermark = { en -> mutateProject { it.copy(showWatermark = en) } },
-                        onChangeWatermarkText = { txt -> mutateProject(recordHistory = false) { it.copy(watermarkText = txt) } }
+                        onChangeWatermarkText = { txt -> mutateProject(recordHistory = false) { it.copy(watermarkText = txt) } },
+                        onAddPipClick = {
+                            pipPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            )
+                        },
+                        onSelectPip = { id -> project = project.copy(selectedPipId = id, selectedTextId = null, selectedStickerId = null) },
+                        onUpdateSelectedPip = { fn ->
+                            val id = project.selectedPipId ?: return@StudioOverlayPanel
+                            mutateProject(recordHistory = false) { st ->
+                                st.copy(pipOverlays = st.pipOverlays.map { if (it.id == id) fn(it) else it })
+                            }
+                        },
+                        onDeletePip = { id ->
+                            mutateProject { st -> st.copy(pipOverlays = st.pipOverlays.filterNot { it.id == id }, selectedPipId = null) }
+                        }
                     )
                     StudioToolTab.EXPORT -> StudioExportQuickPanel(
                         project = project,

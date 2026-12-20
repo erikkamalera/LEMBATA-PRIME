@@ -512,6 +512,38 @@ fun VocalSeparatorScreen(
                                 valueRange = 0f..1.25f,
                                 colors = SliderDefaults.colors(thumbColor = InstCyan, activeTrackColor = InstCyan)
                             )
+                            val totalG = (vocalGain + instGain).coerceAtLeast(0.01f)
+                            val vocRatio = (vocalGain / totalG).coerceIn(0f, 1f)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(InstCyan.copy(alpha = 0.85f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(vocRatio)
+                                            .height(8.dp)
+                                            .background(VocalViolet)
+                                    )
+                                }
+                                Surface(
+                                    onClick = { applyAuditionPreset(1f, 1f, false) },
+                                    color = SepElevated,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                        Text("Reset Mix", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
 
                         // Open saved stems directly in music player

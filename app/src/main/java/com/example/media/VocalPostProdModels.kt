@@ -1,0 +1,637 @@
+package com.example.media
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.roundToInt
+
+/**
+ * Persistent metadata linking a recorded vocal take to its karaoke backing track
+ * and post-production stages (Manual Pitch Correction -> Vocal Mixing -> Audio Mastering).
+ */
+data class VocalTakeRecord(
+    val id: String,
+    val vocalUri: String,
+    val vocalFileName: String,
+    val durationMs: Long,
+    val modeLabel: String,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val karaokeUri: String? = null,
+    val karaokeTitle: String? = null,
+    val karaokeStartFrame: Int = 0,
+    val recommendedOffsetMs: Int = -55,
+    val mixPreviewUri: String? = null,
+    val mixPreviewFileName: String? = null,
+    val pitchCorrectedUri: String? = null,
+    val pitchCorrectedFileName: String? = null,
+    val proMixedUri: String? = null,
+    val proMixedFileName: String? = null,
+    val masteredUri: String? = null,
+    val masteredFileName: String? = null,
+    val appliedMixPreset: String? = null,
+    val appliedMasterPreset: String? = null,
+    val pitchSessionJson: String? = null,
+    val mixParamsJson: String? = null,
+    val masterParamsJson: String? = null
+) {
+    val bestVocalForMixingUri: String get() = pitchCorrectedUri ?: vocalUri
+    val bestVocalForMixingName: String get() = pitchCorrectedFileName ?: vocalFileName
+    val isVocalPitchCorrected: Boolean get() = !pitchCorrectedUri.isNullOrBlank()
+
+    val bestAudioForMasteringUri: String get() = proMixedUri ?: mixPreviewUri ?: pitchCorrectedUri ?: vocalUri
+    val bestAudioForMasteringName: String get() = proMixedFileName ?: mixPreviewFileName ?: pitchCorrectedFileName ?: vocalFileName
+    val hasMixedSong: Boolean get() = !proMixedUri.isNullOrBlank() || !mixPreviewUri.isNullOrBlank()
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("vocalUri", vocalUri)
+        put("vocalFileName", vocalFileName)
+        put("durationMs", durationMs)
+        put("modeLabel", modeLabel)
+        put("createdAtMs", createdAtMs)
+        if (!karaokeUri.isNullOrBlank()) put("karaokeUri", karaokeUri)
+        if (!karaokeTitle.isNullOrBlank()) put("karaokeTitle", karaokeTitle)
+        put("karaokeStartFrame", karaokeStartFrame)
+        put("recommendedOffsetMs", recommendedOffsetMs)
+        if (!mixPreviewUri.isNullOrBlank()) put("mixPreviewUri", mixPreviewUri)
+        if (!mixPreviewFileName.isNullOrBlank()) put("mixPreviewFileName", mixPreviewFileName)
+        if (!pitchCorrectedUri.isNullOrBlank()) put("pitchCorrectedUri", pitchCorrectedUri)
+        if (!pitchCorrectedFileName.isNullOrBlank()) put("pitchCorrectedFileName", pitchCorrectedFileName)
+        if (!proMixedUri.isNullOrBlank()) put("proMixedUri", proMixedUri)
+        if (!proMixedFileName.isNullOrBlank()) put("proMixedFileName", proMixedFileName)
+        if (!masteredUri.isNullOrBlank()) put("masteredUri", masteredUri)
+        if (!masteredFileName.isNullOrBlank()) put("masteredFileName", masteredFileName)
+        if (!appliedMixPreset.isNullOrBlank()) put("appliedMixPreset", appliedMixPreset)
+        if (!appliedMasterPreset.isNullOrBlank()) put("appliedMasterPreset", appliedMasterPreset)
+        if (!pitchSessionJson.isNullOrBlank()) put("pitchSessionJson", pitchSessionJson)
+        if (!mixParamsJson.isNullOrBlank()) put("mixParamsJson", mixParamsJson)
+        if (!masterParamsJson.isNullOrBlank()) put("masterParamsJson", masterParamsJson)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): VocalTakeRecord? {
+            val uri = o.optString("vocalUri")
+            if (uri.isBlank()) return null
+            return VocalTakeRecord(
+                id = o.optString("id", uri),
+                vocalUri = uri,
+                vocalFileName = o.optString("vocalFileName", "Vokal.wav"),
+                durationMs = o.optLong("durationMs", 0L),
+                modeLabel = o.optString("modeLabel", "15 cm"),
+                createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
+                karaokeUri = o.optString("karaokeUri").takeIf { it.isNotBlank() },
+                karaokeTitle = o.optString("karaokeTitle").takeIf { it.isNotBlank() },
+                karaokeStartFrame = o.optInt("karaokeStartFrame", 0),
+                recommendedOffsetMs = o.optInt("recommendedOffsetMs", -55),
+                mixPreviewUri = o.optString("mixPreviewUri").takeIf { it.isNotBlank() },
+                mixPreviewFileName = o.optString("mixPreviewFileName").takeIf { it.isNotBlank() },
+                pitchCorrectedUri = o.optString("pitchCorrectedUri").takeIf { it.isNotBlank() },
+                pitchCorrectedFileName = o.optString("pitchCorrectedFileName").takeIf { it.isNotBlank() },
+                proMixedUri = o.optString("proMixedUri").takeIf { it.isNotBlank() },
+                proMixedFileName = o.optString("proMixedFileName").takeIf { it.isNotBlank() },
+                masteredUri = o.optString("masteredUri").takeIf { it.isNotBlank() },
+                masteredFileName = o.optString("masteredFileName").takeIf { it.isNotBlank() },
+                appliedMixPreset = o.optString("appliedMixPreset").takeIf { it.isNotBlank() },
+                appliedMasterPreset = o.optString("appliedMasterPreset").takeIf { it.isNotBlank() },
+                pitchSessionJson = o.optString("pitchSessionJson").takeIf { it.isNotBlank() },
+                mixParamsJson = o.optString("mixParamsJson").takeIf { it.isNotBlank() },
+                masterParamsJson = o.optString("masterParamsJson").takeIf { it.isNotBlank() }
+            )
+        }
+    }
+}
+
+object VocalTakeSessionStore {
+    private const val FILE_NAME = "vocal_take_sessions.json"
+
+    private fun storeFile(context: Context): File = File(context.filesDir, FILE_NAME)
+
+    suspend fun loadAll(context: Context): List<VocalTakeRecord> = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = storeFile(context)
+            if (!f.exists()) return@runCatching emptyList()
+            val arr = JSONArray(f.readText(Charsets.UTF_8))
+            buildList {
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { VocalTakeRecord.fromJson(it) }?.let { add(it) }
+                }
+            }.sortedByDescending { it.createdAtMs }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun upsert(context: Context, record: VocalTakeRecord): List<VocalTakeRecord> = withContext(Dispatchers.IO) {
+        val current = loadAll(context).filterNot { it.id == record.id }
+        val updated = (listOf(record) + current).take(40)
+        runCatching {
+            val arr = JSONArray()
+            updated.forEach { arr.put(it.toJson()) }
+            storeFile(context).writeText(arr.toString(), Charsets.UTF_8)
+        }
+        updated
+    }
+
+    suspend fun delete(context: Context, id: String): List<VocalTakeRecord> = withContext(Dispatchers.IO) {
+        val updated = loadAll(context).filterNot { it.id == id }
+        runCatching {
+            val arr = JSONArray()
+            updated.forEach { arr.put(it.toJson()) }
+            storeFile(context).writeText(arr.toString(), Charsets.UTF_8)
+        }
+        updated
+    }
+}
+
+// =====================================================================
+// STAGE 1: MANUAL PITCH CORRECTION MODELS
+// =====================================================================
+
+enum class PitchScalePreset(val label: String, val pitchClasses: Set<Int>) {
+    CHROMATIC("Kromatik", setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)),
+    C_MAJOR("C Mayor", setOf(0, 2, 4, 5, 7, 9, 11)),
+    D_MAJOR("D Mayor", setOf(2, 4, 6, 7, 9, 11, 1)),
+    E_MAJOR("E Mayor", setOf(4, 6, 8, 9, 11, 1, 3)),
+    F_MAJOR("F Mayor", setOf(5, 7, 9, 10, 0, 2, 4)),
+    G_MAJOR("G Mayor", setOf(7, 9, 11, 0, 2, 4, 6)),
+    A_MAJOR("A Mayor", setOf(9, 11, 1, 2, 4, 6, 8)),
+    A_MINOR("A Minor", setOf(9, 11, 0, 2, 4, 5, 7)),
+    D_MINOR("D Minor", setOf(2, 4, 5, 7, 9, 10, 0)),
+    E_MINOR("E Minor", setOf(4, 6, 7, 9, 11, 0, 2)),
+    G_MINOR("G Minor", setOf(7, 9, 10, 0, 2, 3, 5)),
+    C_MINOR("C Minor", setOf(0, 2, 3, 5, 7, 8, 10)),
+    B_FLAT_MAJOR("Bb Mayor", setOf(10, 0, 2, 3, 5, 7, 9)),
+    E_FLAT_MAJOR("Eb Mayor", setOf(3, 5, 7, 8, 10, 0, 2));
+
+    fun nearestMidiNote(midi: Float): Float {
+        val base = midi.roundToInt()
+        var best = base
+        var bestDist = 999f
+        for (delta in -6..6) {
+            val cand = base + delta
+            val pc = ((cand % 12) + 12) % 12
+            if (pc in pitchClasses) {
+                val dist = kotlin.math.abs(midi - cand)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = cand
+                }
+            }
+        }
+        return best.toFloat()
+    }
+}
+
+/**
+ * Finds the diatonic key/scale that best fits the sung vocal notes, weighted by energy and confidence.
+ */
+fun detectBestPitchScale(segments: List<PitchNoteSegment>): PitchScalePreset {
+    val voiced = segments.filter { it.isVoiced && it.confidence >= 0.45f }
+    if (voiced.size < 3) return PitchScalePreset.C_MAJOR
+    val histogram = DoubleArray(12)
+    voiced.forEach { seg ->
+        val pc = ((seg.detectedMidi.roundToInt() % 12) + 12) % 12
+        histogram[pc] += (seg.energy * (0.5f + seg.confidence)).toDouble()
+    }
+    val diatonic = PitchScalePreset.entries.filter { it != PitchScalePreset.CHROMATIC }
+    return diatonic.maxByOrNull { scale ->
+        var score = 0.0
+        for (pc in 0 until 12) {
+            if (pc in scale.pitchClasses) score += histogram[pc]
+            else score -= histogram[pc] * 0.45
+        }
+        score
+    } ?: PitchScalePreset.C_MAJOR
+}
+
+data class PitchNoteSegment(
+    val id: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val detectedMidi: Float,
+    val confidence: Float,
+    val energy: Float,
+    val isVoiced: Boolean,
+    /** Manual user correction in semitones (-6.0f .. +6.0f) */
+    val shiftSemitones: Float = 0f
+) {
+    val targetMidi: Float get() = detectedMidi + shiftSemitones
+}
+
+data class PitchCorrectionSettings(
+    val scale: PitchScalePreset = PitchScalePreset.C_MAJOR,
+    val strength: Float = 0.85f,       // 0..1f blend
+    val smoothing: Float = 0.45f,      // 0..1f transition glide between segments
+    val formantPreserve: Float = 0.7f  // 0..1f prevents chipmunk/deep artifact
+)
+
+private val NOTE_NAMES = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+fun midiToNoteName(midi: Float): String {
+    val m = midi.roundToInt().coerceIn(24, 96)
+    val octave = (m / 12) - 1
+    val pc = ((m % 12) + 12) % 12
+    return "${NOTE_NAMES[pc]}$octave"
+}
+
+// =====================================================================
+// STAGE 2: PRO VOCAL MIXING MODELS & PRESETS
+// =====================================================================
+
+data class VocalMixFxParams(
+    val presetId: String = "pop_studio",
+    val vocalVolume: Float = 1.10f,      // 0..2f
+    val musicVolume: Float = 0.82f,      // 0..1.5f
+    val vocalOffsetMs: Int = -55,        // -250..+250 ms
+    val hpfHz: Float = 90f,              // 40..220 Hz rumble cut
+    val bodyGainDb: Float = 0.0f,        // -4..+5 dB @ 200 Hz chest warmth
+    val mudCutDb: Float = -2.5f,         // -8..+4 dB @ 280 Hz
+    val presenceDb: Float = 3.0f,        // -6..+8 dB @ 3.2 kHz
+    val airShelfDb: Float = 3.5f,        // -4..+8 dB @ 10.5 kHz
+    val deEsser: Float = 0.42f,          // 0..1f
+    val compression: Float = 0.55f,      // 0..1f (threshold + ratio + auto makeup)
+    val warmth: Float = 0.22f,           // 0..1f analog tube/tape saturation
+    val pocketCarve: Float = 0.42f,      // 0..1f dips 2.5 kHz on music behind vocal
+    val delayMix: Float = 0.14f,         // 0..0.55f
+    val delayMs: Int = 240,              // 80..480 ms
+    val delayFeedback: Float = 0.28f,    // 0..0.60f
+    val reverbMix: Float = 0.20f,        // 0..0.60f
+    val reverbSize: Float = 0.58f,       // 0.2..1.0f
+    val reverbPreDelayMs: Int = 28,      // 10..65 ms
+    val stereoDoubler: Float = 0.18f,    // 0..0.55f
+    val noiseGate: Float = 0.22f,        // 0..1f soft-knee breath/hiss gate before comp & reverb
+    val vocalPan: Float = 0.0f,          // -1f (L) .. 0f (C) .. +1f (R) equal-power panning
+    val bpm: Int = 120                   // 60..200 BPM for tempo-synced delay
+)
+
+data class VocalMixTelemetry(
+    val avgGrDb: Float = 0f,
+    val peakGrDb: Float = 0f,
+    val outputPeakDb: Float = -60f,
+    val vocalRmsDb: Float = -60f,
+    val musicRmsDb: Float = -60f
+)
+
+data class VocalMixPreset(
+    val id: String,
+    val name: String,
+    val character: String,
+    val proTip: String,
+    val params: VocalMixFxParams
+)
+
+object StudioVocalMixPresets {
+    val all: List<VocalMixPreset> = listOf(
+        VocalMixPreset(
+            id = "pop_studio",
+            name = "Pop Studio",
+            character = "Jernih & Modern",
+            proTip = "Potong low-end di bawah 90 Hz, beri sedikit Air 10.5 kHz, dan pakai pre-delay 28 ms agar vokal tetap maju di depan reverb.",
+            params = VocalMixFxParams(
+                presetId = "pop_studio", hpfHz = 90f, mudCutDb = -2.5f, presenceDb = 3.0f, airShelfDb = 3.8f,
+                deEsser = 0.45f, compression = 0.56f, warmth = 0.20f, pocketCarve = 0.45f,
+                delayMix = 0.14f, delayMs = 240, delayFeedback = 0.26f, reverbMix = 0.20f, reverbSize = 0.56f, reverbPreDelayMs = 28, stereoDoubler = 0.20f
+            )
+        ),
+        VocalMixPreset(
+            id = "ballad",
+            name = "Ballad",
+            character = "Hangat & Luas",
+            proTip = "Biarkan kompresi lebih lembut agar dinamika emosi terjaga, lalu padukan Hall reverb lebih panjang dengan sedikit delay hangat.",
+            params = VocalMixFxParams(
+                presetId = "ballad", hpfHz = 80f, mudCutDb = -1.5f, presenceDb = 2.0f, airShelfDb = 2.6f,
+                deEsser = 0.35f, compression = 0.42f, warmth = 0.30f, pocketCarve = 0.38f,
+                delayMix = 0.18f, delayMs = 340, delayFeedback = 0.34f, reverbMix = 0.32f, reverbSize = 0.82f, reverbPreDelayMs = 40, stereoDoubler = 0.22f
+            )
+        ),
+        VocalMixPreset(
+            id = "dangdut_melayu",
+            name = "Dangdut / Melayu",
+            character = "Tajam & Slap Echo",
+            proTip = "Tonjolkan kejelasan cengkok di area 3.2 kHz dan pasang slap echo 210 ms dengan high-cut agar ekor vokal terdengar khas tanpa menumpuk.",
+            params = VocalMixFxParams(
+                presetId = "dangdut_melayu", hpfHz = 100f, mudCutDb = -3.0f, presenceDb = 4.5f, airShelfDb = 3.5f,
+                deEsser = 0.52f, compression = 0.62f, warmth = 0.26f, pocketCarve = 0.52f,
+                delayMix = 0.24f, delayMs = 210, delayFeedback = 0.38f, reverbMix = 0.24f, reverbSize = 0.66f, reverbPreDelayMs = 24, stereoDoubler = 0.14f
+            )
+        ),
+        VocalMixPreset(
+            id = "rap_hiphop",
+            name = "Rap / Hip-Hop",
+            character = "Padat & Dekat",
+            proTip = "Gunakan HPF 115 Hz dan kompresi ketat supaya setiap suku kata terdengar rapat, jaga reverb seminimal mungkin agar ritme tetap tajam.",
+            params = VocalMixFxParams(
+                presetId = "rap_hiphop", hpfHz = 115f, mudCutDb = -3.5f, presenceDb = 3.6f, airShelfDb = 2.8f,
+                deEsser = 0.50f, compression = 0.78f, warmth = 0.32f, pocketCarve = 0.58f,
+                delayMix = 0.08f, delayMs = 150, delayFeedback = 0.18f, reverbMix = 0.09f, reverbSize = 0.34f, reverbPreDelayMs = 15, stereoDoubler = 0.10f
+            )
+        ),
+        VocalMixPreset(
+            id = "podcast",
+            name = "Podcast / Narasi",
+            character = "Intim & Kering",
+            proTip = "Hindari reverb berlebih pada narasi; fokus pada kontrol sibilance (de-esser) dan hangatnya tubuh vokal agar nyaman didengar lama.",
+            params = VocalMixFxParams(
+                presetId = "podcast", hpfHz = 75f, mudCutDb = -1.2f, presenceDb = 2.4f, airShelfDb = 1.6f,
+                deEsser = 0.58f, compression = 0.68f, warmth = 0.28f, pocketCarve = 0.60f,
+                delayMix = 0.0f, delayMs = 120, delayFeedback = 0.0f, reverbMix = 0.03f, reverbSize = 0.25f, reverbPreDelayMs = 12, stereoDoubler = 0.0f
+            )
+        ),
+        VocalMixPreset(
+            id = "rock_power",
+            name = "Rock Power",
+            character = "Garang & Berisi",
+            proTip = "Tambahkan saturasi tube agar vokal mampu menembus gitar/musik padat tanpa harus menaikkan volume secara berlebihan.",
+            params = VocalMixFxParams(
+                presetId = "rock_power", hpfHz = 110f, mudCutDb = -3.2f, presenceDb = 4.2f, airShelfDb = 2.4f,
+                deEsser = 0.48f, compression = 0.74f, warmth = 0.48f, pocketCarve = 0.62f,
+                delayMix = 0.13f, delayMs = 190, delayFeedback = 0.25f, reverbMix = 0.17f, reverbSize = 0.48f, reverbPreDelayMs = 22, stereoDoubler = 0.24f
+            )
+        ),
+        VocalMixPreset(
+            id = "rnb_soul",
+            name = "R&B / Soul",
+            character = "Lembut & Lebar",
+            proTip = "Gunakan doubler halus dan air shelf 4 dB untuk menciptakan nuansa vokal sutra yang menyatu indah dengan instrumen.",
+            params = VocalMixFxParams(
+                presetId = "rnb_soul", hpfHz = 85f, mudCutDb = -2.0f, presenceDb = 2.2f, airShelfDb = 4.2f,
+                deEsser = 0.44f, compression = 0.54f, warmth = 0.34f, pocketCarve = 0.40f,
+                delayMix = 0.16f, delayMs = 280, delayFeedback = 0.30f, reverbMix = 0.26f, reverbSize = 0.68f, reverbPreDelayMs = 35, stereoDoubler = 0.32f
+            )
+        )
+    )
+
+    fun byId(id: String): VocalMixPreset = all.firstOrNull { it.id == id } ?: all.first()
+}
+
+// =====================================================================
+// STAGE 3: PRO AUDIO MASTERING MODELS & PRESETS
+// =====================================================================
+
+data class MasteringParams(
+    val presetId: String = "streaming_balanced",
+    val subCutHz: Float = 32f,         // 20..60 Hz sub-rumble filter
+    val lowPunchDb: Float = 1.6f,      // -4..+6 dB @ 85 Hz
+    val midClarityDb: Float = 0.8f,    // -3..+4 dB @ 1.6 kHz
+    val airShineDb: Float = 1.8f,      // -3..+6 dB @ 11 kHz
+    val multibandGlue: Float = 0.48f,  // 0..1f 3-band bus compression
+    val tapeExciter: Float = 0.24f,    // 0..1f analog warmth & harmonic sheen
+    val stereoWidth: Float = 1.12f,    // 0.6..1.5x (keeps <180 Hz strictly mono!)
+    val targetLufs: Float = -14.0f,    // -18..-8 LUFS loudness maximizer
+    val ceilingDb: Float = -1.0f,      // -2.0..-0.2 dBTP true-peak brickwall
+    val fadeInMs: Int = 0,             // 0..3000 ms smooth cosine intro fade
+    val fadeOutMs: Int = 0             // 0..5000 ms smooth cosine outro fade
+)
+
+data class MasteringPreset(
+    val id: String,
+    val name: String,
+    val genreHint: String,
+    val proTip: String,
+    val params: MasteringParams
+)
+
+data class MasteringTelemetry(
+    val lufs: Float = -24f,
+    val peakDb: Float = -12f,
+    val dynamicRangeDb: Float = 12f,
+    val limiterGrDb: Float = 0f,
+    val correlation: Float = 1.0f,
+    val bandEnergies: List<Float> = listOf(0.45f, 0.58f, 0.62f, 0.50f, 0.42f)
+) {
+    val platformBadge: String
+        get() = when {
+            lufs >= -10.5f -> "Club / Radio Keras"
+            lufs >= -12.8f -> "Pop Komersial"
+            lufs >= -14.8f -> "Spotify / YouTube Optimal"
+            lufs >= -17.0f -> "Apple Music / Akustik"
+            else -> "Dinamis / Lembut"
+        }
+}
+
+object StudioMasteringPresets {
+    val all: List<MasteringPreset> = listOf(
+        MasteringPreset(
+            id = "streaming_balanced",
+            name = "Streaming -14",
+            genreHint = "Spotify • YouTube",
+            proTip = "Standar emas platform streaming modern dengan ceiling -1.0 dBTP agar tidak terkompresi kasar oleh normalisasi otomatis.",
+            params = MasteringParams(
+                presetId = "streaming_balanced", subCutHz = 32f, lowPunchDb = 1.5f, midClarityDb = 0.8f,
+                airShineDb = 1.6f, multibandGlue = 0.46f, tapeExciter = 0.22f, stereoWidth = 1.10f,
+                targetLufs = -14.0f, ceilingDb = -1.0f
+            )
+        ),
+        MasteringPreset(
+            id = "pop_radio",
+            name = "Pop Radio",
+            genreHint = "Cerah & Punchy",
+            proTip = "Sedikit tambahan bass 85 Hz dan kilau 11 kHz dipadukan multiband glue supaya lagu terdengar besar di speaker HP maupun mobil.",
+            params = MasteringParams(
+                presetId = "pop_radio", subCutHz = 35f, lowPunchDb = 2.4f, midClarityDb = 1.2f,
+                airShineDb = 2.6f, multibandGlue = 0.64f, tapeExciter = 0.32f, stereoWidth = 1.18f,
+                targetLufs = -11.0f, ceilingDb = -0.6f
+            )
+        ),
+        MasteringPreset(
+            id = "acoustic_ballad",
+            name = "Akustik / Ballad",
+            genreHint = "Dinamis & Alami",
+            proTip = "Hindari limiter terlalu keras agar petikan gitar dan napas vokal tetap terasa hidup dan lebar.",
+            params = MasteringParams(
+                presetId = "acoustic_ballad", subCutHz = 28f, lowPunchDb = 0.8f, midClarityDb = 0.5f,
+                airShineDb = 1.4f, multibandGlue = 0.32f, tapeExciter = 0.28f, stereoWidth = 1.22f,
+                targetLufs = -15.2f, ceilingDb = -1.0f
+            )
+        ),
+        MasteringPreset(
+            id = "dangdut_bass",
+            name = "Dangdut / Koplo",
+            genreHint = "Bass Kencang",
+            proTip = "Fokuskan bass di tengah (mono <180 Hz) dan jaga kendang/bass tetap padat dengan sedikit boost mid clarity untuk vokal.",
+            params = MasteringParams(
+                presetId = "dangdut_bass", subCutHz = 36f, lowPunchDb = 3.6f, midClarityDb = 1.6f,
+                airShineDb = 2.2f, multibandGlue = 0.68f, tapeExciter = 0.34f, stereoWidth = 1.15f,
+                targetLufs = -10.5f, ceilingDb = -0.5f
+            )
+        ),
+        MasteringPreset(
+            id = "hiphop_trap",
+            name = "Hip-Hop / Trap",
+            genreHint = "Sub Dalam",
+            proTip = "Potong sub ekstrem di bawah 30 Hz agar headroom lebih lega untuk kick dan 808 yang tebal.",
+            params = MasteringParams(
+                presetId = "hiphop_trap", subCutHz = 30f, lowPunchDb = 3.8f, midClarityDb = 0.6f,
+                airShineDb = 2.0f, multibandGlue = 0.70f, tapeExciter = 0.38f, stereoWidth = 1.12f,
+                targetLufs = -10.0f, ceilingDb = -0.4f
+            )
+        ),
+        MasteringPreset(
+            id = "warm_analog",
+            name = "Analog Tape",
+            genreHint = "Hangat & Klasik",
+            proTip = "Saturasi tape halus melembutkan frekuensi tajam sekaligus merekatkan vokal dan instrumen secara musikal.",
+            params = MasteringParams(
+                presetId = "warm_analog", subCutHz = 32f, lowPunchDb = 1.8f, midClarityDb = 0.4f,
+                airShineDb = 0.8f, multibandGlue = 0.52f, tapeExciter = 0.55f, stereoWidth = 1.06f,
+                targetLufs = -13.5f, ceilingDb = -0.9f
+            )
+        ),
+        MasteringPreset(
+            id = "club_loud",
+            name = "Club / EDM",
+            genreHint = "Lebar & Maksimal",
+            proTip = "Stereo imaging lebih lebar pada frekuensi tinggi dengan true-peak ceiling -0.3 dBTP untuk energi maksimal.",
+            params = MasteringParams(
+                presetId = "club_loud", subCutHz = 34f, lowPunchDb = 3.2f, midClarityDb = 1.0f,
+                airShineDb = 3.0f, multibandGlue = 0.82f, tapeExciter = 0.42f, stereoWidth = 1.32f,
+                targetLufs = -9.5f, ceilingDb = -0.3f
+            )
+        )
+    )
+
+    fun byId(id: String): MasteringPreset = all.firstOrNull { it.id == id } ?: all.first()
+}
+
+// =====================================================================
+// NON-DESTRUCTIVE SESSION SERIALIZATION HELPERS
+// =====================================================================
+
+object StudioSessionCodec {
+    fun encodePitchSession(settings: PitchCorrectionSettings, segments: List<PitchNoteSegment>): String {
+        val o = JSONObject()
+        o.put("scale", settings.scale.name)
+        o.put("strength", settings.strength.toDouble())
+        o.put("smoothing", settings.smoothing.toDouble())
+        o.put("formant", settings.formantPreserve.toDouble())
+        val shifts = JSONObject()
+        segments.forEach { seg ->
+            if (kotlin.math.abs(seg.shiftSemitones) > 0.01f) {
+                shifts.put(seg.id.toString(), seg.shiftSemitones.toDouble())
+            }
+        }
+        o.put("shifts", shifts)
+        return o.toString()
+    }
+
+    fun decodePitchSession(json: String?): Pair<PitchCorrectionSettings, Map<Int, Float>>? {
+        if (json.isNullOrBlank()) return null
+        return runCatching {
+            val o = JSONObject(json)
+            val scaleName = o.optString("scale", PitchScalePreset.C_MAJOR.name)
+            val scale = PitchScalePreset.entries.firstOrNull { it.name == scaleName } ?: PitchScalePreset.C_MAJOR
+            val settings = PitchCorrectionSettings(
+                scale = scale,
+                strength = o.optDouble("strength", 0.85).toFloat().coerceIn(0f, 1f),
+                smoothing = o.optDouble("smoothing", 0.45).toFloat().coerceIn(0f, 1f),
+                formantPreserve = o.optDouble("formant", 0.70).toFloat().coerceIn(0f, 1f)
+            )
+            val map = HashMap<Int, Float>()
+            val shiftsObj = o.optJSONObject("shifts")
+            if (shiftsObj != null) {
+                val keys = shiftsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val id = k.toIntOrNull() ?: continue
+                    map[id] = shiftsObj.optDouble(k, 0.0).toFloat().coerceIn(-6f, 6f)
+                }
+            }
+            settings to map
+        }.getOrNull()
+    }
+
+    fun encodeMixParams(p: VocalMixFxParams): String = JSONObject().apply {
+        put("presetId", p.presetId)
+        put("vocalVolume", p.vocalVolume.toDouble())
+        put("musicVolume", p.musicVolume.toDouble())
+        put("vocalOffsetMs", p.vocalOffsetMs)
+        put("hpfHz", p.hpfHz.toDouble())
+        put("bodyGainDb", p.bodyGainDb.toDouble())
+        put("mudCutDb", p.mudCutDb.toDouble())
+        put("presenceDb", p.presenceDb.toDouble())
+        put("airShelfDb", p.airShelfDb.toDouble())
+        put("deEsser", p.deEsser.toDouble())
+        put("compression", p.compression.toDouble())
+        put("warmth", p.warmth.toDouble())
+        put("pocketCarve", p.pocketCarve.toDouble())
+        put("delayMix", p.delayMix.toDouble())
+        put("delayMs", p.delayMs)
+        put("delayFeedback", p.delayFeedback.toDouble())
+        put("reverbMix", p.reverbMix.toDouble())
+        put("reverbSize", p.reverbSize.toDouble())
+        put("reverbPreDelayMs", p.reverbPreDelayMs)
+        put("stereoDoubler", p.stereoDoubler.toDouble())
+        put("noiseGate", p.noiseGate.toDouble())
+        put("vocalPan", p.vocalPan.toDouble())
+        put("bpm", p.bpm)
+    }.toString()
+
+    fun decodeMixParams(json: String?): VocalMixFxParams? {
+        if (json.isNullOrBlank()) return null
+        return runCatching {
+            val o = JSONObject(json)
+            VocalMixFxParams(
+                presetId = o.optString("presetId", "pop_studio"),
+                vocalVolume = o.optDouble("vocalVolume", 1.10).toFloat().coerceIn(0f, 2f),
+                musicVolume = o.optDouble("musicVolume", 0.82).toFloat().coerceIn(0f, 1.5f),
+                vocalOffsetMs = o.optInt("vocalOffsetMs", -55).coerceIn(-250, 250),
+                hpfHz = o.optDouble("hpfHz", 90.0).toFloat().coerceIn(40f, 220f),
+                bodyGainDb = o.optDouble("bodyGainDb", 0.0).toFloat().coerceIn(-4f, 5f),
+                mudCutDb = o.optDouble("mudCutDb", -2.5).toFloat().coerceIn(-8f, 4f),
+                presenceDb = o.optDouble("presenceDb", 3.0).toFloat().coerceIn(-6f, 8f),
+                airShelfDb = o.optDouble("airShelfDb", 3.5).toFloat().coerceIn(-4f, 8f),
+                deEsser = o.optDouble("deEsser", 0.42).toFloat().coerceIn(0f, 1f),
+                compression = o.optDouble("compression", 0.55).toFloat().coerceIn(0f, 1f),
+                warmth = o.optDouble("warmth", 0.22).toFloat().coerceIn(0f, 1f),
+                pocketCarve = o.optDouble("pocketCarve", 0.42).toFloat().coerceIn(0f, 1f),
+                delayMix = o.optDouble("delayMix", 0.14).toFloat().coerceIn(0f, 0.55f),
+                delayMs = o.optInt("delayMs", 240).coerceIn(80, 480),
+                delayFeedback = o.optDouble("delayFeedback", 0.28).toFloat().coerceIn(0f, 0.6f),
+                reverbMix = o.optDouble("reverbMix", 0.20).toFloat().coerceIn(0f, 0.6f),
+                reverbSize = o.optDouble("reverbSize", 0.58).toFloat().coerceIn(0.2f, 1f),
+                reverbPreDelayMs = o.optInt("reverbPreDelayMs", 28).coerceIn(10, 65),
+                stereoDoubler = o.optDouble("stereoDoubler", 0.18).toFloat().coerceIn(0f, 0.55f),
+                noiseGate = o.optDouble("noiseGate", 0.22).toFloat().coerceIn(0f, 1f),
+                vocalPan = o.optDouble("vocalPan", 0.0).toFloat().coerceIn(-1f, 1f),
+                bpm = o.optInt("bpm", 120).coerceIn(60, 200)
+            )
+        }.getOrNull()
+    }
+
+    fun encodeMasterParams(p: MasteringParams): String = JSONObject().apply {
+        put("presetId", p.presetId)
+        put("subCutHz", p.subCutHz.toDouble())
+        put("lowPunchDb", p.lowPunchDb.toDouble())
+        put("midClarityDb", p.midClarityDb.toDouble())
+        put("airShineDb", p.airShineDb.toDouble())
+        put("multibandGlue", p.multibandGlue.toDouble())
+        put("tapeExciter", p.tapeExciter.toDouble())
+        put("stereoWidth", p.stereoWidth.toDouble())
+        put("targetLufs", p.targetLufs.toDouble())
+        put("ceilingDb", p.ceilingDb.toDouble())
+        put("fadeInMs", p.fadeInMs)
+        put("fadeOutMs", p.fadeOutMs)
+    }.toString()
+
+    fun decodeMasterParams(json: String?): MasteringParams? {
+        if (json.isNullOrBlank()) return null
+        return runCatching {
+            val o = JSONObject(json)
+            MasteringParams(
+                presetId = o.optString("presetId", "streaming_balanced"),
+                subCutHz = o.optDouble("subCutHz", 32.0).toFloat().coerceIn(20f, 60f),
+                lowPunchDb = o.optDouble("lowPunchDb", 1.6).toFloat().coerceIn(-4f, 6f),
+                midClarityDb = o.optDouble("midClarityDb", 0.8).toFloat().coerceIn(-3f, 4f),
+                airShineDb = o.optDouble("airShineDb", 1.8).toFloat().coerceIn(-3f, 6f),
+                multibandGlue = o.optDouble("multibandGlue", 0.48).toFloat().coerceIn(0f, 1f),
+                tapeExciter = o.optDouble("tapeExciter", 0.24).toFloat().coerceIn(0f, 1f),
+                stereoWidth = o.optDouble("stereoWidth", 1.12).toFloat().coerceIn(0.6f, 1.5f),
+                targetLufs = o.optDouble("targetLufs", -14.0).toFloat().coerceIn(-18f, -8f),
+                ceilingDb = o.optDouble("ceilingDb", -1.0).toFloat().coerceIn(-2.0f, -0.2f),
+                fadeInMs = o.optInt("fadeInMs", 0).coerceIn(0, 3000),
+                fadeOutMs = o.optInt("fadeOutMs", 0).coerceIn(0, 5000)
+            )
+        }.getOrNull()
+    }
+}

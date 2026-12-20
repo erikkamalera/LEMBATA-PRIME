@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,6 +119,8 @@ fun TempoDetectorScreen(
     var activeBpm by remember { mutableFloatStateOf(120f) }
     var scaleMode by remember { mutableIntStateOf(0) } // -1 half, 0 base, 1 double
     var showPicker by remember { mutableStateOf(false) }
+    var analysisJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val history = remember { mutableStateListOf<TempoAnalysisResult>() }
 
     // Tap tempo timestamps
     val tapTimes = remember { mutableStateListOf<Long>() }
@@ -141,19 +144,26 @@ fun TempoDetectorScreen(
         isAnalyzing = true
         progress = 0.02f
         progressLabel = "Memulai analisis DSP..."
-        scope.launch {
+        analysisJob?.cancel()
+        analysisJob = scope.launch {
             val res = TempoDetectorEngine.analyze(context, uri, title) { p, label ->
                 progress = p
                 progressLabel = label
             }
             isAnalyzing = false
+            analysisJob = null
             res.onSuccess { analysis ->
                 result = analysis
                 scaleMode = 0
                 activeBpm = analysis.bpm
+                history.removeAll { it.uri == analysis.uri }
+                history.add(0, analysis)
+                if (history.size > 5) history.removeAt(history.lastIndex)
                 onShowMessage("BPM terdeteksi: ${formatBpm(analysis.bpm)} (${(analysis.confidence * 100).roundToInt()}% akurasi)")
             }.onFailure { err ->
-                onShowMessage(err.message ?: "Gagal mendeteksi tempo audio.")
+                if (err.message != "Dibatalkan") {
+                    onShowMessage(err.message ?: "Gagal mendeteksi tempo audio.")
+                }
             }
         }
     }
@@ -311,7 +321,18 @@ fun TempoDetectorScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = TealPulse)
-                            Text(progressLabel, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                            Text(progressLabel, color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            OutlinedButton(
+                                onClick = {
+                                    analysisJob?.cancel()
+                                    analysisJob = null
+                                    isAnalyzing = false
+                                    onShowMessage("Analisis BPM dibatalkan.")
+                                },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Batal", color = Color(0xFFFF6B6B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                         LinearProgressIndicator(
                             progress = { progress },
@@ -319,6 +340,41 @@ fun TempoDetectorScreen(
                             color = TealPulse,
                             trackColor = Color.White.copy(alpha = 0.12f)
                         )
+                    }
+                }
+            }
+
+            // Recent Analysis History strip for instant tempo comparison
+            if (history.size > 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    history.forEach { h ->
+                        val active = result?.uri == h.uri
+                        Surface(
+                            onClick = {
+                                result = h
+                                selectedUri = h.uri
+                                selectedTitle = h.title
+                                scaleMode = 0
+                                activeBpm = h.bpm
+                                if (metronomeRunning) metronome.setBpm(h.bpm)
+                            },
+                            color = if (active) TealPulse.copy(alpha = 0.2f) else RackBg,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    "${h.title.take(14)} • ${formatBpm(h.bpm)}",
+                                    color = if (active) TealPulse else Color.White.copy(alpha = 0.8f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -452,6 +508,35 @@ fun TempoDetectorScreen(
                         }
                     }
 
+                    if (displayedBpm > 0f) {
+                        val beatMs = 60_000f / displayedBpm
+                        val sixteenthMs = beatMs / 4f
+                        val barSec = (beatMs * 4f) / 1000f
+                        Surface(
+                            color = RackElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("1 Beat", fontSize = 10.sp, color = Color.White.copy(alpha = 0.55f))
+                                    Text("${beatMs.roundToInt()} ms", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TealPulse)
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("1/16 Delay", fontSize = 10.sp, color = Color.White.copy(alpha = 0.55f))
+                                    Text("${sixteenthMs.roundToInt()} ms", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AmberAccent)
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("1 Bar (4/4)", fontSize = 10.sp, color = Color.White.copy(alpha = 0.55f))
+                                    Text("${String.format("%.2f", barSec)} dtk", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(4.dp))
 
                     // Action Row: Metronome + Tap Tempo + Send to Audio Studio
@@ -489,6 +574,8 @@ fun TempoDetectorScreen(
                             onClick = {
                                 metronome.stop()
                                 metronomeRunning = false
+                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("BPM", formatBpm(displayedBpm)))
                                 onSendBpmToStudio(displayedBpm)
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -497,7 +584,7 @@ fun TempoDetectorScreen(
                             Icon(Icons.Default.GraphicEq, contentDescription = null, tint = ext.goldAccent)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Gunakan ${formatBpm(displayedBpm)} BPM di Audio Studio (FL)",
+                                "Salin ${formatBpm(displayedBpm)} BPM (Video Editor)",
                                 color = ext.goldAccent,
                                 fontWeight = FontWeight.Bold
                             )
