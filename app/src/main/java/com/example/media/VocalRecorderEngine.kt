@@ -35,10 +35,10 @@ enum class VocalRecordMode(
     val shortLabel: String,
     val description: String
 ) {
-    CLOSE_15CM(
-        label = "Jarak 15 cm (Anti Bising)",
-        shortLabel = "15 cm",
-        description = "Khusus vokal dekat (±15 cm). Memotong suara jauh, angin, dan bising ruangan agar vokal jernih."
+    FAR_1M(
+        label = "Jarak 1 m (Vokal Besar & Jelas)",
+        shortLabel = "1 m",
+        description = "Khusus vokal jarak ±1 meter. Dilengkapi auto-leveler (+12 dB), peredam bising halus, dan penguat kejernihan agar suara besar & jelas."
     ),
     NORMAL(
         label = "Normal (Ruangan)",
@@ -50,7 +50,7 @@ enum class VocalRecordMode(
 enum class VocalProximityStatus(val label: String) {
     STANDBY("Siap Merekam"),
     TOO_FAR("Terlalu Jauh / Pelan"),
-    IDEAL_15CM("Jarak Ideal ±15 cm"),
+    IDEAL_1M("Jarak Ideal ±1 m"),
     TOO_CLOSE("Terlalu Dekat / Keras")
 }
 
@@ -80,7 +80,7 @@ data class SavedVocalTake(
 
 /**
  * Native 44.1 kHz AudioRecord vocal capture engine with:
- * - Dedicated 15 cm close-mic DSP chain (95 Hz cascaded HPF, proximity noise gate, presence lift)
+ * - Dedicated 1 m far-field vocal DSP chain (80 Hz cascaded HPF, gentle gate, AGC + soft auto-leveler, presence lift, auto-normalization)
  * - Optional sample-accurate Karaoke backing track playback via AudioTrack
  * - Dual acoustic echo cancellation (Hardware AEC + software NLMS with double-talk freeze)
  * - Automatic headset vs. speakerphone anti-bleed routing (MODE_IN_COMMUNICATION on speaker,
@@ -92,10 +92,10 @@ class VocalRecorderEngine {
     private var recordJob: Job? = null
     private var karaokeJob: Job? = null
     @Volatile private var recordingFlag: Boolean = false
-    @Volatile private var gateSensitivity: Float = 0.55f // 0 (halus) .. 1 (ketat)
+    @Volatile private var gateSensitivity: Float = 0.42f // 0 (sensitif/jauh) .. 1 (ketat)
     @Volatile private var karaokeMonitorVolume: Float = 0.72f // 0 .. 1f
 
-    private var lastMode: VocalRecordMode = VocalRecordMode.CLOSE_15CM
+    private var lastMode: VocalRecordMode = VocalRecordMode.FAR_1M
     private var capturedSamples: ShortArray = ShortArray(0)
     private var capturedDurationMs: Long = 0L
 
@@ -168,15 +168,19 @@ class VocalRecorderEngine {
                 return@launch
             }
             val bufBytes = max(minBuf * 2, 8192)
-            // Always prefer VOICE_COMMUNICATION when recording 15cm OR karaoke so hardware AEC engages!
-            val preferredSources = if (mode == VocalRecordMode.CLOSE_15CM || karaoke != null) {
-                listOf(
+            // Use VOICE_COMMUNICATION for speaker karaoke anti-bleed; prefer MIC/VOICE_RECOGNITION for lush loud 1 m capture
+            val preferredSources = when {
+                speakerKaraokeMode -> listOf(
                     MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     MediaRecorder.AudioSource.MIC
                 )
-            } else {
-                listOf(MediaRecorder.AudioSource.MIC)
+                mode == VocalRecordMode.FAR_1M -> listOf(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    MediaRecorder.AudioSource.MIC,
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                )
+                else -> listOf(MediaRecorder.AudioSource.MIC)
             }
 
             val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -236,23 +240,27 @@ class VocalRecorderEngine {
             var hwAecActive = false
             val sessionId = recorder.audioSessionId
 
-            if (mode == VocalRecordMode.CLOSE_15CM || karaoke != null) {
+            if (mode == VocalRecordMode.FAR_1M || karaoke != null) {
                 runCatching {
                     if (NoiseSuppressor.isAvailable()) {
                         ns = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
                         hwNsActive = ns?.enabled == true
                     }
                 }
-                runCatching {
-                    if (AcousticEchoCanceler.isAvailable()) {
-                        aec = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
-                        hwAecActive = aec?.enabled == true
+                if (speakerKaraokeMode || karaoke != null) {
+                    runCatching {
+                        if (AcousticEchoCanceler.isAvailable()) {
+                            aec = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
+                            hwAecActive = aec?.enabled == true
+                        }
                     }
                 }
-                // Disable AGC so speaker bleed & room noise are NOT boosted during pauses
+                // Engage hardware AGC for 1 m far-field loudness unless speaker karaoke bleed needs tight suppression
                 runCatching {
                     if (AutomaticGainControl.isAvailable()) {
-                        agc = AutomaticGainControl.create(sessionId)?.apply { enabled = false }
+                        agc = AutomaticGainControl.create(sessionId)?.apply {
+                            enabled = (mode == VocalRecordMode.FAR_1M && !speakerKaraokeMode)
+                        }
                     }
                 }
             }
@@ -274,8 +282,8 @@ class VocalRecorderEngine {
             val pcmOut = ByteArrayOutputStream(sr * 2 * 12)
             val waveHistory = ArrayDeque<Float>(64)
 
-            // DSP filter states (cascaded 1-pole high-pass + presence)
-            val hpCutoff = if (mode == VocalRecordMode.CLOSE_15CM) 95.0 else 50.0
+            // DSP filter states (cascaded 1-pole high-pass + presence + far-field auto-leveler)
+            val hpCutoff = if (mode == VocalRecordMode.FAR_1M) 80.0 else 50.0
             val hpAlpha = run {
                 val rc = 1.0 / (2.0 * PI * hpCutoff)
                 val dt = 1.0 / sr
@@ -284,8 +292,11 @@ class VocalRecorderEngine {
             var prevIn1 = 0.0; var hp1 = 0.0
             var prevIn2 = 0.0; var hp2 = 0.0
             var presLp = 0.0
-            var gateGain = if (mode == VocalRecordMode.CLOSE_15CM) 0.08 else 1.0
+            var warmthLp = 0.0
+            var gateGain = if (mode == VocalRecordMode.FAR_1M) 0.18 else 1.0
             var gateHoldSamples = 0
+            var voiceEnv = 0.02
+            var autoGain = if (mode == VocalRecordMode.FAR_1M) 2.2 else 1.15
             var totalSamples = 0L
             var lastUiMs = 0L
             var uiPeak = 0f
@@ -302,10 +313,11 @@ class VocalRecorderEngine {
                     if (read <= 0) continue
 
                     val sens = gateSensitivity
-                    val baseOpenThreshold = if (mode == VocalRecordMode.CLOSE_15CM) {
-                        0.022 + sens * 0.048
+                    // Far-field 1 m tuned gate: opens easily for singing/speaking at 1 m while still suppressing room hiss
+                    val baseOpenThreshold = if (mode == VocalRecordMode.FAR_1M) {
+                        0.005 + sens * 0.017
                     } else 0.0
-                    val holdLimit = (sr * 0.14).toInt()
+                    val holdLimit = (sr * 0.28).toInt()
                     val kCurFrame = karaokeCursor.get()
                     val kTotal = karaoke?.totalFrames ?: 0
                     val kPcm = karaoke?.pcm
@@ -342,39 +354,57 @@ class VocalRecorderEngine {
                         hp2 = hpAlpha * (hp2 + hp1 - prevIn2)
                         prevIn2 = hp1
 
-                        // Reference-aware dynamic threshold: raise floor slightly during loud speaker music
-                        // so residual speaker bleed never opens the vocal gate during singing pauses
-                        val refBoost = if (speakerKaraokeMode) abs(refSample) * (0.14 + sens * 0.12) else 0.0
+                        // Reference-aware dynamic threshold: raise floor modestly during loud speaker music
+                        val refBoost = if (speakerKaraokeMode) abs(refSample) * (0.09 + sens * 0.09) else 0.0
                         val openThreshold = baseOpenThreshold + refBoost
-                        val closeThreshold = openThreshold * 0.62
+                        val closeThreshold = openThreshold * 0.55
 
                         val absHp = abs(hp2)
-                        val processed = if (mode == VocalRecordMode.CLOSE_15CM || speakerKaraokeMode) {
+                        val processed = if (mode == VocalRecordMode.FAR_1M || speakerKaraokeMode) {
                             if (absHp >= openThreshold) {
                                 gateHoldSamples = holdLimit
                             } else if (absHp >= closeThreshold && gateHoldSamples > 0) {
                                 gateHoldSamples = max(gateHoldSamples, holdLimit / 2)
                             }
-                            val targetGain = if (gateHoldSamples > 0) {
+                            val gateOpenNow = gateHoldSamples > 0
+                            val targetGain = if (gateOpenNow) {
                                 gateHoldSamples--
                                 1.0
                             } else {
                                 if (speakerKaraokeMode) {
-                                    // Extra-tight bleed floor in speaker karaoke mode
-                                    (0.035 - sens * 0.025).coerceAtLeast(0.008)
+                                    (0.055 - sens * 0.035).coerceAtLeast(0.015)
                                 } else {
-                                    (0.08 - sens * 0.06).coerceAtLeast(0.015)
+                                    (0.16 - sens * 0.10).coerceAtLeast(0.04)
                                 }
                             }
-                            val coeff = if (targetGain > gateGain) 0.065 else 0.0028
+                            val coeff = if (targetGain > gateGain) 0.08 else 0.0022
                             gateGain += coeff * (targetGain - gateGain)
 
-                            // Gentle vocal presence lift (~2.6 kHz high-shelf)
-                            presLp += 0.24 * (hp2 - presLp)
-                            val presence = hp2 + (hp2 - presLp) * 0.30
-                            presence * gateGain * 1.18
+                            // Far-field RMS-aware auto-leveler & soft compressor (makes 1 m vocals big, loud & consistent)
+                            if (gateOpenNow) {
+                                val envCoeff = if (absHp > voiceEnv) 0.012 else 0.00045
+                                voiceEnv += envCoeff * (absHp - voiceEnv)
+                                val desiredGain = (0.26 / max(voiceEnv, 0.038)).coerceIn(1.35, 5.2)
+                                val gCoeff = if (desiredGain < autoGain) 0.015 else 0.0018
+                                autoGain += gCoeff * (desiredGain - autoGain)
+                            } else {
+                                // Smoothly drift down slightly during silence so room hiss doesn't pump
+                                autoGain += 0.00025 * (2.0 - autoGain)
+                            }
+
+                            // Subtle low-mid body warmth (~250 Hz) + vocal clarity presence (~2.8 kHz)
+                            warmthLp += 0.038 * (hp2 - warmthLp)
+                            presLp += 0.27 * (hp2 - presLp)
+                            val shaped = hp2 + warmthLp * 0.18 + (hp2 - presLp) * 0.42
+                            // Soft knee compression before final limiter
+                            val leveled = shaped * autoGain * gateGain
+                            val absL = abs(leveled)
+                            if (absL > 0.58) {
+                                val sign = if (leveled >= 0.0) 1.0 else -1.0
+                                sign * (0.58 + (absL - 0.58) * 0.34)
+                            } else leveled
                         } else {
-                            hp2 * 1.05
+                            hp2 * 1.45
                         }
 
                         val limited = AudioPcmDecoder.softLimit(processed)
@@ -393,15 +423,15 @@ class VocalRecorderEngine {
                         val rms = sqrt(sumSq / read.coerceAtLeast(1)).toFloat()
                         val refRms = sqrt(refBlockSumSq / read.coerceAtLeast(1)).toFloat()
                         val db = if (rms > 1e-5f) (20f * log10(rms)).coerceIn(-60f, 0f) else -60f
-                        val isOpen = (mode != VocalRecordMode.CLOSE_15CM && !speakerKaraokeMode) || gateGain > 0.35
+                        val isOpen = (mode != VocalRecordMode.FAR_1M && !speakerKaraokeMode) || gateGain > 0.35
 
                         val status = when {
-                            uiPeak > 0.88f -> VocalProximityStatus.TOO_CLOSE
-                            (mode == VocalRecordMode.CLOSE_15CM || speakerKaraokeMode) && (!isOpen || db < -30f) ->
+                            uiPeak > 0.92f -> VocalProximityStatus.TOO_CLOSE
+                            (mode == VocalRecordMode.FAR_1M || speakerKaraokeMode) && (!isOpen || db < -40f) ->
                                 VocalProximityStatus.TOO_FAR
-                            mode == VocalRecordMode.CLOSE_15CM -> VocalProximityStatus.IDEAL_15CM
-                            db < -42f -> VocalProximityStatus.TOO_FAR
-                            else -> VocalProximityStatus.IDEAL_15CM
+                            mode == VocalRecordMode.FAR_1M -> VocalProximityStatus.IDEAL_1M
+                            db < -46f -> VocalProximityStatus.TOO_FAR
+                            else -> VocalProximityStatus.IDEAL_1M
                         }
 
                         if (waveHistory.size >= 48) waveHistory.removeFirst()
@@ -419,7 +449,7 @@ class VocalRecorderEngine {
                                 rmsDb = db,
                                 peakLevel = peakCopy,
                                 gateOpen = isOpen,
-                                noiseSuppressed = hwNsActive || mode == VocalRecordMode.CLOSE_15CM,
+                                noiseSuppressed = hwNsActive || mode == VocalRecordMode.FAR_1M,
                                 echoSuppressed = karaoke != null && (hwAecActive || refRms > 0.01f),
                                 usingHeadset = usingHeadset,
                                 karaokeActive = karaoke != null,
@@ -440,6 +470,18 @@ class VocalRecorderEngine {
                     val frameCount = bytes.size / 2
                     val mono = ShortArray(frameCount)
                     ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(mono)
+                    // Guarantee loud, clear 1 m vocal playback via safe peak normalization (up to +14 dB)
+                    var maxAbs = 0
+                    for (s in mono) {
+                        val a = abs(s.toInt())
+                        if (a > maxAbs) maxAbs = a
+                    }
+                    if (maxAbs in 600 until 23500) {
+                        val normGain = (27500.0 / maxAbs.toDouble()).coerceIn(1.0, 5.0)
+                        for (i in mono.indices) {
+                            mono[i] = AudioPcmDecoder.softLimit((mono[i] / 32768.0) * normGain)
+                        }
+                    }
                     capturedSamples = mono
                     capturedDurationMs = (frameCount * 1000L) / sr
                 }

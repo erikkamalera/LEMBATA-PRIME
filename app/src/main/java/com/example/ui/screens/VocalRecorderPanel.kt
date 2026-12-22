@@ -124,14 +124,14 @@ internal fun VocalRecorderPanel(
     val scope = rememberCoroutineScope()
     val recorder = remember { VocalRecorderEngine() }
 
-    var selectedMode by remember { mutableStateOf(VocalRecordMode.CLOSE_15CM) }
-    var gateSensitivity by remember { mutableFloatStateOf(0.55f) }
+    var selectedMode by remember { mutableStateOf(VocalRecordMode.FAR_1M) }
+    var gateSensitivity by remember { mutableFloatStateOf(0.42f) }
     var telemetry by remember { mutableStateOf(VocalRecordTelemetry()) }
     var hasPendingTake by remember { mutableStateOf(false) }
     var showModeDialog by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var showKaraokePicker by remember { mutableStateOf(false) }
-    var takeNameInput by remember { mutableStateOf("Vokal_15cm_${(System.currentTimeMillis() / 1000) % 10000}") }
+    var takeNameInput by remember { mutableStateOf("Vokal_1m_${(System.currentTimeMillis() / 1000) % 10000}") }
     var isSaving by remember { mutableStateOf(false) }
     val savedTakes = remember { mutableStateListOf<SavedVocalTake>() }
     var takeRecords by remember { mutableStateOf<List<VocalTakeRecord>>(emptyList()) }
@@ -306,9 +306,9 @@ internal fun VocalRecorderPanel(
         if (hasTake) {
             val stamp = (System.currentTimeMillis() / 1000) % 10000
             takeNameInput = if (recorder.hasKaraokeInTake) {
-                "Karaoke_15cm_$stamp"
-            } else if (selectedMode == VocalRecordMode.CLOSE_15CM) {
-                "Vokal_15cm_$stamp"
+                "Karaoke_1m_$stamp"
+            } else if (selectedMode == VocalRecordMode.FAR_1M) {
+                "Vokal_1m_$stamp"
             } else {
                 "Vokal_$stamp"
             }
@@ -354,7 +354,7 @@ internal fun VocalRecorderPanel(
                 )
             }
             Surface(
-                color = if (selectedMode == VocalRecordMode.CLOSE_15CM) VrGreen.copy(alpha = 0.18f) else VrPanel,
+                color = if (selectedMode == VocalRecordMode.FAR_1M) VrGreen.copy(alpha = 0.18f) else VrPanel,
                 shape = RoundedCornerShape(10.dp),
                 onClick = { if (!telemetry.isRecording) showModeDialog = true }
             ) {
@@ -366,12 +366,12 @@ internal fun VocalRecorderPanel(
                     Icon(
                         Icons.Default.Shield,
                         contentDescription = "Mode jarak",
-                        tint = if (selectedMode == VocalRecordMode.CLOSE_15CM) VrGreen else Color.White,
+                        tint = if (selectedMode == VocalRecordMode.FAR_1M) VrGreen else Color.White,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         selectedMode.shortLabel,
-                        color = if (selectedMode == VocalRecordMode.CLOSE_15CM) VrGreen else Color.White,
+                        color = if (selectedMode == VocalRecordMode.FAR_1M) VrGreen else Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -403,7 +403,7 @@ internal fun VocalRecorderPanel(
         // Live Proximity & Waveform Monitor Card
         val statusColor by animateColorAsState(
             targetValue = when (telemetry.status) {
-                VocalProximityStatus.IDEAL_15CM -> VrGreen
+                VocalProximityStatus.IDEAL_1M -> VrGreen
                 VocalProximityStatus.TOO_CLOSE -> VrRed
                 VocalProximityStatus.TOO_FAR -> VrCyan
                 VocalProximityStatus.STANDBY -> Color.White.copy(alpha = 0.7f)
@@ -488,7 +488,7 @@ internal fun VocalRecorderPanel(
                             Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color.White.copy(alpha = 0.3f))
                             Text(
                                 if (karaokeTrack != null) "Siap rekam karaoke (musik tidak ikut terekam)"
-                                else "Tekan Mulai Rekam untuk memilih jarak 15 cm",
+                                else "Siap rekam jarak ±1 m (auto-gain vokal besar & jelas)",
                                 color = Color.White.copy(alpha = 0.48f),
                                 fontSize = 11.5.sp
                             )
@@ -527,7 +527,7 @@ internal fun VocalRecorderPanel(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    if (telemetry.isRecording && (selectedMode == VocalRecordMode.CLOSE_15CM || telemetry.karaokeActive)) {
+                    if (telemetry.isRecording && (selectedMode == VocalRecordMode.FAR_1M || telemetry.karaokeActive)) {
                         val badgeText = when {
                             telemetry.gateOpen -> "VOKAL AKTIF"
                             telemetry.echoSuppressed -> "MUSIK TEREDAM"
@@ -567,17 +567,17 @@ internal fun VocalRecorderPanel(
             }
         }
 
-        // Sensitivity slider for 15 cm mode
-        if (selectedMode == VocalRecordMode.CLOSE_15CM) {
+        // Sensitivity slider for 1 m mode
+        if (selectedMode == VocalRecordMode.FAR_1M) {
             Surface(color = VrPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Filter Jarak 15 cm (Blokir Bising & Bocor)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Filter Jarak 1 m (Auto-Gain Besar & Jelas)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(
                             when {
                                 gateSensitivity >= 0.72f -> "Ketat"
-                                gateSensitivity >= 0.40f -> "Ideal"
-                                else -> "Halus"
+                                gateSensitivity >= 0.40f -> "Ideal 1 m"
+                                else -> "Ekstra Peka"
                             },
                             color = VrGreen,
                             fontSize = 11.sp,
@@ -594,7 +594,7 @@ internal fun VocalRecorderPanel(
                         colors = SliderDefaults.colors(thumbColor = VrGreen, activeTrackColor = VrGreen)
                     )
                     Text(
-                        "Geser ke kanan jika rekaman karaoke tanpa headset atau suasana ramai agar musik & bising tidak ikut masuk.",
+                        "Geser ke kiri untuk menangkap vokal pelan dari 1 m lebih besar, atau ke kanan saat suasana ramai.",
                         color = Color.White.copy(alpha = 0.58f),
                         fontSize = 10.5.sp
                     )
@@ -789,7 +789,7 @@ internal fun VocalRecorderPanel(
                     )
                     VocalRecordMode.entries.forEach { mode ->
                         val active = selectedMode == mode
-                        val accent = if (mode == VocalRecordMode.CLOSE_15CM) VrGreen else VrCyan
+                        val accent = if (mode == VocalRecordMode.FAR_1M) VrGreen else VrCyan
                         Surface(
                             color = if (active) accent.copy(alpha = 0.16f) else VrCard,
                             shape = RoundedCornerShape(14.dp),
@@ -817,7 +817,7 @@ internal fun VocalRecorderPanel(
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(mode.label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        if (mode == VocalRecordMode.CLOSE_15CM) {
+                                        if (mode == VocalRecordMode.FAR_1M) {
                                             Surface(color = VrGreen, shape = RoundedCornerShape(4.dp)) {
                                                 Text(
                                                     "REKOMENDASI",

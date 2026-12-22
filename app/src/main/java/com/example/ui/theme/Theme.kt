@@ -14,16 +14,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 enum class AppThemeMode(val labelId: String, val labelEn: String) {
-    LIGHT("Biru Laut Cerah", "Bright Ocean"),
-    DARK("Samudra Malam", "Deep Ocean"),
+    DARK("Neon Royal", "Neon Royal"),
+    LIGHT("Ice Sapphire", "Ice Sapphire"),
     SYSTEM("Ikuti Sistem", "System Default")
 }
 
+// Keep enum entry names unchanged for DataStore backward compatibility
 enum class AppAccent(val label: String, val primaryDark: Color, val primaryLight: Color, val containerDark: Color) {
-    ROYAL_GOLD("Biru Laut", RoyalGold, LightGold, GoldTint),
-    ELECTRIC_BLUE("Biru Cerah", Color(0xFF00B0FF), OceanSapphire, ElectricBlueTint),
-    EMERALD("Zamrud Laut", EmeraldGreen, Color(0xFF00796B), EmeraldTint),
-    CHAMPAGNE("Emas Mentari", ChampagneGold, Color(0xFFC27B00), Color(0x28F5B82E))
+    ROYAL_GOLD("Electric Sapphire", RoyalGold, LightGold, GoldTint),
+    ELECTRIC_BLUE("Neon Cyan", ElectricBlue, OceanSapphire, ElectricBlueTint),
+    EMERALD("Magenta Pulse", NeonMagenta, Color(0xFF8A1EDB), Color(0x28D83AFF)),
+    CHAMPAGNE("Crimson Glow", CrimsonAlert, Color(0xFFD61A34), Color(0x28FF334B))
 }
 
 data class LembataExtendedColors(
@@ -34,30 +35,35 @@ data class LembataExtendedColors(
     val emerald: Color,
     val electricBlue: Color,
     val onAccent: Color,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val neonMagenta: Color = NeonMagenta,
+    val neonPurple: Color = NeonPurple,
+    val neonPink: Color = NeonPink,
+    val neonAmber: Color = NeonAmber,
+    val youtubeRed: Color = CrimsonAlert
 )
 
 val LocalLembataColors = staticCompositionLocalOf {
     LembataExtendedColors(
-        borderSubtle = LightBorder,
-        goldAccent = LightGold,
+        borderSubtle = NavyBorder,
+        goldAccent = RoyalGold,
         champagne = ChampagneGold,
-        obsidian = PearlWhite,
+        obsidian = ObsidianBlack,
         emerald = EmeraldGreen,
-        electricBlue = OceanSapphire,
+        electricBlue = ElectricBlue,
         onAccent = Color.White,
-        isDark = false
+        isDark = true
     )
 }
 
 private fun darkPalette(accent: AppAccent): ColorScheme = darkColorScheme(
     primary = accent.primaryDark,
-    onPrimary = ObsidianBlack,
+    onPrimary = Color.White,
     primaryContainer = accent.containerDark,
     onPrimaryContainer = SoftWhite,
-    secondary = Color(0xFF4FC3F7),
-    onSecondary = ObsidianBlack,
-    secondaryContainer = Color(0x264FC3F7),
+    secondary = NeonMagenta,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0x2C9D2BFF),
     onSecondaryContainer = SoftWhite,
     tertiary = EmeraldGreen,
     onTertiary = ObsidianBlack,
@@ -70,12 +76,12 @@ private fun darkPalette(accent: AppAccent): ColorScheme = darkColorScheme(
     surfaceVariant = NavySurface,
     onSurfaceVariant = SlateMuted,
     surfaceContainerLowest = ObsidianBlack,
-    surfaceContainerLow = Color(0xFF0A2237),
+    surfaceContainerLow = Color(0xFF060B2A),
     surfaceContainer = DeepNavy,
     surfaceContainerHigh = NavySurface,
     surfaceContainerHighest = NavyElevated,
     outline = NavyBorder,
-    outlineVariant = Color(0xFF1A4364),
+    outlineVariant = Color(0xFF1A296B),
     error = CrimsonAlert,
     onError = Color.White
 )
@@ -85,14 +91,14 @@ private fun lightPalette(accent: AppAccent): ColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = LightGoldContainer,
     onPrimaryContainer = LightInk,
-    secondary = OceanSapphire,
+    secondary = Color(0xFF8B2BFF),
     onSecondary = Color.White,
-    secondaryContainer = SapphireContainer,
-    onSecondaryContainer = Color(0xFF043456),
-    tertiary = Color(0xFF00796B),
+    secondaryContainer = Color(0xFFEDE2FF),
+    onSecondaryContainer = Color(0xFF28065C),
+    tertiary = Color(0xFF0091B8),
     onTertiary = Color.White,
     tertiaryContainer = EmeraldContainer,
-    onTertiaryContainer = Color(0xFF064435),
+    onTertiaryContainer = Color(0xFF003B4D),
     background = PearlWhite,
     onBackground = LightInk,
     surface = IvorySurface,
@@ -100,27 +106,27 @@ private fun lightPalette(accent: AppAccent): ColorScheme = lightColorScheme(
     surfaceVariant = IvoryElevated,
     onSurfaceVariant = LightInkMuted,
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xF5F6FBFF),
+    surfaceContainerLow = Color(0xFFF5F8FF),
     surfaceContainer = IvoryElevated,
     surfaceContainerHigh = IvoryHigh,
-    surfaceContainerHighest = Color(0xFFC7E0F4),
+    surfaceContainerHighest = Color(0xFFC8DAFF),
     outline = LightBorder,
-    outlineVariant = Color(0xFFD5E6F4),
-    error = Color(0xFFC62828),
+    outlineVariant = Color(0xFFD6E2FF),
+    error = Color(0xFFD61A34),
     onError = Color.White
 )
 
 val LembataShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(30.dp)
 )
 
 @Composable
 fun LembataPrimeTheme(
-    themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    themeMode: AppThemeMode = AppThemeMode.DARK,
     accent: AppAccent = AppAccent.ROYAL_GOLD,
     content: @Composable () -> Unit
 ) {
@@ -133,12 +139,17 @@ fun LembataPrimeTheme(
     val extended = LembataExtendedColors(
         borderSubtle = if (isDark) NavyBorder else LightBorder,
         goldAccent = if (isDark) accent.primaryDark else accent.primaryLight,
-        champagne = if (isDark) ChampagneGold else Color(0xFFD18A00),
+        champagne = if (isDark) ChampagneGold else Color(0xFF0088C2),
         obsidian = if (isDark) ObsidianBlack else PearlWhite,
         emerald = EmeraldGreen,
-        electricBlue = if (isDark) Color(0xFF4FC3F7) else OceanSapphire,
-        onAccent = if (isDark) ObsidianBlack else Color.White,
-        isDark = isDark
+        electricBlue = if (isDark) ElectricBlue else OceanSapphire,
+        onAccent = if (isDark) Color.White else Color.White,
+        isDark = isDark,
+        neonMagenta = if (isDark) NeonMagenta else Color(0xFF9E1DF0),
+        neonPurple = NeonPurple,
+        neonPink = NeonPink,
+        neonAmber = NeonAmber,
+        youtubeRed = CrimsonAlert
     )
     CompositionLocalProvider(LocalLembataColors provides extended) {
         MaterialTheme(

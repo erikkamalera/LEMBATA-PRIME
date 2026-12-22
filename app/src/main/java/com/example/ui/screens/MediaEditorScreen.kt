@@ -74,14 +74,19 @@ import com.example.media.StudioDraftSummary
 import com.example.media.StudioEditorProjectStore
 import com.example.media.StudioProjectState
 import com.example.media.StudioToolTab
+import com.example.media.EditorSfxPreset
+import com.example.media.VideoTrimSegment
 import com.example.media.evaluateSpeedCurve
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
-private val StudioHeaderBg = Color(0xFF0A0F18)
-private val StudioCyan = Color(0xFF00B4D8)
+private val StudioHeaderBg = Color(0xFF040720)
+private val StudioCyan = Color(0xFF22E6FF)
 private val StudioGold = Color(0xFFFFC857)
+private val StudioMagenta = Color(0xFFD83AFF)
 
 @Composable
 fun MediaEditorScreen(
@@ -176,11 +181,18 @@ fun MediaEditorScreen(
 
     // Dialog states
     var showVideoPicker by remember { mutableStateOf(false) }
+    var showReplaceVideoPicker by remember { mutableStateOf(false) }
     var showAudioPicker by remember { mutableStateOf(false) }
     var showMergeAudioPicker by remember { mutableStateOf(false) }
     var showAddTextDialog by remember { mutableStateOf(false) }
+    var editingTextId by remember { mutableStateOf<String?>(null) }
+    var showAutoCaptionDialog by remember { mutableStateOf(false) }
+    var showVoiceoverDialog by remember { mutableStateOf(false) }
     var showDraftsDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showRenameProjectDialog by remember { mutableStateOf(false) }
+    var mixBgmIntoMp4 by remember { mutableStateOf(true) }
+    var keepOriginalClipAudio by remember { mutableStateOf(true) }
     var draftsList by remember { mutableStateOf<List<StudioDraftSummary>>(emptyList()) }
 
     // Export state
@@ -259,6 +271,35 @@ fun MediaEditorScreen(
                 )
             }
             onShowMessage("Layer PiP '${newPip.name}' ditambahkan. Geser langsung di layar preview!")
+        }
+    }
+
+    // .SRT Subtitle file importer (Storage Access Framework, zero permissions)
+    val srtPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val parsed = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    }.getOrDefault("")
+                }
+                val overlays = StudioEditorProjectStore.parseSrtSubtitles(parsed)
+                if (overlays.isEmpty()) {
+                    onShowMessage("File .SRT tidak valid atau kosong.")
+                } else {
+                    mutateProject { st ->
+                        st.copy(
+                            textOverlays = st.textOverlays + overlays,
+                            selectedTextId = overlays.first().id,
+                            selectedStickerId = null,
+                            selectedPipId = null
+                        )
+                    }
+                    onShowMessage("${overlays.size} baris subtitle .SRT berhasil diimpor!")
+                }
+            }
         }
     }
 
@@ -423,38 +464,41 @@ fun MediaEditorScreen(
         }
     }
 
-    // Real Export Actions
+    // Real Export Actions (respects every clip's trim window, mute state, and optional AAC BGM muxing!)
     fun runExportVideo() {
-        val clips = project.clips
-        if (clips.isEmpty()) return
+        val videoClips = project.clips.filterNot { it.isFreezeFrame }
+        if (videoClips.isEmpty()) {
+            onShowMessage("Tidak ada klip video untuk diekspor (hanya Freeze Frame).")
+            return
+        }
+        val skippedFreeze = project.clips.size - videoClips.size
         isPlaying = false
         isExporting = true
         exportProgress = 0.05f
+        val segments = videoClips.map { c ->
+            VideoTrimSegment(
+                uri = c.uri,
+                name = c.name,
+                trimStartMs = c.trimStartMs,
+                trimEndMs = c.trimEndMs,
+                isMuted = c.isMuted
+            )
+        }
+        val bgmTrack = project.audioTrack
         scope.launch {
-            val result = if (clips.size == 1) {
-                val c = clips.first()
-                MediaEditorEngine.trimVideo(
+            val result = if (mixBgmIntoMp4 && bgmTrack != null) {
+                MediaEditorEngine.exportVideoWithExternalAudio(
                     context = context,
-                    sourceUri = c.uri,
-                    startMs = c.trimStartMs,
-                    endMs = c.trimEndMs,
+                    segments = segments,
+                    audioTrack = bgmTrack,
                     outputNameRaw = exportName,
+                    keepOriginalAudio = keepOriginalClipAudio,
                     onProgress = { p -> exportProgress = p }
                 )
             } else {
-                val entities = clips.mapIndexed { idx, c ->
-                    MediaItemEntity(
-                        uri = c.uri,
-                        mediaStoreId = System.currentTimeMillis() + idx,
-                        type = MediaType.VIDEO,
-                        displayName = c.name,
-                        mimeType = "video/mp4",
-                        durationMs = c.originalDurationMs
-                    )
-                }
-                MediaEditorEngine.mergeVideos(
+                MediaEditorEngine.mergeVideoSegments(
                     context = context,
-                    videos = entities,
+                    segments = segments,
                     outputNameRaw = exportName,
                     onProgress = { p -> exportProgress = p }
                 )
@@ -466,9 +510,55 @@ fun MediaEditorScreen(
                 lastSavedName = fileName
                 lastSavedIsVideo = true
                 onMediaSaved(uri, fileName, true)
-                onShowMessage("Video berhasil diekspor: $fileName")
+                val note = if (skippedFreeze > 0) " ($skippedFreeze freeze frame dilewati)" else ""
+                val bgmNote = if (mixBgmIntoMp4 && bgmTrack != null) " + Musik Latar AAC" else ""
+                onShowMessage("Video berhasil diekspor: $fileName$bgmNote$note")
             }.onFailure { err ->
                 onShowMessage(err.message ?: "Gagal mengekspor video.")
+            }
+        }
+    }
+
+    fun runExtractAudioFromActiveClip() {
+        val clip = activeClip
+        if (clip == null || clip.isFreezeFrame) {
+            onShowMessage("Pilih klip video terlebih dahulu untuk mengekstrak audio.")
+            return
+        }
+        isPlaying = false
+        isExporting = true
+        exportProgress = 0.08f
+        scope.launch {
+            val res = MediaEditorEngine.extractAudioFromVideo(
+                context = context,
+                videoUri = clip.uri,
+                videoName = clip.name,
+                startMs = clip.trimStartMs,
+                endMs = clip.trimEndMs,
+                outputNameRaw = "${clip.name.substringBeforeLast('.')}_AUDIO",
+                onProgress = { p -> exportProgress = p }
+            )
+            isExporting = false
+            res.onSuccess { (uri, fileName) ->
+                exportProgress = 1f
+                val extractedDur = clip.trimmedDurationMs.coerceAtLeast(1000L)
+                mutateProject { st ->
+                    st.copy(
+                        audioTrack = EditorAudioTrackState(
+                            uri = uri,
+                            name = fileName,
+                            artist = "Ekstrak Video",
+                            originalDurationMs = extractedDur,
+                            trimStartMs = 0L,
+                            trimEndMs = extractedDur
+                        )
+                    )
+                }
+                onMediaSaved(uri, fileName, false)
+                selectedTab = StudioToolTab.AUDIO
+                onShowMessage("Audio berhasil diekstrak ke trek & tersimpan: $fileName")
+            }.onFailure { err ->
+                onShowMessage(err.message ?: "Gagal mengekstrak audio dari klip.")
             }
         }
     }
@@ -596,12 +686,13 @@ fun MediaEditorScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Video Editor",
+                    project.title.ifBlank { "Video Editor" },
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { showRenameProjectDialog = true }
                 )
                 Surface(
                     color = Color(0xFF1A2436),
@@ -660,14 +751,14 @@ fun MediaEditorScreen(
                 onClick = { showExportDialog = true },
                 enabled = !isExporting,
                 shape = RoundedCornerShape(99.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 modifier = Modifier
                     .height(34.dp)
-                    .background(Brush.horizontalGradient(listOf(StudioCyan, StudioGold)), RoundedCornerShape(99.dp))
+                    .background(Brush.horizontalGradient(listOf(StudioCyan, StudioMagenta)), RoundedCornerShape(99.dp))
                     .testTag("studio_header_export_btn")
             ) {
-                Text("Ekspor", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 14.dp))
+                Text("Ekspor", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 14.dp))
             }
             Spacer(Modifier.width(4.dp))
         }
@@ -833,6 +924,10 @@ fun MediaEditorScreen(
             onOpenStickerTab = { selectedTab = StudioToolTab.STICKER },
             onOpenEffectTab = { selectedTab = StudioToolTab.EFFECT },
             onOpenOverlayTab = { selectedTab = StudioToolTab.OVERLAY },
+            onExtractAudio = { runExtractAudioFromActiveClip() },
+            onSelectTextTrack = { id -> project = project.copy(selectedTextId = id, selectedStickerId = null, selectedPipId = null) },
+            onSelectStickerTrack = { id -> project = project.copy(selectedStickerId = id, selectedTextId = null, selectedPipId = null) },
+            onSelectPipTrack = { id -> project = project.copy(selectedPipId = id, selectedTextId = null, selectedStickerId = null) },
             beatSnapEnabled = beatSnapEnabled,
             onToggleBeatSnap = {
                 beatSnapEnabled = !beatSnapEnabled
@@ -947,7 +1042,9 @@ fun MediaEditorScreen(
                                     onShowMessage("Gagal menangkap frame video untuk Freeze Frame.")
                                 }
                             }
-                        }
+                        },
+                        onExtractAudio = { runExtractAudioFromActiveClip() },
+                        onReplaceClip = { showReplaceVideoPicker = true }
                     )
                     StudioToolTab.AUDIO -> StudioAudioPanel(
                         audioTrack = project.audioTrack,
@@ -960,12 +1057,37 @@ fun MediaEditorScreen(
                             }
                         },
                         onAddMergeAudio = { showMergeAudioPicker = true },
-                        onOpenExportAudio = { runExportAudioWav() }
+                        onOpenExportAudio = { runExportAudioWav() },
+                        onExtractAudioFromVideo = { runExtractAudioFromActiveClip() },
+                        onRecordVoiceover = { showVoiceoverDialog = true },
+                        onApplySfx = { preset: EditorSfxPreset ->
+                            scope.launch {
+                                val res = MediaEditorEngine.generateSfxWav(context, preset)
+                                res.onSuccess { (uri, durMs) ->
+                                    mutateProject { st ->
+                                        st.copy(
+                                            audioTrack = EditorAudioTrackState(
+                                                uri = uri,
+                                                name = "SFX_${preset.label}.wav",
+                                                artist = "Studio SFX",
+                                                originalDurationMs = durMs.coerceAtLeast(300L),
+                                                trimStartMs = 0L,
+                                                trimEndMs = durMs.coerceAtLeast(300L),
+                                                volume = 0.95f
+                                            )
+                                        )
+                                    }
+                                    onShowMessage("SFX '${preset.label}' dipasang di trek audio!")
+                                }.onFailure { err ->
+                                    onShowMessage(err.message ?: "Gagal membuat SFX.")
+                                }
+                            }
+                        }
                     )
                     StudioToolTab.TEXT -> StudioTextPanel(
                         project = project,
                         onAddTextClick = { showAddTextDialog = true },
-                        onSelectText = { id -> project = project.copy(selectedTextId = id, selectedStickerId = null) },
+                        onSelectText = { id -> project = project.copy(selectedTextId = id, selectedStickerId = null, selectedPipId = null) },
                         onUpdateSelectedText = { fn ->
                             val id = project.selectedTextId ?: return@StudioTextPanel
                             mutateProject(recordHistory = false) { st ->
@@ -974,13 +1096,26 @@ fun MediaEditorScreen(
                         },
                         onDeleteText = { id ->
                             mutateProject { st -> st.copy(textOverlays = st.textOverlays.filterNot { it.id == id }, selectedTextId = null) }
-                        }
+                        },
+                        onEditTextClick = { id -> editingTextId = id },
+                        onDuplicateText = { id ->
+                            val src = project.textOverlays.firstOrNull { it.id == id } ?: return@StudioTextPanel
+                            val copy = src.copy(
+                                id = UUID.randomUUID().toString(),
+                                xFraction = (src.xFraction + 0.04f).coerceIn(0.1f, 0.9f),
+                                yFraction = (src.yFraction + 0.06f).coerceIn(0.1f, 0.9f)
+                            )
+                            mutateProject { st -> st.copy(textOverlays = st.textOverlays + copy, selectedTextId = copy.id) }
+                            onShowMessage("Teks diduplikat.")
+                        },
+                        onOpenAutoCaption = { showAutoCaptionDialog = true },
+                        onImportSrt = { srtPickerLauncher.launch(arrayOf("*/*")) }
                     )
                     StudioToolTab.STICKER -> StudioStickerPanel(
                         project = project,
                         onAddSticker = { preset ->
                             val s = EditorStickerOverlay(content = preset.content, isBadge = preset.isBadge, badgeBgHex = preset.badgeBgHex)
-                            mutateProject { st -> st.copy(stickerOverlays = st.stickerOverlays + s, selectedStickerId = s.id, selectedTextId = null) }
+                            mutateProject { st -> st.copy(stickerOverlays = st.stickerOverlays + s, selectedStickerId = s.id, selectedTextId = null, selectedPipId = null) }
                         },
                         onUpdateSelectedSticker = { fn ->
                             val id = project.selectedStickerId ?: return@StudioStickerPanel
@@ -990,6 +1125,16 @@ fun MediaEditorScreen(
                         },
                         onDeleteSticker = { id ->
                             mutateProject { st -> st.copy(stickerOverlays = st.stickerOverlays.filterNot { it.id == id }, selectedStickerId = null) }
+                        },
+                        onDuplicateSticker = { id ->
+                            val src = project.stickerOverlays.firstOrNull { it.id == id } ?: return@StudioStickerPanel
+                            val copy = src.copy(
+                                id = UUID.randomUUID().toString(),
+                                xFraction = (src.xFraction + 0.06f).coerceIn(0.1f, 0.9f),
+                                yFraction = (src.yFraction + 0.06f).coerceIn(0.1f, 0.9f)
+                            )
+                            mutateProject { st -> st.copy(stickerOverlays = st.stickerOverlays + copy, selectedStickerId = copy.id) }
+                            onShowMessage("Stiker diduplikat.")
                         }
                     )
                     StudioToolTab.FILTER -> StudioFilterPanel(
@@ -1081,6 +1226,10 @@ fun MediaEditorScreen(
                         isProcessing = isExporting,
                         progress = exportProgress,
                         lastResultLabel = lastSavedName,
+                        mixBgmIntoMp4 = mixBgmIntoMp4,
+                        onToggleMixBgm = { mixBgmIntoMp4 = it },
+                        keepOriginalClipAudio = keepOriginalClipAudio,
+                        onToggleKeepOriginalAudio = { keepOriginalClipAudio = it },
                         onPlayLastResult = {
                             val u = lastSavedUri
                             val n = lastSavedName
@@ -1214,6 +1363,10 @@ fun MediaEditorScreen(
         StudioExportSettingsDialog(
             project = project,
             outputName = exportName,
+            mixBgmIntoMp4 = mixBgmIntoMp4,
+            onToggleMixBgm = { mixBgmIntoMp4 = it },
+            keepOriginalClipAudio = keepOriginalClipAudio,
+            onToggleKeepOriginalAudio = { keepOriginalClipAudio = it },
             onOutputNameChange = { exportName = it },
             onSelectResolution = { res -> project = project.copy(resolution = res) },
             onSelectFps = { fps -> project = project.copy(fps = fps) },
@@ -1221,6 +1374,109 @@ fun MediaEditorScreen(
             onExportFramePng = { runExportFramePng() },
             onExportAudioWav = { runExportAudioWav() },
             onDismiss = { showExportDialog = false }
+        )
+    }
+    if (showReplaceVideoPicker) {
+        EditorMediaPickerDialog(
+            title = "Ganti Klip Video Ini",
+            videos = videos,
+            audios = audios,
+            allowVideo = true,
+            allowAudio = false,
+            onPick = { item ->
+                mutateProject { st ->
+                    val idx = st.selectedClipIndex
+                    val list = st.clips.toMutableList()
+                    if (idx in list.indices) {
+                        val old = list[idx]
+                        list[idx] = old.copy(
+                            uri = item.uri,
+                            name = item.displayName,
+                            isVideo = true,
+                            isFreezeFrame = false,
+                            freezeImagePath = null,
+                            originalDurationMs = item.durationMs.coerceAtLeast(1000L),
+                            trimStartMs = 0L,
+                            trimEndMs = item.durationMs.coerceAtLeast(1000L)
+                        )
+                    }
+                    st.copy(clips = list)
+                }
+                showReplaceVideoPicker = false
+                onShowMessage("Klip diganti dengan '${item.displayName}'.")
+            },
+            onDismiss = { showReplaceVideoPicker = false }
+        )
+    }
+    val editTextObj = editingTextId?.let { tid -> project.textOverlays.firstOrNull { it.id == tid } }
+    if (editTextObj != null) {
+        StudioEditTextDialog(
+            initialText = editTextObj.text,
+            onSave = { updated ->
+                mutateProject { st ->
+                    st.copy(textOverlays = st.textOverlays.map { if (it.id == editTextObj.id) it.copy(text = updated) else it })
+                }
+                editingTextId = null
+            },
+            onDismiss = { editingTextId = null }
+        )
+    }
+    if (showAutoCaptionDialog) {
+        StudioAutoCaptionDialog(
+            onGenerate = { script, template ->
+                val generated = StudioEditorProjectStore.generateAutoCaptionsFromScript(
+                    script = script,
+                    totalDurationMs = project.totalDurationMs.coerceAtLeast(3000L),
+                    template = template
+                )
+                if (generated.isNotEmpty()) {
+                    mutateProject { st ->
+                        st.copy(
+                            textOverlays = st.textOverlays + generated,
+                            selectedTextId = generated.first().id,
+                            selectedStickerId = null,
+                            selectedPipId = null
+                        )
+                    }
+                    onShowMessage("${generated.size} subtitle otomatis ditambahkan ke timeline!")
+                }
+                showAutoCaptionDialog = false
+            },
+            onDismiss = { showAutoCaptionDialog = false }
+        )
+    }
+    if (showVoiceoverDialog) {
+        StudioVoiceoverRecorderDialog(
+            onRecorded = { uri, name, durationMs ->
+                mutateProject { st ->
+                    st.copy(
+                        audioTrack = EditorAudioTrackState(
+                            uri = uri,
+                            name = name,
+                            artist = "Voiceover Studio",
+                            originalDurationMs = durationMs.coerceAtLeast(1000L),
+                            trimStartMs = 0L,
+                            trimEndMs = durationMs.coerceAtLeast(1000L),
+                            volume = 1.25f,
+                            voiceIsolation = true
+                        )
+                    )
+                }
+                showVoiceoverDialog = false
+                onShowMessage("Rekaman voiceover terpasang di trek audio!")
+            },
+            onDismiss = { showVoiceoverDialog = false }
+        )
+    }
+    if (showRenameProjectDialog) {
+        StudioRenameProjectDialog(
+            currentTitle = project.title,
+            onSave = { newTitle ->
+                mutateProject { it.copy(title = newTitle) }
+                showRenameProjectDialog = false
+                onShowMessage("Nama proyek diubah ke '$newTitle'.")
+            },
+            onDismiss = { showRenameProjectDialog = false }
         )
     }
 }

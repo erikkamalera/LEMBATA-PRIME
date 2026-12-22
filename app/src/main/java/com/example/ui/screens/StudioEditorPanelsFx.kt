@@ -60,6 +60,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.example.media.EditorPipBlendMode
+import com.example.media.EditorPipMask
+import com.example.media.EditorSubtitleTemplate
 import com.example.media.EditorAnimationType
 import com.example.media.EditorAspectRatio
 import com.example.media.EditorCanvasBg
@@ -73,6 +89,8 @@ import com.example.media.StudioProjectState
 import com.example.media.formatStudioTimecode
 import com.example.media.toComposeColor
 import com.example.ui.theme.EmeraldGreen
+import kotlinx.coroutines.delay
+import java.io.File
 
 @Composable
 internal fun StudioEffectPanel(
@@ -354,6 +372,38 @@ internal fun StudioOverlayPanel(
                     }
                 }
             }
+            Text("Bentuk Masker PiP", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                EditorPipMask.entries.forEach { mask ->
+                    StudioPillChip(mask.label, selectedPip.maskShape == mask, mask != EditorPipMask.ROUNDED) {
+                        onUpdateSelectedPip { it.copy(maskShape = mask) }
+                    }
+                }
+            }
+            Text("Mode Blend PiP", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                EditorPipBlendMode.entries.forEach { mode ->
+                    StudioPillChip(mode.label, selectedPip.blendMode == mode, mode != EditorPipBlendMode.NORMAL) {
+                        onUpdateSelectedPip { it.copy(blendMode = mode) }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("Chroma Key (Transparan Latar)", color = Color(0xFF00F5D4), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Hapus warna latar hijau/solid pada overlay PiP.", color = PanelMuted, fontSize = 9.5.sp)
+                }
+                Switch(
+                    checked = selectedPip.chromaEnabled,
+                    onCheckedChange = { ck -> onUpdateSelectedPip { it.copy(chromaEnabled = ck) } },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF00F5D4))
+                )
+            }
+            if (selectedPip.chromaEnabled) {
+                StudioLabeledSlider("Sensitivitas Chroma (${(selectedPip.chromaSensitivity * 100).toInt()}%)", selectedPip.chromaSensitivity, 0.1f..0.9f) { v ->
+                    onUpdateSelectedPip { it.copy(chromaSensitivity = v) }
+                }
+            }
             val totalMs = project.totalDurationMs.coerceAtLeast(1000L).toFloat()
             Text(
                 "Durasi Tampil PiP: ${formatStudioTimecode(selectedPip.startMs)} → ${formatStudioTimecode(selectedPip.endMs.coerceAtMost(totalMs.toLong()))}",
@@ -371,6 +421,17 @@ internal fun StudioOverlayPanel(
                 valueRange = 0f..totalMs,
                 colors = SliderDefaults.colors(thumbColor = PanelGold, activeTrackColor = PanelAccent)
             )
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StudioPillChip("Seluruh Video", selectedPip.startMs == 0L && selectedPip.endMs >= totalMs.toLong() - 50L) {
+                    onUpdateSelectedPip { it.copy(startMs = 0L, endMs = totalMs.toLong()) }
+                }
+                StudioPillChip("3 dtk", (selectedPip.endMs - selectedPip.startMs) in 2800L..3200L) {
+                    onUpdateSelectedPip { it.copy(endMs = (it.startMs + 3000L).coerceAtMost(totalMs.toLong())) }
+                }
+                StudioPillChip("5 dtk", (selectedPip.endMs - selectedPip.startMs) in 4800L..5200L) {
+                    onUpdateSelectedPip { it.copy(endMs = (it.startMs + 5000L).coerceAtMost(totalMs.toLong())) }
+                }
+            }
         }
 
         Text("Bingkai & Overlay Sinematik", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -415,6 +476,10 @@ internal fun StudioExportQuickPanel(
     isProcessing: Boolean,
     progress: Float,
     lastResultLabel: String?,
+    mixBgmIntoMp4: Boolean = true,
+    onToggleMixBgm: (Boolean) -> Unit = {},
+    keepOriginalClipAudio: Boolean = true,
+    onToggleKeepOriginalAudio: (Boolean) -> Unit = {},
     onPlayLastResult: () -> Unit,
     onExportVideo: () -> Unit,
     onExportAudioWav: () -> Unit,
@@ -426,6 +491,32 @@ internal fun StudioExportQuickPanel(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (project.audioTrack != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("Campur Musik Latar (AAC) ke MP4", color = PanelAccent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Masukkan BGM, volume & fade langsung ke hasil video.", color = PanelMuted, fontSize = 9.5.sp)
+                }
+                Switch(
+                    checked = mixBgmIntoMp4,
+                    onCheckedChange = onToggleMixBgm,
+                    colors = SwitchDefaults.colors(checkedTrackColor = PanelAccent)
+                )
+            }
+            if (mixBgmIntoMp4) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Pertahankan Audio Asli Klip", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Gabungkan suara video (yang tidak di-mute) dengan BGM.", color = PanelMuted, fontSize = 9.sp)
+                    }
+                    Switch(
+                        checked = keepOriginalClipAudio,
+                        onCheckedChange = onToggleKeepOriginalAudio,
+                        colors = SwitchDefaults.colors(checkedTrackColor = PanelGold)
+                    )
+                }
+            }
+        }
         if (lastResultLabel != null) {
             Surface(color = Color(0xFF0A3229), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().border(1.dp, EmeraldGreen, RoundedCornerShape(12.dp))) {
                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -560,6 +651,10 @@ internal fun StudioDraftsDialog(
 internal fun StudioExportSettingsDialog(
     project: StudioProjectState,
     outputName: String,
+    mixBgmIntoMp4: Boolean = true,
+    onToggleMixBgm: (Boolean) -> Unit = {},
+    keepOriginalClipAudio: Boolean = true,
+    onToggleKeepOriginalAudio: (Boolean) -> Unit = {},
     onOutputNameChange: (String) -> Unit,
     onSelectResolution: (EditorExportResolution) -> Unit,
     onSelectFps: (Int) -> Unit,
@@ -596,13 +691,46 @@ internal fun StudioExportSettingsDialog(
                         }
                     }
                 }
+                if (project.audioTrack != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Campur Musik Latar (AAC)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                            Text("Bake BGM + fade ke dalam file MP4.", fontSize = 9.5.sp, color = PanelMuted)
+                        }
+                        Switch(checked = mixBgmIntoMp4, onCheckedChange = onToggleMixBgm)
+                    }
+                    if (mixBgmIntoMp4) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Pertahankan Audio Asli Klip", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                                Text("Padukan suara asli video di bawah BGM.", fontSize = 9.sp, color = PanelMuted)
+                            }
+                            Switch(checked = keepOriginalClipAudio, onCheckedChange = onToggleKeepOriginalAudio)
+                        }
+                    }
+                }
+                val freezeCount = project.clips.count { it.isFreezeFrame }
+                if (freezeCount > 0) {
+                    Surface(
+                        color = Color(0xFF332004),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().border(0.8.dp, PanelGold.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                    ) {
+                        Text(
+                            "Info: $freezeCount klip Freeze Frame akan dilewati pada ekspor MP4 cepat (tetap tampil di Frame HD PNG).",
+                            color = PanelGold,
+                            fontSize = 9.5.sp,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                }
                 val bitrateMbps = when (project.resolution) {
                     EditorExportResolution.HD_720 -> 5f
                     EditorExportResolution.FHD_1080 -> 10f
                     EditorExportResolution.UHD_4K -> 24f
                 } * (project.fps / 30f).coerceAtLeast(0.8f)
                 val estMb = ((project.totalDurationMs / 1000f) * bitrateMbps / 8f).coerceAtLeast(0.5f)
-                Surface(color = Color(0xFF182233), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(color = PanelCard, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "Ringkasan Proyek: ${project.clips.size} klip • ${formatStudioTimecode(project.totalDurationMs)}",
@@ -611,12 +739,12 @@ internal fun StudioExportSettingsDialog(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Filter: ${StudioPresets.filterById(project.filterId).name} • Teks: ${project.textOverlays.size} • Stiker: ${project.stickerOverlays.size}",
+                            "Filter: ${StudioPresets.filterById(project.filterId).name} • Teks: ${project.textOverlays.size} • Stiker: ${project.stickerOverlays.size} • PiP: ${project.pipOverlays.size}",
                             color = PanelMuted,
                             fontSize = 10.sp
                         )
                         Text(
-                            "Estimasi Ukuran Video: ~${String.format("%.1f", estMb)} MB (${project.resolution.shortLabel} ${project.fps}fps)",
+                            "Estimasi Ukuran: ~${String.format("%.1f", estMb)} MB (${project.resolution.shortLabel} ${project.fps}fps)",
                             color = PanelAccent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
@@ -624,7 +752,7 @@ internal fun StudioExportSettingsDialog(
                     }
                 }
                 Text(
-                    "Pilih ekspor cepat MP4 (Potong/Gabung Lossless), Frame HD PNG (termasuk filter/efek/teks/stiker), atau Audio WAV.",
+                    "Multi-klip akan menghormati titik potong & status mute tiap klip. Aktifkan Campur Musik Latar untuk memasukkan audio BGM ke MP4.",
                     fontSize = 10.5.sp
                 )
             }
@@ -647,3 +775,222 @@ internal fun StudioExportSettingsDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )
 }
+
+@Composable
+internal fun StudioEditTextDialog(
+    initialText: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember(initialText) { mutableStateOf(initialText) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Isi Teks") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("Ubah teks / subtitle") },
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth().testTag("studio_edit_text_input")
+            )
+        },
+        confirmButton = {
+            Button(onClick = { if (text.isNotBlank()) onSave(text.trim()) }, enabled = text.isNotBlank()) {
+                Text("Simpan")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+    )
+}
+
+@Composable
+internal fun StudioRenameProjectDialog(
+    currentTitle: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var title by remember(currentTitle) { mutableStateOf(currentTitle) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ubah Nama Proyek") },
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it.take(40) },
+                label = { Text("Nama proyek / draft") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("studio_rename_project_input")
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (title.isNotBlank()) onSave(title.trim()) },
+                enabled = title.isNotBlank()
+            ) { Text("Simpan") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+    )
+}
+
+@Composable
+internal fun StudioAutoCaptionDialog(
+    onGenerate: (script: String, template: EditorSubtitleTemplate) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var script by remember { mutableStateOf("") }
+    var selectedTpl by remember { mutableStateOf(EditorSubtitleTemplate.KARAOKE_GOLD) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Auto-Subtitle dari Naskah") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Tempel lirik atau naskah (pisahkan baris atau kalimat). Subtitle akan otomatis dibagi merata sepanjang durasi video.",
+                    fontSize = 11.sp
+                )
+                OutlinedTextField(
+                    value = script,
+                    onValueChange = { script = it },
+                    label = { Text("Tempel lirik / narasi di sini...") },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth().testTag("studio_auto_caption_input")
+                )
+                Text("Pilih Template Subtitle", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EditorSubtitleTemplate.entries.forEach { tpl ->
+                        StudioPillChip(tpl.label, selectedTpl == tpl, true) { selectedTpl = tpl }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (script.isNotBlank()) onGenerate(script.trim(), selectedTpl) },
+                enabled = script.isNotBlank()
+            ) { Text("Buat Subtitle") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+    )
+}
+
+@Composable
+internal fun StudioVoiceoverRecorderDialog(
+    onRecorded: (uri: String, name: String, durationMs: Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var isRecording by remember { mutableStateOf(false) }
+    var elapsedMs by remember { mutableStateOf(0L) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var outFile by remember { mutableStateOf<File?>(null) }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasPermission = granted
+        if (!granted) errorMsg = "Izin mikrofon diperlukan untuk merekam voiceover."
+    }
+
+    fun stopAndFinish(deliver: Boolean) {
+        val rec = recorder
+        recorder = null
+        isRecording = false
+        runCatching { rec?.stop() }
+        runCatching { rec?.release() }
+        val file = outFile
+        if (deliver && file != null && file.exists() && file.length() > 512L) {
+            onRecorded(Uri.fromFile(file).toString(), file.name, elapsedMs.coerceAtLeast(1000L))
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        while (isRecording) {
+            delay(100L)
+            elapsedMs += 100L
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { recorder?.stop() }
+            runCatching { recorder?.release() }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { stopAndFinish(false); onDismiss() },
+        title = { Text("Rekam Voiceover Studio") },
+        text = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (isRecording) "Sedang Merekam..." else "Siap merekam narasi langsung ke trek audio.",
+                    fontWeight = FontWeight.Bold,
+                    color = if (isRecording) Color(0xFFFF595E) else Color.White
+                )
+                Text(formatStudioTimecode(elapsedMs), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = PanelAccent)
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = Color(0xFFFF6B6B), fontSize = 11.sp)
+                }
+                if (!hasPermission) {
+                    Button(onClick = { permLauncher.launch(Manifest.permission.RECORD_AUDIO) }) {
+                        Text("Izinkan Mikrofon")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            if (isRecording) {
+                                stopAndFinish(true)
+                            } else {
+                                errorMsg = null
+                                elapsedMs = 0L
+                                val dir = File(context.cacheDir, "studio_vo").apply { mkdirs() }
+                                val target = File(dir, "Voiceover_${System.currentTimeMillis() % 100000}.m4a")
+                                outFile = target
+                                val created = runCatching {
+                                    @Suppress("DEPRECATION")
+                                    val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
+                                    r.setAudioSource(MediaRecorder.AudioSource.MIC)
+                                    r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                                    r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                                    r.setAudioSamplingRate(44100)
+                                    r.setAudioEncodingBitRate(128000)
+                                    r.setOutputFile(target.absolutePath)
+                                    r.prepare()
+                                    r.start()
+                                    r
+                                }
+                                created.onSuccess { r ->
+                                    recorder = r
+                                    isRecording = true
+                                }.onFailure { err ->
+                                    errorMsg = err.localizedMessage ?: "Gagal memulai perekam suara."
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isRecording) Color(0xFFFF595E) else PanelAccent,
+                            contentColor = Color.Black
+                        )
+                    ) {
+                        Icon(if (isRecording) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isRecording) "Berhenti & Gunakan" else "Mulai Rekam")
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { stopAndFinish(false); onDismiss() }) { Text("Batal") } }
+    )
+}
+

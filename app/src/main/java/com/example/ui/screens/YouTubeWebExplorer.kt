@@ -202,7 +202,7 @@ internal fun YouTubeCleanWebBrowser(
         Column(modifier = Modifier.fillMaxSize()) {
             // Slim single-row browser bar (auto-hidden in immersive full-screen mode)
             AnimatedVisibility(visible = !isImmersive) {
-                Column(modifier = Modifier.fillMaxWidth().background(Color(0xFF0E1218))) {
+                Column(modifier = Modifier.fillMaxWidth().background(Color(0xFF070C33))) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -238,7 +238,8 @@ internal fun YouTubeCleanWebBrowser(
                             onClick = {
                                 hasError = false
                                 isLoading = true
-                                webViewRef?.loadUrl("https://m.youtube.com/")
+                                pageProgress = 10
+                                webViewRef?.loadUrl("https://m.youtube.com/?app=m&persist_app=1")
                             },
                             modifier = Modifier.testTag("yt_web_home")
                         ) {
@@ -275,6 +276,27 @@ internal fun YouTubeCleanWebBrowser(
                             Icon(
                                 if (showSearchBar) Icons.Default.Close else Icons.Default.Search,
                                 contentDescription = "Cari di YouTube",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                hasError = false
+                                isLoading = true
+                                pageProgress = 10
+                                val cur = webViewRef?.url.orEmpty()
+                                if (cur.isBlank() || cur == "about:blank") {
+                                    webViewRef?.loadUrl("https://m.youtube.com/?app=m&persist_app=1")
+                                } else {
+                                    webViewRef?.reload()
+                                }
+                            },
+                            modifier = Modifier.testTag("yt_web_refresh")
+                        ) {
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = "Segarkan YouTube",
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -406,7 +428,15 @@ internal fun YouTubeCleanWebBrowser(
                                 }
 
                                 override fun onPermissionRequest(request: PermissionRequest?) {
-                                    request?.grant(request.resources)
+                                    if (request == null) return
+                                    val protectedMedia = request.resources.filter {
+                                        it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+                                    }.toTypedArray()
+                                    if (protectedMedia.isNotEmpty()) {
+                                        request.grant(protectedMedia)
+                                    } else {
+                                        request.deny()
+                                    }
                                 }
 
                                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
@@ -423,21 +453,45 @@ internal fun YouTubeCleanWebBrowser(
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                     val url = request?.url?.toString().orEmpty()
+                                    if (url.isBlank() || url == "about:blank") return false
                                     if (url.startsWith("http://") || url.startsWith("https://")) {
+                                        // Redirect bare desktop youtube.com home directly to mobile web home
+                                        val lower = url.lowercase()
+                                        if (lower == "https://www.youtube.com/" || lower == "https://www.youtube.com" ||
+                                            lower == "http://www.youtube.com/" || lower == "http://youtube.com/"
+                                        ) {
+                                            view?.loadUrl("https://m.youtube.com/?app=m&persist_app=1")
+                                            return true
+                                        }
                                         return false
                                     }
-                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                    // Handle Android intent:// URIs by loading browser_fallback_url in-app instead of hijacking out
+                                    if (url.startsWith("intent://")) {
+                                        runCatching {
+                                            val parsed = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                                            val fallback = parsed.getStringExtra("browser_fallback_url")
+                                            if (!fallback.isNullOrBlank() && fallback.startsWith("http")) {
+                                                view?.loadUrl(fallback)
+                                            }
+                                        }
+                                        return true
+                                    }
+                                    // Absorb vnd.youtube:// / youtube:// / market:// app-redirect schemes so the WebView stays on YouTube
                                     return true
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     isLoading = false
-                                    hasError = false
+                                    if (!url.isNullOrBlank() && url != "about:blank") {
+                                        hasError = false
+                                        currentUrl = url
+                                    }
                                     canGoBack = view?.canGoBack() == true
                                     canGoForward = view?.canGoForward() == true
-                                    if (!url.isNullOrBlank()) currentUrl = url
                                     val t = view?.title
-                                    if (!t.isNullOrBlank()) currentPageTitle = t
+                                    if (!t.isNullOrBlank() && !t.equals("about:blank", ignoreCase = true)) {
+                                        currentPageTitle = t
+                                    }
                                     CookieManager.getInstance().flush()
                                 }
 
@@ -445,14 +499,31 @@ internal fun YouTubeCleanWebBrowser(
                                     super.doUpdateVisitedHistory(view, url, isReload)
                                     canGoBack = view?.canGoBack() == true
                                     canGoForward = view?.canGoForward() == true
-                                    if (!url.isNullOrBlank()) currentUrl = url
+                                    if (!url.isNullOrBlank() && url != "about:blank") currentUrl = url
                                 }
 
                                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                                    if (request?.isForMainFrame == true) {
+                                    if (request?.isForMainFrame != true) return
+                                    val code = error?.errorCode ?: 0
+                                    val isHardNetworkError = code == ERROR_HOST_LOOKUP ||
+                                        code == ERROR_CONNECT ||
+                                        code == ERROR_TIMEOUT ||
+                                        code == ERROR_IO ||
+                                        code == ERROR_FAILED_SSL_HANDSHAKE ||
+                                        code == ERROR_BAD_URL
+                                    if (isHardNetworkError) {
                                         isLoading = false
                                         hasError = true
                                     }
+                                }
+
+                                override fun onRenderProcessGone(
+                                    view: WebView?,
+                                    detail: android.webkit.RenderProcessGoneDetail?
+                                ): Boolean {
+                                    isLoading = false
+                                    hasError = true
+                                    return true
                                 }
                             }
                             webViewRef = this
@@ -462,6 +533,32 @@ internal fun YouTubeCleanWebBrowser(
                     },
                     modifier = Modifier.fillMaxSize().testTag("yt_mobile_webview")
                 )
+
+                if (isLoading && !hasError && pageProgress < 45) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xBB090C11)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                color = YouTubeRed,
+                                strokeWidth = 2.8.dp,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Text(
+                                "Memuat Beranda YouTube...",
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
 
                 if (hasError) {
                     Column(
@@ -476,20 +573,21 @@ internal fun YouTubeCleanWebBrowser(
                         Spacer(Modifier.height(12.dp))
                         Text("Gagal memuat halaman YouTube", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
-                        Text("Periksa koneksi internet Anda lalu coba muat ulang.", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
+                        Text("Periksa koneksi internet Anda lalu coba muat ulang beranda YouTube.", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
                         Spacer(Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
                                     hasError = false
                                     isLoading = true
-                                    webViewRef?.reload()
+                                    pageProgress = 10
+                                    webViewRef?.loadUrl("https://m.youtube.com/?app=m&persist_app=1")
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White)
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Coba Lagi")
+                                Text("Muat Ulang")
                             }
                             OutlinedButton(onClick = { onOpenExternal(activeWatchUrl) }) {
                                 Text("Buka Resmi", color = Color.White)

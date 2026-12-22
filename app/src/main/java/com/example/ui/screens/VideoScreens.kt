@@ -988,12 +988,17 @@ fun VideoPlayerScreen(
                     }
                     IconButton(
                         onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
-                        modifier = Modifier.size(68.dp).background(ext.goldAccent, CircleShape).testTag("video_play_pause")
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(Color(0xFF2CC9FF), Color(0xFF146DFF))))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                            .testTag("video_play_pause")
                     ) {
                         Icon(
                             if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = "Play or pause",
-                            tint = ext.onAccent,
+                            tint = Color.White,
                             modifier = Modifier.size(38.dp)
                         )
                     }

@@ -116,6 +116,8 @@ import com.example.ui.components.RenameMediaDialog
 import com.example.ui.components.shareMedia
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.LocalLembataColors
+import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.ObsidianBlack
 
 @Composable
@@ -593,181 +595,285 @@ fun NowPlayingScreen(
     } else 0f
     val remainingMs = (musicState.durationMs - musicState.positionMs).coerceAtLeast(0L)
 
-    Column(
+    val neonBg = Brush.verticalGradient(
+        listOf(
+            Color(0xFF0E0948),
+            Color(0xFF08144E),
+            Color(0xFF040720)
+        )
+    )
+    val playGradient = Brush.linearGradient(
+        listOf(Color(0xFF2CC9FF), Color(0xFF146DFF))
+    )
+    val ringGradient = Brush.sweepGradient(
+        listOf(
+            NeonMagenta,
+            Color(0xFF26C8FF),
+            NeonPurple,
+            Color(0xFF42E8FF),
+            NeonMagenta
+        )
+    )
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        MaterialTheme.colorScheme.surface,
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .background(neonBg)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ext.goldAccent)
-            }
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("NOW PLAYING", style = MaterialTheme.typography.labelMedium, color = ext.goldAccent)
-                Text(
-                    text = listOfNotNull(
-                        "LEMBATA PRIME AUDIO",
-                        if (musicState.playbackSpeed != 1f) "${musicState.playbackSpeed}x" else null
-                    ).joinToString(" • "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = { showQueue = true }) {
-                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue")
-            }
+        // Cosmic radial aura orbs behind the medallion matching reference
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(NeonMagenta.copy(alpha = 0.28f), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.25f, size.height * 0.24f),
+                    radius = size.width * 0.72f
+                ),
+                center = androidx.compose.ui.geometry.Offset(size.width * 0.25f, size.height * 0.24f),
+                radius = size.width * 0.72f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF1B8EFF).copy(alpha = 0.26f), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.80f, size.height * 0.30f),
+                    radius = size.width * 0.68f
+                ),
+                center = androidx.compose.ui.geometry.Offset(size.width * 0.80f, size.height * 0.30f),
+                radius = size.width * 0.68f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(NeonPurple.copy(alpha = 0.20f), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.50f, size.height * 0.92f),
+                    radius = size.width * 0.80f
+                ),
+                center = androidx.compose.ui.geometry.Offset(size.width * 0.50f, size.height * 0.92f),
+                radius = size.width * 0.80f
+            )
         }
 
-        Spacer(Modifier.height(16.dp))
-
-        Box(
-            modifier = Modifier.size(258.dp),
-            contentAlignment = Alignment.Center
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val ringTrack = ext.goldAccent.copy(alpha = 0.16f)
-            val ringActive = ext.goldAccent
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val glowBrush = Brush.radialGradient(
-                    colors = listOf(ringActive.copy(alpha = 0.22f), Color.Transparent),
-                    radius = size.minDimension / 2f
-                )
-                drawCircle(brush = glowBrush)
-                val strokeWidth = 5.dp.toPx()
-                val pad = strokeWidth / 2f
-                drawArc(
-                    color = ringTrack,
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = androidx.compose.ui.geometry.Offset(pad, pad),
-                    size = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth),
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = ringActive,
-                    startAngle = -90f,
-                    sweepAngle = progressFraction * 360f,
-                    useCenter = false,
-                    topLeft = androidx.compose.ui.geometry.Offset(pad, pad),
-                    size = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth),
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                }
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "Pemutar Musik",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            "LEMBATA PRIME AUDIO",
+                            if (musicState.playbackSpeed != 1f) "${musicState.playbackSpeed}x" else null
+                        ).joinToString(" • "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFAEC3FF),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = { showQueue = true }) {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue", tint = Color.White)
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // Medallion hero with flanking vertical neon spectrum bars matching reference
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (musicState.isPlaying) {
+                    AudioVisualizerBars(barCount = 6, barColor = NeonMagenta, maxHeight = 68.dp)
+                    Spacer(Modifier.width(10.dp))
+                } else {
+                    Spacer(Modifier.width(10.dp))
+                }
+                Box(
+                    modifier = Modifier.size(236.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(NeonMagenta.copy(alpha = 0.34f), Color(0xFF1DB8FF).copy(alpha = 0.14f), Color.Transparent),
+                                radius = size.minDimension / 1.85f
+                            )
+                        )
+                        val strokeWidth = 6.dp.toPx()
+                        val pad = strokeWidth / 2f
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.14f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = androidx.compose.ui.geometry.Offset(pad, pad),
+                            size = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth),
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            brush = ringGradient,
+                            startAngle = -90f,
+                            sweepAngle = (if (progressFraction > 0.01f) progressFraction else 1f) * 360f,
+                            useCenter = false,
+                            topLeft = androidx.compose.ui.geometry.Offset(pad, pad),
+                            size = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth),
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(210.dp)
+                            .clip(CircleShape)
+                            .border(2.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                            .background(Color(0xFF060B2E))
+                            .rotate(if (musicState.isPlaying) angle else 0f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_launcher_whale),
+                            contentDescription = "Playing medallion artwork",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                }
+                if (musicState.isPlaying) {
+                    Spacer(Modifier.width(10.dp))
+                    AudioVisualizerBars(barCount = 6, barColor = Color(0xFF26C8FF), maxHeight = 68.dp)
+                } else {
+                    Spacer(Modifier.width(10.dp))
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            Text(
+                text = track?.displayName ?: "Tidak ada lagu dipilih",
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = track?.artist?.ifBlank { "Unknown Artist" } ?: "LEMBATA PRIME",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFFB5C7F7),
+                maxLines = 1
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Slider(
+                value = musicState.positionMs.toFloat().coerceIn(0f, musicState.durationMs.coerceAtLeast(1L).toFloat()),
+                onValueChange = { onSeek(it.toLong()) },
+                valueRange = 0f..musicState.durationMs.coerceAtLeast(1L).toFloat(),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color(0xFF26C8FF),
+                    inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(FormatUtils.formatDuration(musicState.positionMs), style = MaterialTheme.typography.labelMedium, color = Color(0xFFD5E1FF))
+                Text(
+                    "-${FormatUtils.formatDuration(remainingMs)} / ${FormatUtils.formatDuration(musicState.durationMs)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFF9DB0EA)
                 )
             }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onToggleShuffle) {
+                    Icon(
+                        Icons.Default.Shuffle,
+                        contentDescription = "Shuffle",
+                        tint = if (musicState.shuffleEnabled) Color(0xFF38E4FF) else Color(0xFFAEC0F0)
+                    )
+                }
+                IconButton(onClick = onPrevious) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(34.dp))
+                }
+                IconButton(
+                    onClick = onTogglePlay,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(playGradient)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                        .testTag("now_playing_toggle_button")
+                ) {
+                    Icon(
+                        if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = "Play or pause",
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+                IconButton(onClick = onNext) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(34.dp))
+                }
+                IconButton(onClick = onCycleRepeat) {
+                    Icon(
+                        if (musicState.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                        contentDescription = "Repeat",
+                        tint = if (musicState.repeatMode != Player.REPEAT_MODE_OFF) Color(0xFF38E4FF) else Color(0xFFAEC0F0)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Full-width bottom neon spectrum wave matching reference
             Box(
                 modifier = Modifier
-                    .size(228.dp)
-                    .clip(CircleShape)
-                    .border(2.5.dp, ext.goldAccent.copy(alpha = 0.7f), CircleShape)
-                    .background(ObsidianBlack)
-                    .rotate(if (musicState.isPlaying) angle else 0f),
+                    .fillMaxWidth()
+                    .height(34.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_launcher_whale),
-                    contentDescription = "Playing medallion artwork",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
+                if (musicState.isPlaying) {
+                    AudioVisualizerBars(barCount = 24, barColor = Color(0xFF26C8FF), maxHeight = 32.dp)
+                } else {
+                    Canvas(modifier = Modifier.fillMaxWidth().height(18.dp)) {
+                        val barCount = 28
+                        val step = size.width / barCount
+                        for (i in 0 until barCount) {
+                            val wave = 0.25f + 0.55f * kotlin.math.abs(kotlin.math.sin(i * 0.45f))
+                            val bh = size.height * wave
+                            val color = when {
+                                i < barCount / 3 -> NeonMagenta.copy(alpha = 0.55f)
+                                i < barCount * 2 / 3 -> Color(0xFF22A8FF).copy(alpha = 0.60f)
+                                else -> Color(0xFF38E4FF).copy(alpha = 0.55f)
+                            }
+                            drawRoundRect(
+                                color = color,
+                                topLeft = androidx.compose.ui.geometry.Offset(i * step + step * 0.25f, (size.height - bh) / 2f),
+                                size = androidx.compose.ui.geometry.Size(step * 0.5f, bh),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f)
+                            )
+                        }
+                    }
+                }
             }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        if (musicState.isPlaying) {
-            AudioVisualizerBars(barCount = 18, barColor = ext.goldAccent, maxHeight = 32.dp)
-        } else {
-            Spacer(Modifier.height(32.dp))
-        }
-        Spacer(Modifier.height(16.dp))
-
-        Text(
-            text = track?.displayName ?: "Tidak ada lagu dipilih",
-            style = MaterialTheme.typography.headlineMedium,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = track?.artist?.ifBlank { "Unknown Artist" } ?: "LEMBATA PRIME",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
-
-        Spacer(Modifier.height(18.dp))
-
-        Slider(
-            value = musicState.positionMs.toFloat().coerceIn(0f, musicState.durationMs.coerceAtLeast(1L).toFloat()),
-            onValueChange = { onSeek(it.toLong()) },
-            valueRange = 0f..musicState.durationMs.coerceAtLeast(1L).toFloat(),
-            colors = SliderDefaults.colors(thumbColor = ext.goldAccent, activeTrackColor = ext.goldAccent),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(FormatUtils.formatDuration(musicState.positionMs), style = MaterialTheme.typography.labelMedium)
-            Text(
-                "-${FormatUtils.formatDuration(remainingMs)} / ${FormatUtils.formatDuration(musicState.durationMs)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onToggleShuffle) {
-                Icon(
-                    Icons.Default.Shuffle,
-                    contentDescription = "Shuffle",
-                    tint = if (musicState.shuffleEnabled) ext.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = onPrevious) {
-                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(34.dp))
-            }
-            IconButton(
-                onClick = onTogglePlay,
-                modifier = Modifier
-                    .size(72.dp)
-                    .background(ext.goldAccent, CircleShape)
-                    .testTag("now_playing_toggle_button")
-            ) {
-                Icon(
-                    if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = "Play or pause",
-                    tint = ext.onAccent,
-                    modifier = Modifier.size(38.dp)
-                )
-            }
-            IconButton(onClick = onNext) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(34.dp))
-            }
-            IconButton(onClick = onCycleRepeat) {
-                Icon(
-                    if (musicState.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                    contentDescription = "Repeat",
-                    tint = if (musicState.repeatMode != Player.REPEAT_MODE_OFF) ext.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
 
         Spacer(Modifier.height(14.dp))
 
@@ -921,6 +1027,7 @@ fun NowPlayingScreen(
                 style = MaterialTheme.typography.labelMedium,
                 color = ext.goldAccent
             )
+        }
         }
     }
 

@@ -60,7 +60,14 @@ object AudioPcmDecoder {
         var codec: MediaCodec? = null
         try {
             val uri = Uri.parse(uriString)
-            extractor.setDataSource(context, uri, null)
+            val sourceSet = runCatching {
+                extractor.setDataSource(context, uri, null)
+            }.isSuccess
+            if (!sourceSet) {
+                val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                    ?: return@withContext Result.failure(IllegalStateException("Tidak dapat membuka file audio. Coba pilih ulang file dari penyimpanan."))
+                pfd.use { extractor.setDataSource(it.fileDescriptor) }
+            }
 
             var audioTrackIndex = -1
             var format: MediaFormat? = null
@@ -79,8 +86,11 @@ object AudioPcmDecoder {
 
             extractor.selectTrack(audioTrackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME)!!
-            val srcSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            val srcChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            var srcSampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else STUDIO_SAMPLE_RATE
+            var srcChannels = (if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 2).coerceAtLeast(1)
+            var isFloatPcm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                format.getInteger(MediaFormat.KEY_PCM_ENCODING) == android.media.AudioFormat.ENCODING_PCM_FLOAT
+            } else false
             val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
             val safeMaxSec = maxSeconds.coerceIn(10, MAX_DECODE_SECONDS)
             val maxSamplesPerChannel = safeMaxSec * STUDIO_SAMPLE_RATE
@@ -93,83 +103,130 @@ object AudioPcmDecoder {
             var sawInputEOS = false
             var sawOutputEOS = false
 
-            val estFrames = if (durationUs > 0) {
-                min((durationUs * srcSampleRate / 1_000_000L).toInt() + 1024, safeMaxSec * srcSampleRate)
+            val estFrames = if (durationUs > 0L) {
+                min(((durationUs * srcSampleRate) / 1_000_000L).toInt() + 1024, safeMaxSec * srcSampleRate)
             } else {
-                srcSampleRate * 60
+                srcSampleRate * 45
             }
-            var rawStereo = ShortArray(min(estFrames, safeMaxSec * srcSampleRate) * 2)
+            var rawStereo = ShortArray(min(estFrames.coerceAtLeast(4096), safeMaxSec * srcSampleRate) * 2)
             var rawFrames = 0
-            val maxRawFrames = safeMaxSec * srcSampleRate
+            var maxRawFrames = safeMaxSec * srcSampleRate
             var sawSideDifference = false
+            var emptyCycles = 0
 
-            while (!sawOutputEOS && rawFrames < maxRawFrames) {
+            while (!sawOutputEOS && rawFrames < maxRawFrames && emptyCycles < 400) {
                 if (!currentCoroutineContext().isActive) {
                     return@withContext Result.failure(IllegalStateException("Dibatalkan"))
                 }
                 if (!sawInputEOS) {
                     val inIdx = codec.dequeueInputBuffer(10_000L)
                     if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx)!!
-                        val sampleSize = extractor.readSampleData(inBuf, 0)
-                        if (sampleSize < 0) {
-                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            sawInputEOS = true
-                        } else {
-                            codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
-                            extractor.advance()
+                        val inBuf = codec.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            val sampleSize = extractor.readSampleData(inBuf, 0)
+                            if (sampleSize < 0) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                sawInputEOS = true
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime.coerceAtLeast(0L), 0)
+                                extractor.advance()
+                            }
                         }
                     }
                 }
 
                 val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
-                if (outIdx >= 0) {
-                    val outBuf = codec.getOutputBuffer(outIdx)!!
-                    if (bufferInfo.size > 0) {
-                        outBuf.position(bufferInfo.offset)
-                        outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                        val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                        val inFrames = shortBuf.remaining() / srcChannels
-
-                        if (rawFrames + inFrames > rawStereo.size / 2) {
-                            val newFrames = min(maxRawFrames, max(rawStereo.size / 2 * 2, rawFrames + inFrames + srcSampleRate * 8))
-                            rawStereo = rawStereo.copyOf(newFrames * 2)
+                when {
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val outFmt = codec.outputFormat
+                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            srcSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
+                            maxRawFrames = safeMaxSec * srcSampleRate
                         }
+                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            srcChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            isFloatPcm = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING) == android.media.AudioFormat.ENCODING_PCM_FLOAT
+                        }
+                        emptyCycles = 0
+                    }
+                    outIdx >= 0 -> {
+                        emptyCycles = 0
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && bufferInfo.size > 0) {
+                            outBuf.position(bufferInfo.offset)
+                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                            outBuf.order(ByteOrder.LITTLE_ENDIAN)
 
-                        var f = 0
-                        while (f < inFrames && rawFrames < maxRawFrames) {
-                            val base = f * srcChannels
-                            val l = shortBuf.get(base)
-                            val r = if (srcChannels >= 2) shortBuf.get(base + 1) else l
-                            if (!sawSideDifference && abs(l.toInt() - r.toInt()) > 120) {
-                                sawSideDifference = true
+                            if (isFloatPcm) {
+                                val floatBuf = outBuf.asFloatBuffer()
+                                val inFrames = floatBuf.remaining() / srcChannels
+                                if (rawFrames + inFrames > rawStereo.size / 2) {
+                                    val newFrames = min(maxRawFrames, max(rawStereo.size / 2 * 2, rawFrames + inFrames + srcSampleRate * 8))
+                                    if (newFrames > rawStereo.size / 2) rawStereo = rawStereo.copyOf(newFrames * 2)
+                                }
+                                var f = 0
+                                while (f < inFrames && rawFrames < maxRawFrames && rawFrames < rawStereo.size / 2) {
+                                    val base = f * srcChannels
+                                    val fl = floatBuf.get(base).coerceIn(-1f, 1f)
+                                    val fr = if (srcChannels >= 2) floatBuf.get(base + 1).coerceIn(-1f, 1f) else fl
+                                    val l = (fl * 32767f).toInt().toShort()
+                                    val r = (fr * 32767f).toInt().toShort()
+                                    if (!sawSideDifference && abs(l.toInt() - r.toInt()) > 100) {
+                                        sawSideDifference = true
+                                    }
+                                    rawStereo[rawFrames * 2] = l
+                                    rawStereo[rawFrames * 2 + 1] = r
+                                    rawFrames++
+                                    f++
+                                }
+                            } else {
+                                val shortBuf = outBuf.asShortBuffer()
+                                val inFrames = shortBuf.remaining() / srcChannels
+                                if (rawFrames + inFrames > rawStereo.size / 2) {
+                                    val newFrames = min(maxRawFrames, max(rawStereo.size / 2 * 2, rawFrames + inFrames + srcSampleRate * 8))
+                                    if (newFrames > rawStereo.size / 2) rawStereo = rawStereo.copyOf(newFrames * 2)
+                                }
+                                var f = 0
+                                while (f < inFrames && rawFrames < maxRawFrames && rawFrames < rawStereo.size / 2) {
+                                    val base = f * srcChannels
+                                    val l = shortBuf.get(base)
+                                    val r = if (srcChannels >= 2) shortBuf.get(base + 1) else l
+                                    if (!sawSideDifference && abs(l.toInt() - r.toInt()) > 100) {
+                                        sawSideDifference = true
+                                    }
+                                    rawStereo[rawFrames * 2] = l
+                                    rawStereo[rawFrames * 2 + 1] = r
+                                    rawFrames++
+                                    f++
+                                }
                             }
-                            rawStereo[rawFrames * 2] = l
-                            rawStereo[rawFrames * 2 + 1] = r
-                            rawFrames++
-                            f++
-                        }
 
-                        if (durationUs > 0L) {
-                            onProgress((bufferInfo.presentationTimeUs.toFloat() / durationUs).coerceIn(0f, 0.95f))
+                            if (durationUs > 0L) {
+                                onProgress((bufferInfo.presentationTimeUs.toFloat() / durationUs).coerceIn(0f, 0.95f))
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            sawOutputEOS = true
                         }
                     }
-                    codec.releaseOutputBuffer(outIdx, false)
-                    if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        sawOutputEOS = true
+                    else -> {
+                        if (sawInputEOS) emptyCycles++
                     }
                 }
             }
 
             if (rawFrames < 2) {
-                return@withContext Result.failure(IllegalStateException("File audio kosong atau tidak didukung."))
+                return@withContext Result.failure(IllegalStateException("File audio kosong atau format tidak didukung."))
             }
 
             val finalPcm: ShortArray
             val finalFrames: Int
             if (srcSampleRate == STUDIO_SAMPLE_RATE) {
                 finalFrames = min(rawFrames, maxSamplesPerChannel)
-                finalPcm = rawStereo.copyOf(finalFrames * 2)
+                finalPcm = if (rawStereo.size == finalFrames * 2) rawStereo else rawStereo.copyOf(finalFrames * 2)
             } else {
                 val ratio = srcSampleRate.toDouble() / STUDIO_SAMPLE_RATE.toDouble()
                 finalFrames = min((rawFrames / ratio).toInt(), maxSamplesPerChannel)

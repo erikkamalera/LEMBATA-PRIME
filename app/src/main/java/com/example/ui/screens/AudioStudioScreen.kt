@@ -246,7 +246,7 @@ private fun VocalRecorderScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF0A0F17), Color(0xFF101722), Color(0xFF0B111A))
+                    listOf(Color(0xFF060B32), Color(0xFF0B1752), Color(0xFF040720))
                 )
             )
     ) {
@@ -261,7 +261,7 @@ private fun VocalRecorderScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Rekam Vokal 15 cm",
+                    "Rekam Vokal 1 m",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Black,
                     color = Color.White
@@ -276,10 +276,11 @@ private fun VocalRecorderScreen(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF47D16C).copy(alpha = 0.16f)),
+                    .background(Color(0xFF22E6FF).copy(alpha = 0.18f))
+                    .border(1.dp, Color(0xFF22E6FF).copy(alpha = 0.55f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Mic, contentDescription = null, tint = Color(0xFF47D16C))
+                Icon(Icons.Default.Mic, contentDescription = null, tint = Color(0xFF22E6FF))
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -312,7 +313,7 @@ private fun AudioStudioHubContent(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF0A0F17), Color(0xFF101722), Color(0xFF0B111A))
+                    listOf(Color(0xFF060B32), Color(0xFF0B1752), Color(0xFF040720))
                 )
             )
     ) {
@@ -381,7 +382,7 @@ private fun AudioStudioHubContent(
                 subtitle = "Analisis BPM akurat (presisi 0.1 BPM) dengan comb-filter autocorrelation, peta transien, Tap Tempo, metronom klik & hitungan waktu delay/bar.",
                 badges = listOf("Akurasi Tinggi", "Metronom", "Tap Tempo"),
                 icon = Icons.Default.Speed,
-                accentColor = Color(0xFF28D7B4),
+                accentColor = Color(0xFF22E6FF),
                 testTag = "audio_studio_tempo_card",
                 onClick = { onOpenTool(AudioStudioTool.TEMPO_DETECTOR) }
             )
@@ -390,22 +391,22 @@ private fun AudioStudioHubContent(
             AudioStudioFeatureCard(
                 numberBadge = "02",
                 title = "Pemisah Vokal dengan Musik",
-                subtitle = "Pisahkan vokal & instrumen kualitas studio (Mid/Side + 4th-order crossover), pratinjau A/B real-time, lalu ekspor 2 file WAV 44.1 kHz.",
+                subtitle = "Pisahkan vokal & instrumen presisi studio (STFT Spectral FFT 2048-pt + phase coherence), pratinjau A/B real-time, lalu ekspor 2 file WAV 44.1 kHz.",
                 badges = listOf("Vokal + Karaoke", "A/B Mixer", "WAV 44.1kHz"),
                 icon = Icons.Default.GraphicEq,
-                accentColor = Color(0xFFA97BFF),
+                accentColor = Color(0xFFD83AFF),
                 testTag = "audio_studio_vocal_card",
                 onClick = { onOpenTool(AudioStudioTool.VOCAL_SEPARATOR) }
             )
 
-            // 3. Rekam Vokal Jarak 15 cm (Standalone + Karaoke)
+            // 3. Rekam Vokal Jarak 1 m (Standalone + Karaoke)
             AudioStudioFeatureCard(
                 numberBadge = "03",
-                title = "Rekam Vokal Jarak 15 cm",
-                subtitle = "Rekam vokal anti-bising ±15 cm dengan pilihan audio karaoke anti-bocor (headset & speaker), lalu simpan hasil vokal terpisah dan mix menyatu.",
-                badges = listOf("Karaoke Anti-Bocor", "Vokal + Mix", "WAV 44.1kHz"),
+                title = "Rekam Vokal Jarak 1 m",
+                subtitle = "Rekam vokal jarak ±1 meter dengan auto-gain & normalisasi pintar agar suara besar & jelas, plus karaoke anti-bocor.",
+                badges = listOf("Auto-Gain 1m", "Vokal + Mix", "WAV 44.1kHz"),
                 icon = Icons.Default.Mic,
-                accentColor = Color(0xFF47D16C),
+                accentColor = Color(0xFF1DB8FF),
                 testTag = "audio_studio_recorder_card",
                 onClick = { onOpenTool(AudioStudioTool.VOCAL_RECORDER) }
             )
@@ -428,11 +429,15 @@ private fun AudioStudioFeatureCard(
 ) {
     Surface(
         onClick = onClick,
-        color = Color(0xFF141C28),
+        color = Color(0xDD0D1750),
         shape = RoundedCornerShape(22.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(accentColor.copy(alpha = 0.65f), Color(0xFF283E99).copy(alpha = 0.5f))),
+                RoundedCornerShape(22.dp)
+            )
             .testTag(testTag)
     ) {
         Box(
@@ -440,7 +445,7 @@ private fun AudioStudioFeatureCard(
                 .fillMaxWidth()
                 .background(
                     Brush.horizontalGradient(
-                        listOf(accentColor.copy(alpha = 0.14f), Color.Transparent)
+                        listOf(accentColor.copy(alpha = 0.22f), Color(0xFF0A1448).copy(alpha = 0.35f), Color.Transparent)
                     )
                 )
                 .padding(18.dp)
@@ -455,10 +460,15 @@ private fun AudioStudioFeatureCard(
                         modifier = Modifier
                             .size(56.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(accentColor.copy(alpha = 0.20f)),
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(accentColor.copy(alpha = 0.85f), accentColor.copy(alpha = 0.35f))
+                                )
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(icon, contentDescription = title, tint = accentColor, modifier = Modifier.size(30.dp))
+                        Icon(icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -479,13 +489,17 @@ private fun AudioStudioFeatureCard(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(accentColor),
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(accentColor, Color(0xFF126BFF))
+                                )
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = "Buka $title",
-                            tint = Color(0xFF0A0D12),
+                            tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
                     }

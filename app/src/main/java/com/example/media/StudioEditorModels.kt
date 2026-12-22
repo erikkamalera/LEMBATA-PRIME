@@ -103,6 +103,49 @@ enum class EditorFramePreset(val label: String, val isPremium: Boolean = false) 
     SOFT_ROUND("Soft Frame", false)
 }
 
+enum class EditorKeyframeEasing(val label: String) {
+    LINEAR("Linear"),
+    EASE_IN_OUT("Smooth"),
+    BOUNCE("Bounce")
+}
+
+fun applyKeyframeEasing(easing: EditorKeyframeEasing, progress: Float): Float {
+    val p = progress.coerceIn(0f, 1f)
+    return when (easing) {
+        EditorKeyframeEasing.LINEAR -> p
+        EditorKeyframeEasing.EASE_IN_OUT -> p * p * (3f - 2f * p)
+        EditorKeyframeEasing.BOUNCE -> {
+            val inv = 1f - p
+            (1f - kotlin.math.cos(p * Math.PI * 2.5).toFloat() * inv * 0.22f * p).coerceIn(0f, 1.15f)
+        }
+    }
+}
+
+enum class EditorPipMask(val label: String) {
+    ROUNDED("Kotak"),
+    CIRCLE("Lingkaran"),
+    CAPSULE("Kapsul"),
+    DIAMOND("Belah Ketupat"),
+    SPLIT_HALF("Split")
+}
+
+enum class EditorPipBlendMode(val label: String) {
+    NORMAL("Normal"),
+    SCREEN("Terang"),
+    MULTIPLY("Gelap")
+}
+
+enum class EditorSfxPreset(val id: String, val label: String, val durationMs: Int) {
+    WHOOSH("whoosh", "Whoosh", 650),
+    POP("pop", "Pop", 180),
+    DING("ding", "Ding", 900),
+    BASS_DROP("bass_drop", "Bass Drop", 1200),
+    SHUTTER("shutter", "Kamera", 260),
+    SWEEP("sweep", "Riser", 1300),
+    CLICK("click", "Klik UI", 120),
+    CHIME("chime", "Chime", 1000)
+}
+
 enum class EditorSpeedCurve(val label: String, val isPremium: Boolean = false, val avgMultiplier: Float = 1f) {
     NORMAL("Normal", false, 1f),
     MONTAGE("Montage", true, 1.35f),
@@ -287,7 +330,13 @@ data class EditorTextOverlay(
     val rotationDeg: Float = 0f,
     val startMs: Long = 0L,
     val endMs: Long = 60_000L,
-    val animId: String = "in_fade"
+    val animId: String = "in_fade",
+    val animOutId: String = "none",
+    val isBold: Boolean = true,
+    val isItalic: Boolean = false,
+    val hasStroke: Boolean = false,
+    val strokeColorHex: Long = 0xFF000000,
+    val backgroundAlpha: Float = 0.78f
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -304,6 +353,12 @@ data class EditorTextOverlay(
         put("startMs", startMs)
         put("endMs", endMs)
         put("animId", animId)
+        put("animOutId", animOutId)
+        put("isBold", isBold)
+        put("isItalic", isItalic)
+        put("hasStroke", hasStroke)
+        put("strokeColorHex", strokeColorHex)
+        put("backgroundAlpha", backgroundAlpha)
     }
 
     companion object {
@@ -321,7 +376,13 @@ data class EditorTextOverlay(
             rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
             startMs = o.optLong("startMs", 0L),
             endMs = o.optLong("endMs", 60_000L),
-            animId = o.optString("animId", "in_fade")
+            animId = o.optString("animId", "in_fade"),
+            animOutId = o.optString("animOutId", "none"),
+            isBold = o.optBoolean("isBold", true),
+            isItalic = o.optBoolean("isItalic", false),
+            hasStroke = o.optBoolean("hasStroke", false),
+            strokeColorHex = o.optLong("strokeColorHex", 0xFF000000),
+            backgroundAlpha = o.optDouble("backgroundAlpha", 0.78).toFloat()
         )
     }
 }
@@ -345,6 +406,7 @@ data class EditorStickerOverlay(
     val xFraction: Float = 0.5f,
     val yFraction: Float = 0.3f,
     val rotationDeg: Float = 0f,
+    val flipH: Boolean = false,
     val startMs: Long = 0L,
     val endMs: Long = 60_000L
 ) {
@@ -358,6 +420,7 @@ data class EditorStickerOverlay(
         put("xFraction", xFraction)
         put("yFraction", yFraction)
         put("rotationDeg", rotationDeg)
+        put("flipH", flipH)
         put("startMs", startMs)
         put("endMs", endMs)
     }
@@ -373,6 +436,7 @@ data class EditorStickerOverlay(
             xFraction = o.optDouble("xFraction", 0.5).toFloat(),
             yFraction = o.optDouble("yFraction", 0.3).toFloat(),
             rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
+            flipH = o.optBoolean("flipH", false),
             startMs = o.optLong("startMs", 0L),
             endMs = o.optLong("endMs", 60_000L)
         )
@@ -392,7 +456,11 @@ data class EditorPipOverlay(
     val xFraction: Float = 0.76f,
     val yFraction: Float = 0.24f,
     val startMs: Long = 0L,
-    val endMs: Long = 60_000L
+    val endMs: Long = 60_000L,
+    val maskShape: EditorPipMask = EditorPipMask.ROUNDED,
+    val blendMode: EditorPipBlendMode = EditorPipBlendMode.NORMAL,
+    val chromaEnabled: Boolean = false,
+    val chromaSensitivity: Float = 0.35f
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -408,6 +476,10 @@ data class EditorPipOverlay(
         put("yFraction", yFraction)
         put("startMs", startMs)
         put("endMs", endMs)
+        put("maskShape", maskShape.name)
+        put("blendMode", blendMode.name)
+        put("chromaEnabled", chromaEnabled)
+        put("chromaSensitivity", chromaSensitivity)
     }
 
     companion object {
@@ -424,7 +496,11 @@ data class EditorPipOverlay(
             xFraction = o.optDouble("xFraction", 0.76).toFloat(),
             yFraction = o.optDouble("yFraction", 0.24).toFloat(),
             startMs = o.optLong("startMs", 0L),
-            endMs = o.optLong("endMs", 60_000L)
+            endMs = o.optLong("endMs", 60_000L),
+            maskShape = runCatching { EditorPipMask.valueOf(o.optString("maskShape")) }.getOrDefault(EditorPipMask.ROUNDED),
+            blendMode = runCatching { EditorPipBlendMode.valueOf(o.optString("blendMode")) }.getOrDefault(EditorPipBlendMode.NORMAL),
+            chromaEnabled = o.optBoolean("chromaEnabled", false),
+            chromaSensitivity = o.optDouble("chromaSensitivity", 0.35).toFloat()
         )
     }
 }
@@ -458,7 +534,12 @@ data class EditorClip(
     val kfStartAlpha: Float = 1f,
     val kfEndAlpha: Float = 1f,
     val isFreezeFrame: Boolean = false,
-    val freezeImagePath: String? = null
+    val freezeImagePath: String? = null,
+    val opacity: Float = 1f,
+    val cropZoom: Float = 1f,
+    val kfEasing: EditorKeyframeEasing = EditorKeyframeEasing.LINEAR,
+    val reversePreview: Boolean = false,
+    val filterIdOverride: String? = null
 ) {
     val trimmedDurationMs: Long
         get() = ((trimEndMs - trimStartMs).coerceAtLeast(300L) / speed.coerceIn(0.2f, 4f)).toLong()
@@ -493,6 +574,11 @@ data class EditorClip(
         put("kfEndAlpha", kfEndAlpha)
         put("isFreezeFrame", isFreezeFrame)
         if (!freezeImagePath.isNullOrBlank()) put("freezeImagePath", freezeImagePath)
+        put("opacity", opacity)
+        put("cropZoom", cropZoom)
+        put("kfEasing", kfEasing.name)
+        put("reversePreview", reversePreview)
+        if (!filterIdOverride.isNullOrBlank()) put("filterIdOverride", filterIdOverride)
     }
 
     companion object {
@@ -525,7 +611,12 @@ data class EditorClip(
             kfStartAlpha = o.optDouble("kfStartAlpha", 1.0).toFloat(),
             kfEndAlpha = o.optDouble("kfEndAlpha", 1.0).toFloat(),
             isFreezeFrame = o.optBoolean("isFreezeFrame", false),
-            freezeImagePath = o.optString("freezeImagePath", "").takeIf { it.isNotBlank() }
+            freezeImagePath = o.optString("freezeImagePath", "").takeIf { it.isNotBlank() },
+            opacity = o.optDouble("opacity", 1.0).toFloat(),
+            cropZoom = o.optDouble("cropZoom", 1.0).toFloat(),
+            kfEasing = runCatching { EditorKeyframeEasing.valueOf(o.optString("kfEasing")) }.getOrDefault(EditorKeyframeEasing.LINEAR),
+            reversePreview = o.optBoolean("reversePreview", false),
+            filterIdOverride = o.optString("filterIdOverride", "").takeIf { it.isNotBlank() }
         )
     }
 }
@@ -807,7 +898,11 @@ object StudioPresets {
         EditorVisualEffectPreset("neon_edge", "Neon Pulse", true, 0xFFD500F9),
         EditorVisualEffectPreset("warm_haze", "Warm Haze", true, 0xFFFFB703),
         EditorVisualEffectPreset("shake_cam", "Beat Shake", true, 0xFFFF595E),
-        EditorVisualEffectPreset("strobe", "Flash Beat", true, 0xFFFFFFFF)
+        EditorVisualEffectPreset("strobe", "Flash Beat", true, 0xFFFFFFFF),
+        EditorVisualEffectPreset("crt_glow", "CRT Retro", true, 0xFF22E6FF),
+        EditorVisualEffectPreset("lens_flare", "Lens Flare", true, 0xFFFFD166),
+        EditorVisualEffectPreset("rgb_wave", "RGB Wave", true, 0xFFD83AFF),
+        EditorVisualEffectPreset("mirror_split", "Dual Glow", true, 0xFF1DB8FF)
     )
 
     val stickers: List<EditorStickerPreset> = listOf(

@@ -151,14 +151,28 @@ private fun configureYouTubeWebView(webView: WebView) {
         setSupportZoom(false)
         builtInZoomControls = false
         displayZoomControls = false
-        // Remove "; wv" token so YouTube serves full modern HTML5 mobile player instead of restricted WebView fallback
+        // Use a clean modern Android Chrome Mobile UA without "; wv" so YouTube serves the full home feed & HTML5 player
         val defaultUa = userAgentString.orEmpty()
-        if (defaultUa.contains("; wv")) {
-            userAgentString = defaultUa
+        val chromeMatch = Regex("Chrome/(\\d+)").find(defaultUa)
+        val chromeMajor = chromeMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        userAgentString = if (defaultUa.isNotBlank() && chromeMajor >= 108) {
+            defaultUa
                 .replace("; wv", "")
                 .replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
+                .trim()
+        } else {
+            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
+        }
+        loadsImagesAutomatically = true
+        blockNetworkImage = false
+        textZoom = 100
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            safeBrowsingEnabled = true
         }
     }
+    webView.overScrollMode = View.OVER_SCROLL_NEVER
+    webView.isFocusable = true
+    webView.isFocusableInTouchMode = true
 }
 
 private fun buildYouTubeEmbedHtml(videoId: String): String {
@@ -622,7 +636,8 @@ fun YouTubeCenterScreen(
     onPauseBackgroundMusic: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var webTargetUrl by remember { mutableStateOf("https://m.youtube.com/") }
+    val homeUrl = "https://m.youtube.com/?app=m&persist_app=1"
+    var webTargetUrl by remember { mutableStateOf(homeUrl) }
     var webNavToken by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -637,9 +652,9 @@ fun YouTubeCenterScreen(
         onSubmitSearch = { q ->
             val clean = q.trim()
             webTargetUrl = if (clean.isNotBlank()) {
-                "https://m.youtube.com/results?search_query=${Uri.encode(clean)}"
+                "https://m.youtube.com/results?search_query=${Uri.encode(clean)}&app=m&persist_app=1"
             } else {
-                "https://m.youtube.com/"
+                homeUrl
             }
             webNavToken++
         },

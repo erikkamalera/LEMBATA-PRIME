@@ -56,74 +56,73 @@ data class SeparationResult(
 }
 
 /**
- * High-quality on-device Vocal / Instrumental Separator using stereo Mid/Side decomposition,
- * 4th-order Butterworth crossover biquads (170 Hz sub-bass / 4.6 kHz air), and adaptive
- * center-coherence soft-masking with peak normalization (-1 dBFS) and dual WAV export.
+ * Studio-grade on-device Vocal / Instrumental Separator powered by:
+ * - 2048-pt Radix-2 Complex STFT (75% Hann overlap-add, ~21.5 Hz bin resolution @ 44.1 kHz)
+ * - Per-bin stereo Mid/Side energy dominance + inter-channel phase coherence Wiener masking
+ * - Temporal smoothing across frames to prevent watery "musical noise" artifacts
+ * - Frequency-shaped bass protection (<130 Hz stays in Music) & configurable consonant air (4.2-9 kHz)
+ * - Phase-exact complementary subtraction (Instrumental = Original - Vocal*atten)
+ * - Low-memory overlap-add directly into ShortArray stems (prevents OOM on long songs!)
  */
 object VocalSeparatorEngine {
 
-    private class Biquad(
-        var b0: Double = 1.0,
-        var b1: Double = 0.0,
-        var b2: Double = 0.0,
-        var a1: Double = 0.0,
-        var a2: Double = 0.0
-    ) {
-        private var z1 = 0.0
-        private var z2 = 0.0
+    private const val FFT_SIZE = 2048
+    private const val HOP_SIZE = 512 // 75% overlap (COLA with periodic Hann window)
+    private const val HALF_BINS = FFT_SIZE / 2 + 1
 
-        fun process(x: Double): Double {
-            val out = b0 * x + z1
-            z1 = b1 * x - a1 * out + z2
-            z2 = b2 * x - a2 * out
-            return out
+    private val hannWindow = DoubleArray(FFT_SIZE) { i ->
+        0.5 * (1.0 - cos(2.0 * PI * i / FFT_SIZE))
+    }
+
+    // In-place iterative Cooley-Tukey Radix-2 FFT
+    private fun fft(re: DoubleArray, im: DoubleArray, inverse: Boolean) {
+        val n = re.size
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while ((j and bit) != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
+            j = j xor bit
+            if (i < j) {
+                val tr = re[i]; re[i] = re[j]; re[j] = tr
+                val ti = im[i]; im[i] = im[j]; im[j] = ti
+            }
         }
-
-        companion object {
-            fun lowPass(freq: Double, sr: Double, q: Double = 0.7071): Biquad {
-                val w0 = 2.0 * PI * freq / sr
-                val cw = cos(w0)
-                val sw = sin(w0)
-                val alpha = sw / (2.0 * q)
-                val a0 = 1.0 + alpha
-                return Biquad(
-                    b0 = ((1.0 - cw) / 2.0) / a0,
-                    b1 = (1.0 - cw) / a0,
-                    b2 = ((1.0 - cw) / 2.0) / a0,
-                    a1 = (-2.0 * cw) / a0,
-                    a2 = (1.0 - alpha) / a0
-                )
+        var len = 2
+        val sign = if (inverse) 2.0 * PI else -2.0 * PI
+        while (len <= n) {
+            val half = len shr 1
+            val ang = sign / len
+            val wStepRe = cos(ang)
+            val wStepIm = sin(ang)
+            var i = 0
+            while (i < n) {
+                var wRe = 1.0
+                var wIm = 0.0
+                for (k in 0 until half) {
+                    val u = i + k
+                    val v = u + half
+                    val tRe = re[v] * wRe - im[v] * wIm
+                    val tIm = re[v] * wIm + im[v] * wRe
+                    re[v] = re[u] - tRe
+                    im[v] = im[u] - tIm
+                    re[u] += tRe
+                    im[u] += tIm
+                    val nextWRe = wRe * wStepRe - wIm * wStepIm
+                    wIm = wRe * wStepIm + wIm * wStepRe
+                    wRe = nextWRe
+                }
+                i += len
             }
-
-            fun highPass(freq: Double, sr: Double, q: Double = 0.7071): Biquad {
-                val w0 = 2.0 * PI * freq / sr
-                val cw = cos(w0)
-                val sw = sin(w0)
-                val alpha = sw / (2.0 * q)
-                val a0 = 1.0 + alpha
-                return Biquad(
-                    b0 = ((1.0 + cw) / 2.0) / a0,
-                    b1 = (-(1.0 + cw)) / a0,
-                    b2 = ((1.0 + cw) / 2.0) / a0,
-                    a1 = (-2.0 * cw) / a0,
-                    a2 = (1.0 - alpha) / a0
-                )
-            }
-
-            fun peaking(freq: Double, sr: Double, gainDb: Double, q: Double = 1.1): Biquad {
-                val a = Math.pow(10.0, gainDb / 40.0)
-                val w0 = 2.0 * PI * freq / sr
-                val cw = cos(w0)
-                val sw = sin(w0)
-                val alpha = sw / (2.0 * q)
-                val a0 = 1.0 + alpha / a
-                return Biquad(
-                    b0 = (1.0 + alpha * a) / a0,
-                    b1 = (-2.0 * cw) / a0,
-                    b2 = (1.0 - alpha * a) / a0,
-                    a1 = (-2.0 * cw) / a0,
-                    a2 = (1.0 - alpha / a) / a0
-                )
+            len = len shl 1
+        }
+        if (inverse) {
+            val invN = 1.0 / n
+            for (i in 0 until n) {
+                re[i] *= invN
+                im[i] *= invN
             }
         }
     }
@@ -133,7 +132,7 @@ object VocalSeparatorEngine {
         uriString: String,
         title: String,
         mode: SeparationMode,
-        isolationStrength: Float = 0.82f, // 0.4..1.0
+        isolationStrength: Float = 0.84f, // 0.4..1.0
         airPreserve: Float = 0.35f,       // 0.0..1.0 sibilance/consonant clarity
         onProgress: (Float, String) -> Unit = { _, _ -> }
     ): Result<SeparationResult> = withContext(Dispatchers.Default) {
@@ -143,8 +142,8 @@ object VocalSeparatorEngine {
                 context = context,
                 uriString = uriString,
                 title = title,
-                maxSeconds = 240,
-                onProgress = { p -> onProgress(0.04f + p * 0.34f, "Mendekode waveform stereo...") }
+                maxSeconds = 210,
+                onProgress = { p -> onProgress(0.04f + p * 0.30f, "Mendekode waveform stereo...") }
             ).getOrElse { return@withContext Result.failure(it) }
 
             val sr = decoded.sampleRate.toDouble()
@@ -152,148 +151,246 @@ object VocalSeparatorEngine {
             val src = decoded.pcm
             val strength = isolationStrength.coerceIn(0.35f, 1.0f).toDouble()
             val air = airPreserve.coerceIn(0f, 1f).toDouble()
+            val binHz = sr / FFT_SIZE.toDouble()
 
-            val vocalFloatL = FloatArray(totalFrames)
-            val vocalFloatR = FloatArray(totalFrames)
-            val instFloatL = FloatArray(totalFrames)
-            val instFloatR = FloatArray(totalFrames)
+            val vocalOut = ShortArray(totalFrames * 2)
+            val instOut = ShortArray(totalFrames * 2)
 
-            val lowCutFreq = when (mode) {
-                SeparationMode.STUDIO_BALANCED -> 165.0
-                SeparationMode.VOCAL_FOCUS -> 205.0
-                SeparationMode.KARAOKE_PRO -> 145.0
+            // Reusable STFT scratch buffers (tiny RAM footprint!)
+            val reL = DoubleArray(FFT_SIZE)
+            val imL = DoubleArray(FFT_SIZE)
+            val reR = DoubleArray(FFT_SIZE)
+            val imR = DoubleArray(FFT_SIZE)
+            val vocReL = DoubleArray(FFT_SIZE)
+            val vocImL = DoubleArray(FFT_SIZE)
+            val vocReR = DoubleArray(FFT_SIZE)
+            val vocImR = DoubleArray(FFT_SIZE)
+            val prevMask = DoubleArray(HALF_BINS)
+            val prevMagM = DoubleArray(HALF_BINS)
+            val prevMagS = DoubleArray(HALF_BINS)
+
+            // Rolling overlap-add ring buffers (just 2 * FFT_SIZE samples!)
+            val olaVocL = DoubleArray(FFT_SIZE)
+            val olaVocR = DoubleArray(FFT_SIZE)
+            val olaWin = DoubleArray(FFT_SIZE)
+
+            val lowCutHz = when (mode) {
+                SeparationMode.STUDIO_BALANCED -> 135.0
+                SeparationMode.VOCAL_FOCUS -> 165.0
+                SeparationMode.KARAOKE_PRO -> 120.0
             }
-            val highCutFreq = when (mode) {
-                SeparationMode.STUDIO_BALANCED -> 4600.0
-                SeparationMode.VOCAL_FOCUS -> 4200.0
-                SeparationMode.KARAOKE_PRO -> 5200.0
+            val highCutHz = when (mode) {
+                SeparationMode.STUDIO_BALANCED -> 4800.0
+                SeparationMode.VOCAL_FOCUS -> 4500.0
+                SeparationMode.KARAOKE_PRO -> 5600.0
             }
-
-            // 4th-order cascaded crossover biquads on Mid & Side for phase-clean separation
-            val midLow1 = Biquad.lowPass(lowCutFreq, sr)
-            val midLow2 = Biquad.lowPass(lowCutFreq, sr)
-            val midHigh1 = Biquad.highPass(highCutFreq, sr)
-            val midHigh2 = Biquad.highPass(highCutFreq, sr)
-
-            val sideBandHp = Biquad.highPass(lowCutFreq, sr)
-            val sideBandLp = Biquad.lowPass(highCutFreq, sr)
-
-            // Vocal presence polish (subtle warmth/clarity)
-            val vocPresence = Biquad.peaking(2400.0, sr, gainDb = if (mode == SeparationMode.VOCAL_FOCUS) 2.2 else 1.2, q = 0.9)
-            val vocRumble = Biquad.highPass(if (mode == SeparationMode.VOCAL_FOCUS) 115.0 else 90.0, sr)
-            val vocDeEss = Biquad.lowPass(8200.0, sr)
-
-            // Smooth center-coherence envelope followers
-            val attackCoeff = Math.exp(-1.0 / (sr * 0.005))
-            val releaseCoeff = Math.exp(-1.0 / (sr * 0.065))
-            var envMid = 0.0
-            var envSide = 0.0
-            var smoothMask = 0.5
-
-            val maskPower = when (mode) {
-                SeparationMode.STUDIO_BALANCED -> 1.35 + strength * 0.65
-                SeparationMode.VOCAL_FOCUS -> 1.85 + strength * 1.15
-                SeparationMode.KARAOKE_PRO -> 1.15 + strength * 0.70
+            val maskSharpness = when (mode) {
+                SeparationMode.STUDIO_BALANCED -> 1.55 + strength * 0.95
+                SeparationMode.VOCAL_FOCUS -> 2.15 + strength * 1.45
+                SeparationMode.KARAOKE_PRO -> 1.15 + strength * 0.85
             }
-            val instMidAtten = when (mode) {
-                SeparationMode.STUDIO_BALANCED -> 0.88 * strength
-                SeparationMode.VOCAL_FOCUS -> 0.78 * strength
-                SeparationMode.KARAOKE_PRO -> 0.98 * strength
+            val subSubtract = when (mode) {
+                SeparationMode.STUDIO_BALANCED -> 0.94 * strength
+                SeparationMode.VOCAL_FOCUS -> 0.82 * strength
+                SeparationMode.KARAOKE_PRO -> 1.00 * strength.coerceAtLeast(0.85)
             }
 
+            // Precompute smooth per-bin frequency weighting curve
+            val bandWeight = DoubleArray(HALF_BINS) { k ->
+                val f = k * binHz
+                when {
+                    f < lowCutHz * 0.65 -> 0.0
+                    f < lowCutHz -> {
+                        val t = (f - lowCutHz * 0.65) / (lowCutHz * 0.35)
+                        0.5 * (1.0 - cos(PI * t))
+                    }
+                    f <= highCutHz -> 1.0
+                    f < 10500.0 -> {
+                        val t = (f - highCutHz) / (10500.0 - highCutHz)
+                        val falloff = 0.5 * (1.0 + cos(PI * t))
+                        // Retain crisp consonant air proportional to airPreserve
+                        falloff * (0.28 + air * 0.72) + (1.0 - falloff) * (air * 0.25)
+                    }
+                    else -> air * 0.12
+                }
+            }
+
+            // Mono fallback: pre-emphasis weight toward vocal formant range (220 Hz - 3.6 kHz)
+            val monoBandWeight = DoubleArray(HALF_BINS) { k ->
+                val f = k * binHz
+                when {
+                    f < 140.0 -> 0.0
+                    f < 260.0 -> (f - 140.0) / 120.0
+                    f <= 3600.0 -> 1.0
+                    f < 6500.0 -> (1.0 - (f - 3600.0) / 2900.0) * (0.35 + air * 0.65)
+                    else -> air * 0.15
+                }
+            }
+
+            val totalHops = max(1, (totalFrames + HOP_SIZE - 1) / HOP_SIZE)
+            val reportInterval = max(1, totalHops / 35)
             var vocPeak = 0.0001
             var instPeak = 0.0001
-            val reportInterval = max(1, totalFrames / 40)
 
-            onProgress(0.40f, if (decoded.isStereoSource) "Memisahkan vokal Mid/Side & crossover..." else "Mengisolasi pita vokal (sumber mono)...")
+            // COLA normalization factor for 75% overlapping Hann analysis + Hann synthesis
+            // sum_m w^2[n - m*H] = 1.5 for periodic Hann with H = N/4
+            val colaInv = 1.0 / 1.5
 
-            for (i in 0 until totalFrames) {
-                if (i % reportInterval == 0) {
+            onProgress(0.36f, if (decoded.isStereoSource) "Analisis spektral STFT 2048-pt..." else "Filter harmonik vokal (sumber mono)...")
+
+            var writePos = 0
+            for (hopIdx in 0..totalHops + 3) {
+                if (hopIdx % reportInterval == 0) {
                     if (!currentCoroutineContext().isActive) {
                         return@withContext Result.failure(IllegalStateException("Dibatalkan"))
                     }
-                    onProgress(0.40f + (i.toFloat() / totalFrames) * 0.42f, "Memproses stem vokal & instrumen...")
+                    val p = (hopIdx.toFloat() / (totalHops + 3)).coerceIn(0f, 1f)
+                    onProgress(0.36f + p * 0.46f, "Memisahkan spektrum vokal & instrumen...")
                 }
 
-                val l = src[i * 2] / 32768.0
-                val r = src[i * 2 + 1] / 32768.0
-
-                val mid = 0.5 * (l + r)
-                val side = 0.5 * (l - r)
-
-                // Split Mid into sub-bass (<170Hz), vocal band, and air (>4.6kHz)
-                val midLow = midLow2.process(midLow1.process(mid))
-                val midAir = midHigh2.process(midHigh1.process(mid))
-                val midVocBand = mid - midLow - midAir
-
-                val vocSampleL: Double
-                val vocSampleR: Double
-                val instSampleL: Double
-                val instSampleR: Double
-
-                if (decoded.isStereoSource) {
-                    val sideBand = sideBandLp.process(sideBandHp.process(side))
-                    val absM = abs(midVocBand)
-                    val absS = abs(sideBand)
-                    envMid = if (absM > envMid) attackCoeff * envMid + (1 - attackCoeff) * absM else releaseCoeff * envMid + (1 - releaseCoeff) * absM
-                    envSide = if (absS > envSide) attackCoeff * envSide + (1 - attackCoeff) * absS else releaseCoeff * envSide + (1 - releaseCoeff) * absS
-
-                    // Wiener-like center coherence mask: 1 = dead center vocal, 0 = panned stereo instruments
-                    val denom = envMid * envMid + envSide * envSide + 1e-9
-                    val coherence = ((envMid * envMid - 0.65 * envSide * envSide) / denom).coerceIn(0.0, 1.0)
-                    val rawMask = Math.pow(coherence, maskPower).coerceIn(0.0, 1.0)
-                    smoothMask = 0.96 * smoothMask + 0.04 * rawMask
-
-                    // Vocal stem: center-isolated vocal band + optional subtle consonant air
-                    val airSend = midAir * smoothMask * air * 0.65
-                    val vocMonoRaw = midVocBand * smoothMask + airSend
-                    val vocPolished = vocDeEss.process(vocPresence.process(vocRumble.process(vocMonoRaw)))
-                    // Slight stereo micro-ambience from side keeps voice natural, not dry/robotic
-                    val vocHalo = sideBand * (if (mode == SeparationMode.VOCAL_FOCUS) 0.02 else 0.06)
-                    vocSampleL = vocPolished + vocHalo
-                    vocSampleR = vocPolished - vocHalo
-
-                    // Instrumental stem: full intact sub-bass + intact stereo sides + attenuated vocal center + air
-                    val remainingMid = midVocBand * (1.0 - smoothMask * instMidAtten)
-                    val remainingAir = midAir * (1.0 - smoothMask * air * 0.45)
-                    val instMidOut = midLow + remainingMid + remainingAir
-                    // Gentle stereo widening keeps backing full in karaoke mode
-                    val sideGain = if (mode == SeparationMode.KARAOKE_PRO) 1.12 else 1.04
-                    instSampleL = instMidOut + side * sideGain
-                    instSampleR = instMidOut - side * sideGain
-                } else {
-                    // Mono fallback: crisp formant band-pass vs complementary residual
-                    val vocMono = vocDeEss.process(vocPresence.process(vocRumble.process(midVocBand * 0.95 + midAir * air * 0.35)))
-                    vocSampleL = vocMono
-                    vocSampleR = vocMono
-                    val instMono = midLow + midAir * (1.0 - air * 0.25) + midVocBand * (1.0 - 0.72 * strength)
-                    instSampleL = instMono
-                    instSampleR = instMono
+                val frameStart = hopIdx * HOP_SIZE - (FFT_SIZE / 2)
+                for (i in 0 until FFT_SIZE) {
+                    val idx = frameStart + i
+                    val w = hannWindow[i]
+                    if (idx in 0 until totalFrames) {
+                        reL[i] = (src[idx * 2] / 32768.0) * w
+                        reR[i] = (src[idx * 2 + 1] / 32768.0) * w
+                    } else {
+                        reL[i] = 0.0
+                        reR[i] = 0.0
+                    }
+                    imL[i] = 0.0
+                    imR[i] = 0.0
                 }
 
-                vocalFloatL[i] = vocSampleL.toFloat()
-                vocalFloatR[i] = vocSampleR.toFloat()
-                instFloatL[i] = instSampleL.toFloat()
-                instFloatR[i] = instSampleR.toFloat()
+                fft(reL, imL, inverse = false)
+                fft(reR, imR, inverse = false)
 
-                val vp = max(abs(vocSampleL), abs(vocSampleR))
-                if (vp > vocPeak) vocPeak = vp
-                val ip = max(abs(instSampleL), abs(instSampleR))
-                if (ip > instPeak) instPeak = ip
+                for (k in 0 until HALF_BINS) {
+                    val lr = reL[k]; val li = imL[k]
+                    val rr = reR[k]; val ri = imR[k]
+
+                    val mr = 0.5 * (lr + rr); val mi = 0.5 * (li + ri)
+                    val srBin = 0.5 * (lr - rr); val siBin = 0.5 * (li - ri)
+
+                    val rawMask: Double
+                    if (decoded.isStereoSource) {
+                        val magM = sqrt(mr * mr + mi * mi)
+                        val magS = sqrt(srBin * srBin + siBin * siBin)
+                        // Light temporal smoothing on magnitudes reduces musical noise
+                        val smM = 0.70 * magM + 0.30 * prevMagM[k]
+                        val smS = 0.70 * magS + 0.30 * prevMagS[k]
+                        prevMagM[k] = smM
+                        prevMagS[k] = smS
+
+                        val m2 = smM * smM
+                        val s2 = smS * smS
+                        // Inter-channel phase coherence: +1 for centered voice, <=0 for wide stereo instruments/reverb
+                        val magL = sqrt(lr * lr + li * li)
+                        val magR = sqrt(rr * rr + ri * ri)
+                        val phaseCoh = ((lr * rr + li * ri) / (magL * magR + 1e-10)).coerceIn(0.0, 1.0)
+
+                        // Center dominance Wiener-like mask combined with phase coherence
+                        val msDominance = ((m2 - 0.85 * s2) / (m2 + s2 + 1e-10)).coerceIn(0.0, 1.0)
+                        val combined = msDominance * (0.35 + 0.65 * phaseCoh)
+                        val sharpened = Math.pow(combined, maskSharpness) * bandWeight[k]
+                        rawMask = sharpened.coerceIn(0.0, 1.0)
+                    } else {
+                        // Mono source: spectral prominence vs local neighbor energy isolates voice harmonics from broadband drums
+                        val magM = sqrt(mr * mr + mi * mi)
+                        val prevK = if (k > 0) sqrt(reL[k - 1] * reL[k - 1] + imL[k - 1] * imL[k - 1]) else magM
+                        val nextK = if (k < HALF_BINS - 1) sqrt(reL[k + 1] * reL[k + 1] + imL[k + 1] * imL[k + 1]) else magM
+                        val avgNeighbor = 0.5 * (prevK + nextK) + 1e-9
+                        val peakRatio = (magM / avgNeighbor).coerceIn(0.0, 2.5)
+                        val harmonicity = ((peakRatio - 0.78) / 0.85).coerceIn(0.0, 1.0)
+                        val softMono = (0.35 + 0.65 * harmonicity) * monoBandWeight[k]
+                        rawMask = (softMono * (0.72 + 0.28 * strength)).coerceIn(0.0, 1.0)
+                    }
+
+                    // Asymmetric temporal mask smoothing: fast attack on vocal entries, gentle release
+                    val mask = if (rawMask > prevMask[k]) {
+                        0.68 * rawMask + 0.32 * prevMask[k]
+                    } else {
+                        0.46 * rawMask + 0.54 * prevMask[k]
+                    }
+                    prevMask[k] = mask
+
+                    // Slight vocal presence sheen (+1 dB) & clean center-isolation
+                    val f = k * binHz
+                    val vGain = mask * if (f in 1200.0..3800.0 && mode == SeparationMode.VOCAL_FOCUS) 1.14 else 1.0
+                    // Keep minimal stereo ambience on vocal in Balanced mode so it sounds silky, not metallic
+                    val halo = if (decoded.isStereoSource && mode != SeparationMode.VOCAL_FOCUS) 0.04 * mask else 0.0
+
+                    val vLr = mr * vGain + srBin * halo
+                    val vLi = mi * vGain + siBin * halo
+                    val vRr = mr * vGain - srBin * halo
+                    val vRi = mi * vGain - siBin * halo
+
+                    vocReL[k] = vLr; vocImL[k] = vLi
+                    vocReR[k] = vRr; vocImR[k] = vRi
+                    if (k in 1 until FFT_SIZE / 2) {
+                        val sym = FFT_SIZE - k
+                        vocReL[sym] = vLr; vocImL[sym] = -vLi
+                        vocReR[sym] = vRr; vocImR[sym] = -vRi
+                    }
+                }
+
+                fft(vocReL, vocImL, inverse = true)
+                fft(vocReR, vocImR, inverse = true)
+
+                for (i in 0 until FFT_SIZE) {
+                    val w = hannWindow[i]
+                    olaVocL[i] += vocReL[i] * w
+                    olaVocR[i] += vocReR[i] * w
+                    olaWin[i] += w * w
+                }
+
+                // Drain finalized HOP_SIZE samples out of ring buffer directly into ShortArrays
+                val drainStart = hopIdx * HOP_SIZE - (FFT_SIZE / 2)
+                for (i in 0 until HOP_SIZE) {
+                    val outIdx = drainStart + i
+                    if (outIdx in 0 until totalFrames) {
+                        val norm = if (olaWin[i] > 0.25) 1.0 / olaWin[i] else colaInv
+                        val vL = olaVocL[i] * norm
+                        val vR = olaVocR[i] * norm
+                        val origL = src[outIdx * 2] / 32768.0
+                        val origR = src[outIdx * 2 + 1] / 32768.0
+                        // Complementary phase-exact subtraction for clean Karaoke / Instrumental!
+                        val iL = origL - vL * subSubtract
+                        val iR = origR - vR * subSubtract
+
+                        val vp = max(abs(vL), abs(vR))
+                        if (vp > vocPeak) vocPeak = vp
+                        val ip = max(abs(iL), abs(iR))
+                        if (ip > instPeak) instPeak = ip
+
+                        vocalOut[outIdx * 2] = AudioPcmDecoder.softLimit(vL)
+                        vocalOut[outIdx * 2 + 1] = AudioPcmDecoder.softLimit(vR)
+                        instOut[outIdx * 2] = AudioPcmDecoder.softLimit(iL)
+                        instOut[outIdx * 2 + 1] = AudioPcmDecoder.softLimit(iR)
+                        writePos = outIdx + 1
+                    }
+                }
+
+                // Shift ring buffer left by HOP_SIZE
+                System.arraycopy(olaVocL, HOP_SIZE, olaVocL, 0, FFT_SIZE - HOP_SIZE)
+                System.arraycopy(olaVocR, HOP_SIZE, olaVocR, 0, FFT_SIZE - HOP_SIZE)
+                System.arraycopy(olaWin, HOP_SIZE, olaWin, 0, FFT_SIZE - HOP_SIZE)
+                for (i in FFT_SIZE - HOP_SIZE until FFT_SIZE) {
+                    olaVocL[i] = 0.0
+                    olaVocR[i] = 0.0
+                    olaWin[i] = 0.0
+                }
             }
 
             onProgress(0.84f, "Normalisasi -1 dBFS & ekspor WAV...")
-            // Normalize each stem cleanly to -1 dBFS (0.891) without excessive boost of silence
-            val vocGain = (0.891 / vocPeak).coerceIn(0.4, 3.2)
-            val instGain = (0.891 / instPeak).coerceIn(0.4, 2.2)
-
-            val vocalPcm = ShortArray(totalFrames * 2)
-            val instPcm = ShortArray(totalFrames * 2)
-            for (i in 0 until totalFrames) {
-                vocalPcm[i * 2] = AudioPcmDecoder.softLimit(vocalFloatL[i] * vocGain)
-                vocalPcm[i * 2 + 1] = AudioPcmDecoder.softLimit(vocalFloatR[i] * vocGain)
-                instPcm[i * 2] = AudioPcmDecoder.softLimit(instFloatL[i] * instGain)
-                instPcm[i * 2 + 1] = AudioPcmDecoder.softLimit(instFloatR[i] * instGain)
+            val vocNorm = (0.89 / vocPeak).coerceIn(0.65, 3.6)
+            val instNorm = (0.89 / instPeak).coerceIn(0.65, 2.0)
+            if (abs(vocNorm - 1.0) > 0.06 || abs(instNorm - 1.0) > 0.06) {
+                for (i in 0 until totalFrames * 2) {
+                    vocalOut[i] = AudioPcmDecoder.softLimit((vocalOut[i] / 32768.0) * vocNorm)
+                    instOut[i] = AudioPcmDecoder.softLimit((instOut[i] / 32768.0) * instNorm)
+                }
             }
 
             val baseClean = title
@@ -308,7 +405,7 @@ object VocalSeparatorEngine {
             onProgress(0.90f, "Menyimpan file Vokal & Instrumental...")
             val (vocalUri, vocalName) = AudioPcmDecoder.saveStereoWav(
                 context = context,
-                pcmInterleaved = vocalPcm,
+                pcmInterleaved = vocalOut,
                 totalFrames = totalFrames,
                 fileName = "${baseClean}_${stamp}_VOCAL.wav",
                 subFolder = "LEMBATA_STEMS",
@@ -318,7 +415,7 @@ object VocalSeparatorEngine {
 
             val (instUri, instName) = AudioPcmDecoder.saveStereoWav(
                 context = context,
-                pcmInterleaved = instPcm,
+                pcmInterleaved = instOut,
                 totalFrames = totalFrames,
                 fileName = "${baseClean}_${stamp}_INSTRUMENTAL.wav",
                 subFolder = "LEMBATA_STEMS",
@@ -339,13 +436,15 @@ object VocalSeparatorEngine {
                     instrumentalUri = instUri,
                     instrumentalFileName = instName,
                     originalPcm = src,
-                    vocalPcm = vocalPcm,
-                    instrumentalPcm = instPcm,
+                    vocalPcm = vocalOut,
+                    instrumentalPcm = instOut,
                     totalFrames = totalFrames,
-                    vocalWaveform = AudioPcmDecoder.buildWaveform(vocalPcm, totalFrames, 64),
-                    instrumentalWaveform = AudioPcmDecoder.buildWaveform(instPcm, totalFrames, 64)
+                    vocalWaveform = AudioPcmDecoder.buildWaveform(vocalOut, totalFrames, 64),
+                    instrumentalWaveform = AudioPcmDecoder.buildWaveform(instOut, totalFrames, 64)
                 )
             )
+        } catch (oom: OutOfMemoryError) {
+            Result.failure(IllegalStateException("Memori perangkat tidak cukup untuk lagu sebesar ini. Coba lagu berdurasi lebih pendek (< 3 menit)."))
         } catch (t: Throwable) {
             Result.failure(t)
         }

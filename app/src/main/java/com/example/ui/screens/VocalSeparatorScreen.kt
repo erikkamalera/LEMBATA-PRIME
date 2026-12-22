@@ -81,11 +81,11 @@ import com.example.ui.theme.LocalLembataColors
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val SepBg = Color(0xFF0A0E16)
-private val SepCard = Color(0xFF131A26)
-private val SepElevated = Color(0xFF1B2433)
-private val VocalViolet = Color(0xFFA97BFF)
-private val InstCyan = Color(0xFF2ED3B7)
+private val SepBg = Color(0xFF040720)
+private val SepCard = Color(0xFF091347)
+private val SepElevated = Color(0xFF0F1C5E)
+private val VocalViolet = Color(0xFFD83AFF)
+private val InstCyan = Color(0xFF22E6FF)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,9 +130,17 @@ fun VocalSeparatorScreen(
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
             var name = "Audio Pilihan"
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) name = c.getString(0) ?: name
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) name = c.getString(0) ?: name
+                }
             }
             selectedUri = uri.toString()
             selectedTitle = name
@@ -189,7 +197,7 @@ fun VocalSeparatorScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0A0B14), SepBg, Color(0xFF0E1420))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF060B32), Color(0xFF0B1752), Color(0xFF040720))))
     ) {
         // Header
         Row(
@@ -215,7 +223,7 @@ fun VocalSeparatorScreen(
                     color = Color.White
                 )
                 Text(
-                    "Mid/Side + 4th-Order Crossover • WAV 44.1 kHz",
+                    "STFT Spectral FFT 2048-pt • WAV 44.1 kHz",
                     style = MaterialTheme.typography.labelSmall,
                     color = VocalViolet
                 )
@@ -397,7 +405,7 @@ fun VocalSeparatorScreen(
                 if (!sep.isStereoSource) {
                     Surface(modifier = Modifier.fillMaxWidth(), color = Color(0xFF332610), shape = RoundedCornerShape(14.dp)) {
                         Text(
-                            "Catatan: File sumber terdeteksi mono. Pemisahan menggunakan filter pita vokal (165 Hz–4.6 kHz).",
+                            "Catatan: File sumber terdeteksi mono. Pemisahan menggunakan filter harmonik spektral STFT (140 Hz–3.6 kHz).",
                             color = Color(0xFFFFD180),
                             fontSize = 12.sp,
                             modifier = Modifier.padding(12.dp)

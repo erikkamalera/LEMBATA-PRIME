@@ -91,7 +91,7 @@ fun LuxuryTopBar(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
-                    tint = ext.goldAccent
+                    tint = if (ext.isDark) Color.White else ext.goldAccent
                 )
             }
             Spacer(Modifier.width(4.dp))
@@ -99,7 +99,11 @@ fun LuxuryTopBar(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 20.sp),
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.6.sp
+                ),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -108,7 +112,7 @@ fun LuxuryTopBar(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (ext.isDark) Color(0xFFAEC0F0) else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -125,31 +129,52 @@ fun WhaleBrandHeader(modifier: Modifier = Modifier) {
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_launcher_whale),
-            contentDescription = "LEMBATA PRIME whale emblem",
+        Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(44.dp)
                 .clip(CircleShape)
-                .border(1.dp, ext.goldAccent.copy(alpha = 0.6f), CircleShape),
-            contentScale = ContentScale.Crop
-        )
+                .background(
+                    Brush.radialGradient(
+                        listOf(ext.neonMagenta.copy(alpha = 0.45f), ext.electricBlue.copy(alpha = 0.2f), Color.Transparent)
+                    )
+                )
+                .padding(2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_launcher_whale),
+                contentDescription = "LEMBATA PRIME emblem",
+                modifier = Modifier
+                    .size(39.dp)
+                    .clip(CircleShape)
+                    .border(
+                        1.8.dp,
+                        Brush.linearGradient(listOf(ext.champagne, ext.electricBlue, ext.neonMagenta)),
+                        CircleShape
+                    ),
+                contentScale = ContentScale.Crop
+            )
+        }
         Spacer(Modifier.width(10.dp))
         Column {
             Text(
                 text = "LEMBATA PRIME",
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
-                    letterSpacing = 1.6.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                    fontSize = 16.sp
                 ),
-                color = ext.goldAccent,
+                color = if (ext.isDark) Color.White else ext.goldAccent,
                 maxLines = 1
             )
             Text(
-                text = "ONE APP. EVERY MEDIA. PURE EXPERIENCE.",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, letterSpacing = 0.9.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "Play • Watch • Enjoy",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.4.sp
+                ),
+                color = if (ext.isDark) Color(0xFFB5C7F7) else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -176,27 +201,31 @@ fun LuxuryEmptyState(
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .size(76.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(ext.goldAccent.copy(alpha = 0.22f), Color.Transparent)
+                        listOf(ext.neonMagenta.copy(alpha = 0.28f), ext.electricBlue.copy(alpha = 0.14f), Color.Transparent)
                     )
                 )
-                .border(1.dp, ext.goldAccent.copy(alpha = 0.35f), CircleShape),
+                .border(
+                    1.5.dp,
+                    Brush.linearGradient(listOf(ext.champagne, ext.neonMagenta)),
+                    CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = ext.goldAccent,
-                modifier = Modifier.size(32.dp)
+                tint = ext.champagne,
+                modifier = Modifier.size(34.dp)
             )
         }
         Spacer(Modifier.height(16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
@@ -211,10 +240,11 @@ fun LuxuryEmptyState(
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onAction,
+                shape = RoundedCornerShape(99.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                 modifier = Modifier.testTag("empty_state_action_button")
             ) {
-                Text(actionLabel, color = MaterialTheme.colorScheme.onPrimary)
+                Text(actionLabel, color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -238,15 +268,31 @@ fun MiniMusicPlayerBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .border(1.dp, ext.goldAccent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .border(
+                1.1.dp,
+                Brush.horizontalGradient(
+                    listOf(ext.neonMagenta.copy(alpha = 0.65f), ext.electricBlue.copy(alpha = 0.65f))
+                ),
+                RoundedCornerShape(26.dp)
+            )
+            .clip(RoundedCornerShape(26.dp))
             .clickable(onClick = onOpenPlayer)
             .testTag("mini_music_player_bar"),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp
+        color = Color.Transparent,
+        tonalElevation = 4.dp
     ) {
-        Column {
+        Column(
+            modifier = Modifier.background(
+                if (ext.isDark) {
+                    Brush.horizontalGradient(
+                        listOf(Color(0xE81C165A), Color(0xE810246B), Color(0xE8171352))
+                    )
+                } else {
+                    Brush.horizontalGradient(listOf(Color(0xF5EBF1FF), Color(0xF5F5F0FF)))
+                }
+            )
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,56 +301,94 @@ fun MiniMusicPlayerBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ext.goldAccent.copy(alpha = 0.16f)),
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(listOf(ext.neonMagenta, ext.electricBlue))
+                        )
+                        .padding(2.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (musicState.isPlaying) {
-                        AudioVisualizerBars(barCount = 4, barColor = ext.goldAccent, maxHeight = 20.dp)
-                    } else {
-                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = ext.goldAccent)
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0A1242)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (musicState.isPlaying) {
+                            AudioVisualizerBars(barCount = 4, barColor = ext.champagne, maxHeight = 18.dp)
+                        } else {
+                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (ext.isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = track.artist.ifBlank { "Unknown Artist" },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (ext.isDark) Color(0xFFB5C7F7) else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(onClick = onTogglePlay, modifier = Modifier.testTag("mini_player_play_pause")) {
-                    Icon(
-                        imageVector = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (musicState.isPlaying) "Pause" else "Play",
-                        tint = ext.goldAccent
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(listOf(Color(0xFF28C3FF), Color(0xFF126BFF)))
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (musicState.isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
                 IconButton(onClick = onNext, modifier = Modifier.testTag("mini_player_next")) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "Next track", tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        Icons.Default.SkipNext,
+                        contentDescription = "Next track",
+                        tint = if (ext.isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 IconButton(onClick = onClose, modifier = Modifier.testTag("mini_player_close")) {
-                    Icon(Icons.Default.Close, contentDescription = "Close mini player", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Close mini player",
+                        tint = if (ext.isDark) Color(0xFFAEC0F0) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
-            LinearProgressIndicator(
-                progress = { progress },
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp),
-                color = ext.goldAccent,
-                trackColor = ext.borderSubtle
-            )
+                    .height(2.5.dp)
+                    .background(Color.White.copy(alpha = 0.12f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(2.5.dp)
+                        .background(
+                            Brush.horizontalGradient(listOf(ext.neonMagenta, ext.electricBlue, ext.champagne))
+                        )
+                )
+            }
         }
     }
 }
@@ -317,6 +401,7 @@ fun AudioVisualizerBars(
     modifier: Modifier = Modifier
 ) {
     val transition = rememberInfiniteTransition(label = "visualizer")
+    val ext = LocalLembataColors.current
     Row(
         modifier = modifier.height(maxHeight),
         verticalAlignment = Alignment.Bottom,
@@ -324,20 +409,29 @@ fun AudioVisualizerBars(
     ) {
         repeat(barCount) { idx ->
             val phase by transition.animateFloat(
-                initialValue = 0.2f,
+                initialValue = 0.22f,
                 targetValue = 1.0f,
                 animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 360 + (idx % 5) * 110, easing = LinearEasing),
+                    animation = tween(durationMillis = 320 + (idx % 6) * 95, easing = LinearEasing),
                     repeatMode = RepeatMode.Reverse
                 ),
                 label = "bar_$idx"
             )
+            val ratio = if (barCount > 1) idx.toFloat() / (barCount - 1) else 0.5f
+            val tint = when {
+                barCount <= 5 -> barColor
+                ratio < 0.35f -> ext.neonMagenta
+                ratio < 0.7f -> ext.electricBlue
+                else -> ext.champagne
+            }
             Box(
                 modifier = Modifier
                     .width(4.dp)
                     .height(maxHeight * phase)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(barColor)
+                    .background(
+                        Brush.verticalGradient(listOf(tint, ext.neonPurple.copy(alpha = 0.7f)))
+                    )
             )
         }
     }

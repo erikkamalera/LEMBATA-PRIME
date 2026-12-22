@@ -382,14 +382,8 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
         }
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            // Full-screen atmospheric Lamalera fisherman whale-hunting ocean background
+            // Luminous cosmic royal-navy aura backdrop matching the Neon Glass reference theme
             if (!isFullScreenMedia) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_lamalera_whale_bg_1797646591919),
-                    contentDescription = "Latar nelayan tradisional Lamalera menangkap ikan paus di laut biru Lembata",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -397,22 +391,57 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                             if (ext.isDark) {
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color(0xD9061A2C),
-                                        Color(0xC80B2942),
-                                        Color(0xE8061A2C)
+                                        Color(0xFF040720),
+                                        Color(0xFF091347),
+                                        Color(0xFF050826)
                                     )
                                 )
                             } else {
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color(0xD8E9F5FD),
-                                        Color(0xC9F5FAFF),
-                                        Color(0xE8FFFFFF)
+                                        Color(0xFFEAF1FF),
+                                        Color(0xFFF3F6FF),
+                                        Color(0xFFFFFFFF)
                                     )
                                 )
                             }
                         )
                 )
+                if (ext.isDark) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(Color(0x52C026FF), Color.Transparent),
+                                    center = androidx.compose.ui.geometry.Offset(140f, 240f),
+                                    radius = 780f
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(Color(0x461677FF), Color.Transparent),
+                                    center = androidx.compose.ui.geometry.Offset(920f, 680f),
+                                    radius = 860f
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(Color(0x286B21FF), Color.Transparent),
+                                    center = androidx.compose.ui.geometry.Offset(300f, 1850f),
+                                    radius = 900f
+                                )
+                            )
+                    )
+                }
             }
             val useRail = maxWidth >= 840.dp && !isFullScreenMedia
 
@@ -425,7 +454,17 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .background(
+                                    if (ext.isDark) {
+                                        Brush.verticalGradient(
+                                            listOf(Color(0x00060B28), Color(0xF5050A26), Color(0xFF040720))
+                                        )
+                                    } else {
+                                        Brush.verticalGradient(
+                                            listOf(Color(0x00FFFFFF), Color(0xF5F5F8FF), Color(0xFFFFFFFF))
+                                        )
+                                    }
+                                )
                                 .navigationBarsPadding()
                         ) {
                             if (musicState.currentTrack != null) {
@@ -438,12 +477,17 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 )
                             }
                             if (!useRail && currentRoute in mainRouteSet) {
+                                HorizontalDivider(
+                                    thickness = 0.85.dp,
+                                    color = if (ext.isDark) Color(0xFF1F3478).copy(alpha = 0.72f) else ext.borderSubtle
+                                )
                                 NavigationBar(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    tonalElevation = 4.dp
+                                    containerColor = if (ext.isDark) Color(0xF0050924) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    tonalElevation = 0.dp
                                 ) {
                                     mainTabs.forEach { tab ->
                                         val selected = currentRoute == tab.route
+                                        val activeColor = if (tab.route == Routes.YOUTUBE) Color(0xFFFF334B) else Color(0xFF24B8FF)
                                         NavigationBarItem(
                                             selected = selected,
                                             onClick = {
@@ -461,9 +505,11 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                                 )
                                             },
                                             colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = ext.goldAccent,
-                                                selectedTextColor = ext.goldAccent,
-                                                indicatorColor = ext.goldAccent.copy(alpha = 0.16f)
+                                                selectedIconColor = activeColor,
+                                                selectedTextColor = if (ext.isDark) activeColor else activeColor,
+                                                unselectedIconColor = if (ext.isDark) Color(0xFF9FB2E6) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = if (ext.isDark) Color(0xFF9FB2E6) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                indicatorColor = activeColor.copy(alpha = 0.18f)
                                             )
                                         )
                                     }
@@ -481,7 +527,7 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                 ) {
                     if (useRail) {
                         NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            containerColor = if (ext.isDark) Color(0xF0050924) else MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxHeight()
                         ) {
                             mainTabs.forEach { tab ->
@@ -795,7 +841,8 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onQueryChange = vm::setSearchQuery,
                                 onSubmitQuery = { vm.recordSearchQuery(it) },
                                 onClearHistory = vm::clearSearchHistory,
-                                onOpenMedia = openAnyMedia
+                                onOpenMedia = openAnyMedia,
+                                onNavigate = navigateTo
                             )
                             Routes.COLLECTIONS -> CollectionsScreen(
                                 allMedia = allMedia,

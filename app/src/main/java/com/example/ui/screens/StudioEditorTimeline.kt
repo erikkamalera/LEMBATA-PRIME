@@ -70,12 +70,15 @@ import com.example.ui.components.VideoThumbnailImage
 import kotlin.math.abs
 import kotlin.math.sin
 
-private val TimelineBg = Color(0xFF0C111B)
-private val TimelineLaneBg = Color(0xFF131B29)
-private val TimelineAccent = Color(0xFF00B4D8)
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.AudioFile
+
+private val TimelineBg = Color(0xFF060B32)
+private val TimelineLaneBg = Color(0xFF0D1750)
+private val TimelineAccent = Color(0xFF22E6FF)
 private val TimelineGold = Color(0xFFFFC857)
-private val TimelineTextColor = Color(0xFFFF7B54)
-private val TimelineStickerColor = Color(0xFF06D6A0)
+private val TimelineTextColor = Color(0xFFFF6EDB)
+private val TimelineStickerColor = Color(0xFF28E09B)
 
 @Composable
 internal fun StudioEditorTimeline(
@@ -96,6 +99,10 @@ internal fun StudioEditorTimeline(
     onOpenStickerTab: () -> Unit,
     onOpenEffectTab: () -> Unit,
     onOpenOverlayTab: () -> Unit = {},
+    onExtractAudio: () -> Unit = {},
+    onSelectTextTrack: (String) -> Unit = {},
+    onSelectStickerTrack: (String) -> Unit = {},
+    onSelectPipTrack: (String) -> Unit = {},
     beatSnapEnabled: Boolean = false,
     onToggleBeatSnap: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -162,6 +169,14 @@ internal fun StudioEditorTimeline(
                 tint = TimelineAccent,
                 onClick = onAddClip,
                 tag = "timeline_add_clip_chip"
+            )
+            TimelineActionChip(
+                icon = Icons.Default.AudioFile,
+                label = "Ekstrak",
+                enabled = activeClip != null && !activeClip.isFreezeFrame,
+                tint = Color(0xFFD83AFF),
+                onClick = onExtractAudio,
+                tag = "timeline_extract_audio"
             )
             TimelineActionChip(
                 icon = Icons.Default.ZoomOut,
@@ -388,7 +403,55 @@ internal fun StudioEditorTimeline(
                     }
                 }
 
-                // 4. Overlay Tracks Row
+                // 4. Real Timed Multi-Layer Bars (Text, Sticker, PiP)
+                val barSpanDp = (clipCountWidth - 30f).coerceAtLeast(280f)
+                if (project.textOverlays.isNotEmpty()) {
+                    TimedOverlayLane(
+                        totalMs = totalMs,
+                        spanWidthDp = barSpanDp,
+                        items = project.textOverlays.map {
+                            TimedBarSpec(it.id, "T: ${it.text.take(18)}", it.startMs, it.endMs, it.id == project.selectedTextId)
+                        },
+                        barColor = TimelineTextColor,
+                        onClickItem = { id, startMs ->
+                            onSelectTextTrack(id)
+                            onSeekGlobal(startMs)
+                            onOpenTextTab()
+                        }
+                    )
+                }
+                if (project.stickerOverlays.isNotEmpty()) {
+                    TimedOverlayLane(
+                        totalMs = totalMs,
+                        spanWidthDp = barSpanDp,
+                        items = project.stickerOverlays.map {
+                            TimedBarSpec(it.id, it.content, it.startMs, it.endMs, it.id == project.selectedStickerId)
+                        },
+                        barColor = TimelineStickerColor,
+                        onClickItem = { id, startMs ->
+                            onSelectStickerTrack(id)
+                            onSeekGlobal(startMs)
+                            onOpenStickerTab()
+                        }
+                    )
+                }
+                if (project.pipOverlays.isNotEmpty()) {
+                    TimedOverlayLane(
+                        totalMs = totalMs,
+                        spanWidthDp = barSpanDp,
+                        items = project.pipOverlays.map {
+                            TimedBarSpec(it.id, "PiP: ${it.name.take(14)}", it.startMs, it.endMs, it.id == project.selectedPipId)
+                        },
+                        barColor = TimelineAccent,
+                        onClickItem = { id, startMs ->
+                            onSelectPipTrack(id)
+                            onSeekGlobal(startMs)
+                            onOpenOverlayTab()
+                        }
+                    )
+                }
+
+                // 5. Overlay Tracks Quick Row
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     OverlayTrackPill(
                         icon = Icons.Default.TextFields,
@@ -534,6 +597,21 @@ private fun VideoClipTrackCard(
                     )
                 }
             }
+            if (clip.filterIdOverride != null && clip.filterIdOverride != "normal") {
+                Surface(color = Color(0xFFD83AFF).copy(alpha = 0.92f), shape = RoundedCornerShape(4.dp)) {
+                    Text("FX", color = Color.White, fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp))
+                }
+            }
+            if (clip.reversePreview) {
+                Surface(color = Color(0xFFFF6EDB).copy(alpha = 0.92f), shape = RoundedCornerShape(4.dp)) {
+                    Text("REV", color = Color.Black, fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp))
+                }
+            }
+            if (clip.cropZoom > 1.02f || clip.opacity < 0.99f) {
+                Surface(color = TimelineAccent.copy(alpha = 0.85f), shape = RoundedCornerShape(4.dp)) {
+                    Text("Z", color = Color.Black, fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp))
+                }
+            }
         }
         Text(
             text = clip.name,
@@ -564,7 +642,7 @@ private fun TimelineActionChip(
 ) {
     Surface(
         shape = RoundedCornerShape(99.dp),
-        color = if (enabled) Color(0xFF1A2436) else Color(0xFF111722),
+        color = if (enabled) Color(0xFF152678) else Color(0xFF0B1445),
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .height(34.dp)
@@ -666,4 +744,64 @@ private fun WaveformMiniBars(
         }
     }
 }
+
+private data class TimedBarSpec(
+    val id: String,
+    val label: String,
+    val startMs: Long,
+    val endMs: Long,
+    val selected: Boolean
+)
+
+@Composable
+private fun TimedOverlayLane(
+    totalMs: Long,
+    spanWidthDp: Float,
+    items: List<TimedBarSpec>,
+    barColor: Color,
+    onClickItem: (String, Long) -> Unit
+) {
+    val safeTotal = totalMs.coerceAtLeast(1000L).toFloat()
+    Box(
+        modifier = Modifier
+            .width(spanWidthDp.dp)
+            .height(22.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(TimelineLaneBg.copy(alpha = 0.72f))
+    ) {
+        items.forEach { item ->
+            val startFrac = (item.startMs.coerceIn(0L, totalMs) / safeTotal).coerceIn(0f, 0.94f)
+            val endFrac = (item.endMs.coerceIn(item.startMs + 250L, totalMs) / safeTotal).coerceIn(startFrac + 0.06f, 1f)
+            val barWidthDp = ((endFrac - startFrac) * spanWidthDp).coerceAtLeast(48f)
+            val offsetXDp = (startFrac * spanWidthDp).coerceAtLeast(0f)
+            Box(
+                modifier = Modifier
+                    .offset(x = offsetXDp.dp)
+                    .width(barWidthDp.dp)
+                    .fillMaxHeight()
+                    .padding(vertical = 2.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(barColor.copy(alpha = if (item.selected) 0.85f else 0.42f))
+                    .border(
+                        width = if (item.selected) 1.5.dp else 0.8.dp,
+                        color = if (item.selected) Color.White else barColor.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(5.dp)
+                    )
+                    .clickable { onClickItem(item.id, item.startMs) }
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = item.label,
+                    color = Color.White,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 

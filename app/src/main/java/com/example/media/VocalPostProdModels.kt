@@ -80,7 +80,7 @@ data class VocalTakeRecord(
                 vocalUri = uri,
                 vocalFileName = o.optString("vocalFileName", "Vokal.wav"),
                 durationMs = o.optLong("durationMs", 0L),
-                modeLabel = o.optString("modeLabel", "15 cm"),
+                modeLabel = o.optString("modeLabel", "1 m"),
                 createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                 karaokeUri = o.optString("karaokeUri").takeIf { it.isNotBlank() },
                 karaokeTitle = o.optString("karaokeTitle").takeIf { it.isNotBlank() },
@@ -162,7 +162,18 @@ enum class PitchScalePreset(val label: String, val pitchClasses: Set<Int>) {
     G_MINOR("G Minor", setOf(7, 9, 10, 0, 2, 3, 5)),
     C_MINOR("C Minor", setOf(0, 2, 3, 5, 7, 8, 10)),
     B_FLAT_MAJOR("Bb Mayor", setOf(10, 0, 2, 3, 5, 7, 9)),
-    E_FLAT_MAJOR("Eb Mayor", setOf(3, 5, 7, 8, 10, 0, 2));
+    E_FLAT_MAJOR("Eb Mayor", setOf(3, 5, 7, 8, 10, 0, 2)),
+    B_MAJOR("B Mayor", setOf(11, 1, 3, 4, 6, 8, 10)),
+    F_SHARP_MAJOR("F# Mayor", setOf(6, 8, 10, 11, 1, 3, 5)),
+    D_FLAT_MAJOR("Db Mayor", setOf(1, 3, 5, 6, 8, 10, 0)),
+    A_FLAT_MAJOR("Ab Mayor", setOf(8, 10, 0, 1, 3, 5, 7)),
+    B_MINOR("B Minor", setOf(11, 1, 2, 4, 6, 7, 9)),
+    F_SHARP_MINOR("F# Minor", setOf(6, 8, 9, 11, 1, 2, 4)),
+    C_SHARP_MINOR("C# Minor", setOf(1, 3, 4, 6, 8, 9, 11)),
+    G_SHARP_MINOR("G# Minor", setOf(8, 10, 11, 1, 3, 4, 6)),
+    F_MINOR("F Minor", setOf(5, 7, 8, 10, 0, 1, 3)),
+    B_FLAT_MINOR("Bb Minor", setOf(10, 0, 1, 3, 5, 6, 8)),
+    E_FLAT_MINOR("Eb Minor", setOf(3, 5, 6, 8, 10, 11, 1));
 
     fun nearestMidiNote(midi: Float): Float {
         val base = midi.roundToInt()
@@ -214,16 +225,39 @@ data class PitchNoteSegment(
     val energy: Float,
     val isVoiced: Boolean,
     /** Manual user correction in semitones (-6.0f .. +6.0f) */
-    val shiftSemitones: Float = 0f
+    val shiftSemitones: Float = 0f,
+    /** Real sub-frame micro-pitch contour relative to detectedMidi (in semitones) for Melodyne-style pitch trace */
+    val contourOffsets: List<Float> = emptyList(),
+    /** Per-note Melodyne Pitch Drift smoothing (0f = original drift, 1f = flattened pitch center) */
+    val driftAmount: Float = 0f,
+    /** Per-note Melodyne Pitch Modulation / Vibrato scale (0f = straight, 1f = natural, 2f = exaggerated) */
+    val vibratoScale: Float = 1f,
+    /** Per-note Melodyne Formant shift in semitones (-6f..+6f: negative = darker/deeper, positive = brighter) */
+    val formantShift: Float = 0f,
+    /** Per-note Melodyne Amplitude multiplier (0.25f..2.0f) */
+    val amplitudeGain: Float = 1f,
+    /** Silence noisy breaths/coughs/glitches per blob without cutting audio timeline */
+    val isMuted: Boolean = false
 ) {
     val targetMidi: Float get() = detectedMidi + shiftSemitones
+    val hasMelodyneMod: Boolean
+        get() = kotlin.math.abs(shiftSemitones) > 0.01f ||
+            driftAmount > 0.02f ||
+            kotlin.math.abs(vibratoScale - 1f) > 0.03f ||
+            kotlin.math.abs(formantShift) > 0.05f ||
+            kotlin.math.abs(amplitudeGain - 1f) > 0.03f ||
+            isMuted
 }
 
 data class PitchCorrectionSettings(
     val scale: PitchScalePreset = PitchScalePreset.C_MAJOR,
-    val strength: Float = 0.85f,       // 0..1f blend
-    val smoothing: Float = 0.45f,      // 0..1f transition glide between segments
-    val formantPreserve: Float = 0.7f  // 0..1f prevents chipmunk/deep artifact
+    val strength: Float = 0.85f,         // 0..1f Pitch Center blend
+    val smoothing: Float = 0.45f,        // 0..1f transition glide between segments
+    val formantPreserve: Float = 0.7f,   // 0..1f prevents chipmunk/deep artifact
+    val pitchDriftSmooth: Float = 0.25f, // 0..1f Melodyne-style pitch drift flattening
+    val vibratoScale: Float = 1.0f,      // 0..2f Melodyne global pitch modulation scale
+    val snapToScaleGrid: Boolean = true, // true = snap drags to active scale, false = free microtonal
+    val adaptiveBlobs: Boolean = false   // true = variable-length natural syllable blobs
 )
 
 private val NOTE_NAMES = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -234,6 +268,109 @@ fun midiToNoteName(midi: Float): String {
     val pc = ((m % 12) + 12) % 12
     return "${NOTE_NAMES[pc]}$octave"
 }
+
+fun midiToHz(midi: Float): Float =
+    (440.0 * Math.pow(2.0, ((midi - 69.0) / 12.0))).toFloat()
+
+// =====================================================================
+// HARMONY VOCAL TRACK MODELS (DUPLICATE / AUTO VOICE SPLIT)
+// =====================================================================
+
+enum class HarmonyVoiceType(
+    val shortLabel: String,
+    val title: String,
+    val description: String,
+    val isHigh: Boolean,
+    val diatonicStep: Int,
+    val chromaticFallback: Float
+) {
+    HIGH_THIRD(
+        shortLabel = "Tinggi +3",
+        title = "Suara Tinggi (+3 Diatonis)",
+        description = "Harmony klasik Pop, Ballad & Dangdut (manis & menyatu).",
+        isHigh = true,
+        diatonicStep = 2,
+        chromaticFallback = 4f
+    ),
+    HIGH_FIFTH(
+        shortLabel = "Tinggi +5",
+        title = "Suara Tinggi (+5 Diatonis)",
+        description = "Harmony lebar & bertenaga untuk bagian reff/klimaks.",
+        isHigh = true,
+        diatonicStep = 4,
+        chromaticFallback = 7f
+    ),
+    HIGH_OCTAVE(
+        shortLabel = "Tinggi +8",
+        title = "Suara Tinggi (+1 Oktaf)",
+        description = "Tambahan warna suara cerah seperti paduan suara.",
+        isHigh = true,
+        diatonicStep = 7,
+        chromaticFallback = 12f
+    ),
+    LOW_THIRD(
+        shortLabel = "Rendah -3",
+        title = "Suara Rendah (-3 Diatonis)",
+        description = "Harmony duet hangat & natural di bawah vokal asli.",
+        isHigh = false,
+        diatonicStep = -2,
+        chromaticFallback = -3f
+    ),
+    LOW_FIFTH(
+        shortLabel = "Rendah -5",
+        title = "Suara Rendah (-5 Diatonis)",
+        description = "Memberi dimensi dalam & megah pada vokal utama.",
+        isHigh = false,
+        diatonicStep = -4,
+        chromaticFallback = -7f
+    ),
+    LOW_OCTAVE(
+        shortLabel = "Rendah -8",
+        title = "Suara Rendah (-1 Oktaf)",
+        description = "Suara bariton tebal untuk memperkokoh tubuh vokal.",
+        isHigh = false,
+        diatonicStep = -7,
+        chromaticFallback = -12f
+    )
+}
+
+data class VocalHarmonyTrack(
+    val id: String,
+    val name: String,
+    val voiceType: HarmonyVoiceType,
+    val volume: Float = 0.56f,
+    val pan: Float = 0f, // -1f (L) .. 0f (C) .. +1f (R)
+    val isMuted: Boolean = false,
+    val detectedKeyName: String = "C Mayor",
+    /** Absolute shift in semitones relative to original lead vocal (-12f..+12f). */
+    val noteShifts: Map<Int, Float> = emptyMap(),
+    val isManuallyEdited: Boolean = false,
+    /** Per-harmony formant character (-4f darker/deeper .. +4f brighter/lighter). */
+    val formantShift: Float = 0f,
+    /** Organic choir humanization (0f tight/locked .. 1f loose micro-timing & detune). */
+    val humanize: Float = 0.45f,
+    /** Backing-vocal EQ tucking so Lead remains clear in front (0f bright .. 1f silky warm). */
+    val warmth: Float = 0.35f,
+    /** Stereo space bloom so harmonies sit naturally behind Lead (0f dry .. 0.6f lush hall). */
+    val reverbSend: Float = 0.18f,
+    /** True when generated using karaoke chord-aware voice leading. */
+    val isChordAware: Boolean = false
+)
+
+data class MelodyneNoteMod(
+    val driftAmount: Float = 0f,
+    val vibratoScale: Float = 1f,
+    val formantShift: Float = 0f,
+    val amplitudeGain: Float = 1f,
+    val isMuted: Boolean = false
+)
+
+data class PitchSessionData(
+    val settings: PitchCorrectionSettings,
+    val shifts: Map<Int, Float>,
+    val harmonies: List<VocalHarmonyTrack> = emptyList(),
+    val noteMods: Map<Int, MelodyneNoteMod> = emptyMap()
+)
 
 // =====================================================================
 // STAGE 2: PRO VOCAL MIXING MODELS & PRESETS
@@ -499,23 +636,82 @@ object StudioMasteringPresets {
 // =====================================================================
 
 object StudioSessionCodec {
-    fun encodePitchSession(settings: PitchCorrectionSettings, segments: List<PitchNoteSegment>): String {
+    fun encodePitchSession(settings: PitchCorrectionSettings, segments: List<PitchNoteSegment>): String =
+        encodePitchSessionWithHarmonies(settings, segments, emptyList())
+
+    fun encodePitchSessionWithHarmonies(
+        settings: PitchCorrectionSettings,
+        segments: List<PitchNoteSegment>,
+        harmonies: List<VocalHarmonyTrack>
+    ): String {
         val o = JSONObject()
         o.put("scale", settings.scale.name)
         o.put("strength", settings.strength.toDouble())
         o.put("smoothing", settings.smoothing.toDouble())
         o.put("formant", settings.formantPreserve.toDouble())
+        o.put("driftSmooth", settings.pitchDriftSmooth.toDouble())
+        o.put("vibratoScale", settings.vibratoScale.toDouble())
+        o.put("snapGrid", settings.snapToScaleGrid)
+        o.put("adaptiveBlobs", settings.adaptiveBlobs)
         val shifts = JSONObject()
+        val noteMods = JSONObject()
         segments.forEach { seg ->
             if (kotlin.math.abs(seg.shiftSemitones) > 0.01f) {
                 shifts.put(seg.id.toString(), seg.shiftSemitones.toDouble())
             }
+            if (seg.driftAmount > 0.02f ||
+                kotlin.math.abs(seg.vibratoScale - 1f) > 0.03f ||
+                kotlin.math.abs(seg.formantShift) > 0.05f ||
+                kotlin.math.abs(seg.amplitudeGain - 1f) > 0.03f ||
+                seg.isMuted
+            ) {
+                noteMods.put(seg.id.toString(), JSONObject().apply {
+                    put("d", seg.driftAmount.toDouble())
+                    put("v", seg.vibratoScale.toDouble())
+                    put("f", seg.formantShift.toDouble())
+                    put("a", seg.amplitudeGain.toDouble())
+                    put("m", seg.isMuted)
+                })
+            }
         }
         o.put("shifts", shifts)
+        if (noteMods.length() > 0) o.put("noteMods", noteMods)
+        if (harmonies.isNotEmpty()) {
+            val hArr = JSONArray()
+            harmonies.forEach { h ->
+                val ho = JSONObject().apply {
+                    put("id", h.id)
+                    put("name", h.name)
+                    put("voiceType", h.voiceType.name)
+                    put("volume", h.volume.toDouble())
+                    put("pan", h.pan.toDouble())
+                    put("isMuted", h.isMuted)
+                    put("detectedKeyName", h.detectedKeyName)
+                    put("isManuallyEdited", h.isManuallyEdited)
+                    put("formantShift", h.formantShift.toDouble())
+                    put("humanize", h.humanize.toDouble())
+                    put("warmth", h.warmth.toDouble())
+                    put("reverbSend", h.reverbSend.toDouble())
+                    put("isChordAware", h.isChordAware)
+                    val hShifts = JSONObject()
+                    h.noteShifts.forEach { (id, sh) ->
+                        if (kotlin.math.abs(sh) > 0.01f) hShifts.put(id.toString(), sh.toDouble())
+                    }
+                    put("noteShifts", hShifts)
+                }
+                hArr.put(ho)
+            }
+            o.put("harmonies", hArr)
+        }
         return o.toString()
     }
 
     fun decodePitchSession(json: String?): Pair<PitchCorrectionSettings, Map<Int, Float>>? {
+        val full = decodePitchSessionFull(json) ?: return null
+        return full.settings to full.shifts
+    }
+
+    fun decodePitchSessionFull(json: String?): PitchSessionData? {
         if (json.isNullOrBlank()) return null
         return runCatching {
             val o = JSONObject(json)
@@ -525,7 +721,11 @@ object StudioSessionCodec {
                 scale = scale,
                 strength = o.optDouble("strength", 0.85).toFloat().coerceIn(0f, 1f),
                 smoothing = o.optDouble("smoothing", 0.45).toFloat().coerceIn(0f, 1f),
-                formantPreserve = o.optDouble("formant", 0.70).toFloat().coerceIn(0f, 1f)
+                formantPreserve = o.optDouble("formant", 0.70).toFloat().coerceIn(0f, 1f),
+                pitchDriftSmooth = o.optDouble("driftSmooth", 0.25).toFloat().coerceIn(0f, 1f),
+                vibratoScale = o.optDouble("vibratoScale", 1.0).toFloat().coerceIn(0f, 2f),
+                snapToScaleGrid = o.optBoolean("snapGrid", true),
+                adaptiveBlobs = o.optBoolean("adaptiveBlobs", false)
             )
             val map = HashMap<Int, Float>()
             val shiftsObj = o.optJSONObject("shifts")
@@ -537,7 +737,61 @@ object StudioSessionCodec {
                     map[id] = shiftsObj.optDouble(k, 0.0).toFloat().coerceIn(-6f, 6f)
                 }
             }
-            settings to map
+            val modsMap = HashMap<Int, MelodyneNoteMod>()
+            val modsObj = o.optJSONObject("noteMods")
+            if (modsObj != null) {
+                val mk = modsObj.keys()
+                while (mk.hasNext()) {
+                    val k = mk.next()
+                    val id = k.toIntOrNull() ?: continue
+                    val mo = modsObj.optJSONObject(k) ?: continue
+                    modsMap[id] = MelodyneNoteMod(
+                        driftAmount = mo.optDouble("d", 0.0).toFloat().coerceIn(0f, 1f),
+                        vibratoScale = mo.optDouble("v", 1.0).toFloat().coerceIn(0f, 2f),
+                        formantShift = mo.optDouble("f", 0.0).toFloat().coerceIn(-6f, 6f),
+                        amplitudeGain = mo.optDouble("a", 1.0).toFloat().coerceIn(0.25f, 2f),
+                        isMuted = mo.optBoolean("m", false)
+                    )
+                }
+            }
+            val harmonies = ArrayList<VocalHarmonyTrack>()
+            val hArr = o.optJSONArray("harmonies")
+            if (hArr != null) {
+                for (i in 0 until hArr.length()) {
+                    val ho = hArr.optJSONObject(i) ?: continue
+                    val vtName = ho.optString("voiceType", HarmonyVoiceType.HIGH_THIRD.name)
+                    val vt = HarmonyVoiceType.entries.firstOrNull { it.name == vtName } ?: HarmonyVoiceType.HIGH_THIRD
+                    val hMap = HashMap<Int, Float>()
+                    val hsObj = ho.optJSONObject("noteShifts")
+                    if (hsObj != null) {
+                        val hKeys = hsObj.keys()
+                        while (hKeys.hasNext()) {
+                            val k = hKeys.next()
+                            val id = k.toIntOrNull() ?: continue
+                            hMap[id] = hsObj.optDouble(k, 0.0).toFloat().coerceIn(-12f, 12f)
+                        }
+                    }
+                    harmonies.add(
+                        VocalHarmonyTrack(
+                            id = ho.optString("id", "harm_$i"),
+                            name = ho.optString("name", "Harmony ${vt.shortLabel}"),
+                            voiceType = vt,
+                            volume = ho.optDouble("volume", 0.56).toFloat().coerceIn(0f, 1.2f),
+                            pan = ho.optDouble("pan", 0.0).toFloat().coerceIn(-1f, 1f),
+                            isMuted = ho.optBoolean("isMuted", false),
+                            detectedKeyName = ho.optString("detectedKeyName", scale.label),
+                            noteShifts = hMap,
+                            isManuallyEdited = ho.optBoolean("isManuallyEdited", false),
+                            formantShift = ho.optDouble("formantShift", 0.0).toFloat().coerceIn(-4f, 4f),
+                            humanize = ho.optDouble("humanize", 0.45).toFloat().coerceIn(0f, 1f),
+                            warmth = ho.optDouble("warmth", 0.35).toFloat().coerceIn(0f, 1f),
+                            reverbSend = ho.optDouble("reverbSend", 0.18).toFloat().coerceIn(0f, 0.6f),
+                            isChordAware = ho.optBoolean("isChordAware", false)
+                        )
+                    )
+                }
+            }
+            PitchSessionData(settings = settings, shifts = map, harmonies = harmonies, noteMods = modsMap)
         }.getOrNull()
     }
 

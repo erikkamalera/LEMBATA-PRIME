@@ -79,7 +79,21 @@ import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.LuxuryEmptyState
 import com.example.ui.components.LuxuryTopBar
 import com.example.ui.components.VideoThumbnailImage
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.ui.components.AudioVisualizerBars
+import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.LocalLembataColors
+import com.example.ui.theme.NeonAmber
+import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonOrange
+import com.example.ui.theme.NeonPink
+import com.example.ui.theme.NeonPurple
+import com.example.ui.theme.NeonYouTubeBottom
+import com.example.ui.theme.NeonYouTubeTop
 import com.example.ui.theme.ObsidianBlack
 
 @Composable
@@ -94,7 +108,8 @@ fun UniversalSearchScreen(
     onQueryChange: (String) -> Unit,
     onSubmitQuery: (String) -> Unit,
     onClearHistory: () -> Unit,
-    onOpenMedia: (MediaItemEntity) -> Unit
+    onOpenMedia: (MediaItemEntity) -> Unit,
+    onNavigate: (String) -> Unit = {}
 ) {
     val ext = LocalLembataColors.current
     val scopes = listOf("ALL", "IMAGE", "VIDEO", "AUDIO", "PLAYLIST", "DOWNLOAD", "YOUTUBE")
@@ -184,7 +199,14 @@ fun UniversalSearchScreen(
                     MediaSearchRow(item) { onOpenMedia(item) }
                 }
                 items(playlistResults, key = { "p_${it.id}" }) { pl ->
-                    Surface(modifier = Modifier.fillMaxWidth().border(1.dp, ext.borderSubtle, RoundedCornerShape(14.dp)), color = MaterialTheme.colorScheme.surface) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ext.borderSubtle, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onNavigate(Routes.PLAYLISTS) },
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = ext.goldAccent)
                             Spacer(Modifier.width(10.dp))
@@ -193,7 +215,14 @@ fun UniversalSearchScreen(
                     }
                 }
                 items(downloadResults, key = { "d_${it.id}" }) { dl ->
-                    Surface(modifier = Modifier.fillMaxWidth().border(1.dp, ext.borderSubtle, RoundedCornerShape(14.dp)), color = MaterialTheme.colorScheme.surface) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ext.borderSubtle, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onNavigate(Routes.DOWNLOADS) },
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Download, contentDescription = null, tint = ext.goldAccent)
                             Spacer(Modifier.width(10.dp))
@@ -202,9 +231,16 @@ fun UniversalSearchScreen(
                     }
                 }
                 items(ytResults, key = { "y_${it.videoId}" }) { yt ->
-                    Surface(modifier = Modifier.fillMaxWidth().border(1.dp, ext.borderSubtle, RoundedCornerShape(14.dp)), color = MaterialTheme.colorScheme.surface) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ext.borderSubtle, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onNavigate(Routes.YOUTUBE) },
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = ext.goldAccent)
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = ext.youtubeRed)
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(yt.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -265,6 +301,15 @@ private fun MediaSearchRow(item: MediaItemEntity, onClick: () -> Unit) {
     }
 }
 
+private data class CollectionTileData(
+    val title: String,
+    val subtitle: String,
+    val route: String,
+    val icon: ImageVector,
+    val topColor: Color,
+    val bottomColor: Color
+)
+
 @Composable
 fun CollectionsScreen(
     allMedia: List<MediaItemEntity>,
@@ -279,44 +324,75 @@ fun CollectionsScreen(
     val audio = allMedia.count { it.type == MediaType.AUDIO }
     val folders = allMedia.map { it.bucketName }.distinct().size
     val cards = listOf(
-        Triple("Semua Media", "$images + $videos + $audio item", Routes.RECENT_OPENED),
-        Triple("Foto", "$images foto", Routes.GALLERY),
-        Triple("Video", "$videos video", Routes.VIDEO),
-        Triple("Musik", "$audio lagu", Routes.MUSIC),
-        Triple("Folder", "$folders folder terindeks", Routes.SCANNER),
-        Triple("Favorit", "$favoritesCount media favorit", Routes.FAVORITES),
-        Triple("Playlist Saya", "Buat, atur & putar berurutan / acak", Routes.PLAYLISTS),
-        Triple("Unduhan YouTube", "$downloadsCount Video & Audio", Routes.DOWNLOADS)
+        CollectionTileData("Favorit", "$favoritesCount media favorit", Routes.FAVORITES, Icons.Default.Favorite, NeonPink, NeonMagenta),
+        CollectionTileData("Terakhir Diputar", "$images + $videos + $audio item", Routes.RECENT_OPENED, Icons.Default.Schedule, NeonPurple, Color(0xFF5635FF)),
+        CollectionTileData("Musik Offline", "$audio lagu siap diputar", Routes.MUSIC, Icons.Default.MusicNote, NeonMagenta, NeonPurple),
+        CollectionTileData("Playlist Saya", "Buat, atur & putar berurutan / acak", Routes.PLAYLISTS, Icons.Default.Star, NeonAmber, NeonOrange),
+        CollectionTileData("Video Favorit", "$videos video tersimpan", Routes.VIDEO, Icons.Default.PlayArrow, ElectricBlue, Color(0xFF145BFF)),
+        CollectionTileData("Unduhan YouTube", "$downloadsCount Video & Audio", Routes.DOWNLOADS, Icons.Default.Download, Color(0xFF28C3FF), Color(0xFF126BFF)),
+        CollectionTileData("Galeri Foto", "$images foto", Routes.GALLERY, Icons.Default.PhotoLibrary, Color(0xFFFF6E9D), NeonPink),
+        CollectionTileData("Folder Media", "$folders folder terindeks", Routes.SCANNER, Icons.Default.Folder, NeonYouTubeTop, NeonYouTubeBottom)
     )
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "KOLEKSI SAYA", subtitle = "Ringkasan seluruh pustaka media", onBack = onBack)
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(cards) { (title, sub, route) ->
+        LuxuryTopBar(title = "Playlist Saya", subtitle = "Koleksi musik, video & unduhan", onBack = onBack)
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(cards) { card ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, ext.borderSubtle, RoundedCornerShape(16.dp))
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onNavigate(route) },
-                    color = MaterialTheme.colorScheme.surface
+                        .border(1.dp, ext.borderSubtle, RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onNavigate(card.route) },
+                    color = if (ext.isDark) Color(0xCC0D1750) else MaterialTheme.colorScheme.surface
                 ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            if (title.contains("Favorit")) Icons.Default.Favorite
-                            else if (title.contains("Folder")) Icons.Default.Folder
-                            else if (title.contains("Playlist")) Icons.AutoMirrored.Filled.QueueMusic
-                            else Icons.Default.CollectionsBookmark,
-                            contentDescription = null,
-                            tint = ext.goldAccent
-                        )
-                        Spacer(Modifier.width(12.dp))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.verticalGradient(listOf(card.topColor, card.bottomColor)))
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                card.icon,
+                                contentDescription = card.title,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(title, style = MaterialTheme.typography.titleSmall)
-                            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                card.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (ext.isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                card.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (ext.isDark) Color(0xFFB5C7F7) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
+        }
+        // Subtle neon spectrum equalizer footer matching reference Playlist Saya screen
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AudioVisualizerBars(barCount = 24, barColor = ElectricBlue, maxHeight = 28.dp)
         }
     }
 }

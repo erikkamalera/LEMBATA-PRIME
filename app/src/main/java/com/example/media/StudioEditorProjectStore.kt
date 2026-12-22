@@ -126,6 +126,72 @@ object StudioEditorProjectStore {
     }
 
     /**
+     * Parses standard .SRT subtitle files into timed [EditorTextOverlay] layers.
+     */
+    fun parseSrtSubtitles(srtContent: String): List<EditorTextOverlay> {
+        val timeRegex = Regex("""(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})""")
+        fun toMs(h: String, m: String, s: String, ms: String): Long =
+            h.toLong() * 3_600_000L + m.toLong() * 60_000L + s.toLong() * 1_000L + ms.toLong()
+
+        val blocks = srtContent.replace("\r\n", "\n").split(Regex("\n\n+"))
+        return blocks.mapNotNull { block ->
+            val lines = block.lines().map { it.trim() }.filter { it.isNotBlank() }
+            val timeIdx = lines.indexOfFirst { timeRegex.containsMatchIn(it) }
+            if (timeIdx < 0) return@mapNotNull null
+            val match = timeRegex.find(lines[timeIdx]) ?: return@mapNotNull null
+            val startMs = toMs(match.groupValues[1], match.groupValues[2], match.groupValues[3], match.groupValues[4])
+            val endMs = toMs(match.groupValues[5], match.groupValues[6], match.groupValues[7], match.groupValues[8])
+            val caption = lines.drop(timeIdx + 1).joinToString(" ").trim()
+            if (caption.isBlank()) return@mapNotNull null
+            EditorTextOverlay(
+                text = caption,
+                style = EditorTextStyle.PILL_DARK,
+                colorHex = 0xFFFFFFFF,
+                bgHex = 0xCC070C2E,
+                fontSizeSp = 18f,
+                xFraction = 0.5f,
+                yFraction = 0.84f,
+                startMs = startMs.coerceAtLeast(0L),
+                endMs = endMs.coerceAtLeast(startMs + 500L),
+                animId = "in_fade"
+            )
+        }
+    }
+
+    /**
+     * CapCut-style Auto Caption splitter: divides pasted script/lyrics lines evenly across the project duration.
+     */
+    fun generateAutoCaptionsFromScript(
+        script: String,
+        totalDurationMs: Long,
+        template: EditorSubtitleTemplate = EditorSubtitleTemplate.KARAOKE_GOLD
+    ): List<EditorTextOverlay> {
+        val rawLines = script.lines()
+            .flatMap { it.split(Regex("(?<=[.!?])\\s+")) }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        if (rawLines.isEmpty()) return emptyList()
+        val safeTotal = totalDurationMs.coerceAtLeast(rawLines.size * 1200L)
+        val segMs = (safeTotal / rawLines.size).coerceAtLeast(900L)
+        return rawLines.mapIndexed { idx, line ->
+            val start = idx * segMs
+            val end = if (idx == rawLines.lastIndex) safeTotal else ((idx + 1) * segMs - 60L).coerceAtLeast(start + 500L)
+            EditorTextOverlay(
+                text = line.take(64),
+                style = template.style,
+                colorHex = template.colorHex,
+                bgHex = template.bgHex,
+                fontSizeSp = template.fontSizeSp,
+                xFraction = 0.5f,
+                yFraction = template.yFraction,
+                startMs = start,
+                endMs = end,
+                animId = template.animId
+            )
+        }
+    }
+
+    /**
      * Renders the active clip frame at [positionMs] with aspect ratio canvas background,
      * ColorMatrix filter & adjustments, FX tint/vignette, frame preset, watermark,
      * and all text & sticker overlays directly into an HD PNG saved under Pictures/LEMBATA_EDIT.
@@ -184,17 +250,20 @@ object StudioEditorProjectStore {
         }
         canvas.drawRect(0f, 0f, outW.toFloat(), outH.toFloat(), bgPaint)
 
-        // 2. Draw filtered video frame
-        val filterMatrix = buildStudioColorMatrix(project.filterId, project.filterIntensity, project.adjustments)
+        // 2. Draw filtered video frame (respecting per-clip filter override, opacity, and cropZoom)
+        val effectiveFilterId = clip.filterIdOverride ?: project.filterId
+        val filterMatrix = buildStudioColorMatrix(effectiveFilterId, project.filterIntensity, project.adjustments)
         val framePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(filterMatrix)
+            alpha = (clip.opacity.coerceIn(0.1f, 1f) * 255).toInt()
         }
         if (rawFrame != null) {
             canvas.save()
             canvas.translate(outW / 2f, outH / 2f)
             canvas.rotate(clip.rotationDeg)
-            val sx = (if (clip.flipH) -1f else 1f) * project.fitFillScale
-            val sy = (if (clip.flipV) -1f else 1f) * project.fitFillScale
+            val zoom = project.fitFillScale * clip.cropZoom.coerceIn(1f, 2.5f)
+            val sx = (if (clip.flipH) -1f else 1f) * zoom
+            val sy = (if (clip.flipV) -1f else 1f) * zoom
             canvas.scale(sx, sy)
             val frameAspect = rawFrame.width.toFloat() / rawFrame.height.coerceAtLeast(1).toFloat()
             val canvasAspect = outW.toFloat() / outH.toFloat()
@@ -263,6 +332,7 @@ object StudioEditorProjectStore {
             val py = st.yFraction * outH
             canvas.translate(px, py)
             canvas.rotate(st.rotationDeg)
+            if (st.flipH) canvas.scale(-1f, 1f)
             val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textAlign = Paint.Align.CENTER
                 textSize = baseUnit * (if (st.isBadge) 0.038f else 0.09f) * st.scale
@@ -294,13 +364,19 @@ object StudioEditorProjectStore {
             canvas.rotate(tx.rotationDeg)
             val txtSize = baseUnit * (tx.fontSizeSp / 340f)
             val tAlpha = (tx.opacity.coerceIn(0.1f, 1f) * 255).toInt()
+            val tfStyle = when {
+                tx.isBold && tx.isItalic -> Typeface.BOLD_ITALIC
+                tx.isBold -> Typeface.BOLD
+                tx.isItalic -> Typeface.ITALIC
+                else -> Typeface.NORMAL
+            }
             val tPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textAlign = Paint.Align.CENTER
                 textSize = txtSize
                 color = tx.colorHex.toInt()
                 alpha = tAlpha
                 letterSpacing = (tx.letterSpacingSp / 16f).coerceIn(0f, 0.5f)
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = Typeface.create(Typeface.DEFAULT, tfStyle)
                 if (tx.style == EditorTextStyle.OUTLINE || tx.style == EditorTextStyle.CINEMA) {
                     setShadowLayer(txtSize * 0.16f, 0f, 2f, android.graphics.Color.BLACK)
                 }
@@ -316,10 +392,18 @@ object StudioEditorProjectStore {
                 }
                 val bgP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = pillColor
-                    alpha = (android.graphics.Color.alpha(pillColor) * tx.opacity.coerceIn(0.1f, 1f)).toInt()
+                    alpha = (android.graphics.Color.alpha(pillColor) * tx.backgroundAlpha.coerceIn(0.1f, 1f) * tx.opacity.coerceIn(0.1f, 1f)).toInt()
                 }
                 val rect = RectF(-tw / 2f - padX, tPaint.ascent() - padY, tw / 2f + padX, tPaint.descent() + padY)
                 canvas.drawRoundRect(rect, rect.height() * 0.42f, rect.height() * 0.42f, bgP)
+            }
+            if (tx.hasStroke || tx.style == EditorTextStyle.OUTLINE) {
+                val strokeP = Paint(tPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = (txtSize * 0.09f).coerceAtLeast(2f)
+                    color = tx.strokeColorHex.toInt()
+                }
+                canvas.drawText(tx.text, 0f, 0f, strokeP)
             }
             canvas.drawText(tx.text, 0f, 0f, tPaint)
             canvas.restore()

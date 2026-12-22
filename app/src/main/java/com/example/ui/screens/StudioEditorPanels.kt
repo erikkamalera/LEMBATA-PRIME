@@ -72,6 +72,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Subtitles
+import com.example.media.EditorKeyframeEasing
+import com.example.media.EditorSfxPreset
 import com.example.media.EditorAdjustments
 import com.example.media.EditorAudioTrackState
 import com.example.media.EditorClip
@@ -88,11 +95,12 @@ import com.example.media.evaluateSpeedCurve
 import com.example.media.formatStudioTimecode
 import com.example.media.toComposeColor
 
-internal val PanelSurface = Color(0xFF101723)
-internal val PanelCard = Color(0xFF182233)
-internal val PanelAccent = Color(0xFF00B4D8)
+internal val PanelSurface = Color(0xFF091347)
+internal val PanelCard = Color(0xFF0F1C5E)
+internal val PanelAccent = Color(0xFF22E6FF)
 internal val PanelGold = Color(0xFFFFC857)
-internal val PanelMuted = Color(0xFF94A3B8)
+internal val PanelMagenta = Color(0xFFD83AFF)
+internal val PanelMuted = Color(0xFF9DB0EA)
 
 @Composable
 internal fun StudioToolDock(
@@ -103,7 +111,7 @@ internal fun StudioToolDock(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF0A0F18))
+            .background(Color(0xFF040720))
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -174,7 +182,9 @@ internal fun StudioEditPanel(
     onDuplicateClip: () -> Unit,
     onSetTrimStartHere: () -> Unit = {},
     onSetTrimEndHere: () -> Unit = {},
-    onFreezeFrame: () -> Unit = {}
+    onFreezeFrame: () -> Unit = {},
+    onExtractAudio: () -> Unit = {},
+    onReplaceClip: () -> Unit = {}
 ) {
     if (clip == null) {
         EmptyPanelHint("Pilih atau tambahkan klip video terlebih dahulu.", "Tambah Klip", onAddClip)
@@ -243,22 +253,57 @@ internal fun StudioEditPanel(
             SpeedCurveGraphCard(curve = clip.speedCurve)
         }
 
-        // Volume
+        // Volume, Opacity & Crop/Zoom
         StudioLabeledSlider(
             label = "Volume Klip (${(clip.volume * 100).toInt()}%)",
             value = clip.volume,
             range = 0f..2f,
             onValueChange = { v -> onUpdateClip { it.copy(volume = v, isMuted = v <= 0.01f) } }
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) {
+                StudioLabeledSlider(
+                    label = "Crop / Zoom (${String.format("%.2f", clip.cropZoom)}×)",
+                    value = clip.cropZoom,
+                    range = 1f..2.5f,
+                    onValueChange = { v -> onUpdateClip { it.copy(cropZoom = v) } }
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                StudioLabeledSlider(
+                    label = "Opasitas (${(clip.opacity * 100).toInt()}%)",
+                    value = clip.opacity,
+                    range = 0.1f..1f,
+                    onValueChange = { v -> onUpdateClip { it.copy(opacity = v) } }
+                )
+            }
+        }
+
+        // Per-Clip Filter Override Quick Strip
+        Text("Filter Khusus Klip Ini", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StudioPillChip("Global", clip.filterIdOverride == null, false) {
+                onUpdateClip { it.copy(filterIdOverride = null) }
+            }
+            StudioPresets.filters.take(10).forEach { fp ->
+                StudioPillChip(fp.name, clip.filterIdOverride == fp.id, fp.isPremium) {
+                    onUpdateClip { it.copy(filterIdOverride = fp.id) }
+                }
+            }
+        }
 
         // Transform & playhead trim buttons
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StudioSmallActionButton(Icons.Default.ContentCut, "Bagi di Playhead") { onSplitClip() }
+            StudioSmallActionButton(Icons.Default.AudioFile, "Ekstrak Audio") { onExtractAudio() }
+            StudioSmallActionButton(Icons.Default.Refresh, "Ganti Klip") { onReplaceClip() }
             StudioSmallActionButton(Icons.Default.AcUnit, "Freeze Frame") { onFreezeFrame() }
             StudioSmallActionButton(Icons.Default.Refresh, "Set Awal") { onSetTrimStartHere() }
             StudioSmallActionButton(Icons.Default.Refresh, "Set Akhir") { onSetTrimEndHere() }
             StudioSmallActionButton(Icons.Default.Flip, if (clip.flipH) "Mirror H ✓" else "Mirror H") { onUpdateClip { it.copy(flipH = !it.flipH) } }
+            StudioSmallActionButton(Icons.Default.Flip, if (clip.flipV) "Mirror V ✓" else "Mirror V") { onUpdateClip { it.copy(flipV = !it.flipV) } }
             StudioSmallActionButton(Icons.Default.RotateRight, "Putar 90°") { onUpdateClip { it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) } }
+            StudioSmallActionButton(Icons.Default.Refresh, if (clip.reversePreview) "Reverse ✓" else "Reverse") { onUpdateClip { it.copy(reversePreview = !it.reversePreview) } }
             StudioSmallActionButton(Icons.Default.Add, "Duplikat") { onDuplicateClip() }
             StudioSmallActionButton(Icons.Default.Refresh, "Reset Klip") {
                 onUpdateClip {
@@ -268,10 +313,16 @@ internal fun StudioEditPanel(
                         speed = 1f,
                         speedCurve = EditorSpeedCurve.NORMAL,
                         volume = 1f,
+                        opacity = 1f,
+                        cropZoom = 1f,
                         isMuted = false,
                         flipH = false,
+                        flipV = false,
+                        reversePreview = false,
+                        filterIdOverride = null,
                         rotationDeg = 0f,
-                        keyframeEnabled = false
+                        keyframeEnabled = false,
+                        kfEasing = EditorKeyframeEasing.LINEAR
                     )
                 }
             }
@@ -316,6 +367,14 @@ internal fun StudioEditPanel(
                             }
                         }
                     }
+                    Text("Kurva Easing Keyframe", color = PanelMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EditorKeyframeEasing.entries.forEach { ease ->
+                            StudioPillChip(ease.label, clip.kfEasing == ease, ease != EditorKeyframeEasing.LINEAR) {
+                                onUpdateClip { it.copy(kfEasing = ease) }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -330,21 +389,31 @@ internal fun StudioAudioPanel(
     onRemoveAudio: () -> Unit,
     onUpdateAudio: ((EditorAudioTrackState) -> EditorAudioTrackState) -> Unit,
     onAddMergeAudio: () -> Unit,
-    onOpenExportAudio: () -> Unit
+    onOpenExportAudio: () -> Unit,
+    onExtractAudioFromVideo: () -> Unit = {},
+    onRecordVoiceover: () -> Unit = {},
+    onApplySfx: (EditorSfxPreset) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Quick CapCut Audio Actions: Voiceover, Extract, Merge, SFX
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StudioSmallActionButton(Icons.Default.Mic, "Rekam Voiceover") { onRecordVoiceover() }
+            StudioSmallActionButton(Icons.Default.AudioFile, "Ekstrak dari Video") { onExtractAudioFromVideo() }
+            StudioSmallActionButton(Icons.Default.MusicNote, "Gabung Audio ($mergeAudioCount)") { onAddMergeAudio() }
+        }
+        Text("Efek Suara Instan (SFX Studio)", color = PanelGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            EditorSfxPreset.entries.forEach { preset ->
+                StudioPillChip(preset.label, false, false) { onApplySfx(preset) }
+            }
+        }
         if (audioTrack == null) {
-            EmptyPanelHint("Tambahkan musik latar, sound effect, atau lagu untuk digabung & dipotong.", "+ Pilih Musik / Audio", onPickBackgroundAudio)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onAddMergeAudio, modifier = Modifier.weight(1f).height(44.dp)) {
-                    Text("Gabung Audio ($mergeAudioCount)", color = PanelAccent, fontSize = 11.sp)
-                }
-                OutlinedButton(onClick = onOpenExportAudio, modifier = Modifier.weight(1f).height(44.dp)) {
-                    Text("Ekstrak WAV", color = PanelGold, fontSize = 11.sp)
-                }
+            EmptyPanelHint("Tambahkan musik latar, rekam voiceover, atau pilih efek SFX di atas.", "+ Pilih Musik / Audio", onPickBackgroundAudio)
+            OutlinedButton(onClick = onOpenExportAudio, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                Text("Ekstrak Audio Video ke WAV", color = PanelGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         } else {
             Surface(color = PanelCard, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -444,14 +513,22 @@ internal fun StudioTextPanel(
     onAddTextClick: () -> Unit,
     onSelectText: (String) -> Unit,
     onUpdateSelectedText: ((com.example.media.EditorTextOverlay) -> com.example.media.EditorTextOverlay) -> Unit,
-    onDeleteText: (String) -> Unit
+    onDeleteText: (String) -> Unit,
+    onEditTextClick: (String) -> Unit = {},
+    onDuplicateText: (String) -> Unit = {},
+    onOpenAutoCaption: () -> Unit = {},
+    onImportSrt: () -> Unit = {}
 ) {
     val selected = project.textOverlays.firstOrNull { it.id == project.selectedTextId }
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Button(
                 onClick = onAddTextClick,
                 colors = ButtonDefaults.buttonColors(containerColor = PanelAccent, contentColor = Color.Black),
@@ -459,12 +536,16 @@ internal fun StudioTextPanel(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Tambah Teks", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Tambah Teks", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
             }
-            Row(modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StudioSmallActionButton(Icons.Default.Subtitles, "Auto-Subtitle") { onOpenAutoCaption() }
+            StudioSmallActionButton(Icons.Default.AudioFile, "Impor .SRT") { onImportSrt() }
+        }
+        if (project.textOverlays.isNotEmpty()) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 project.textOverlays.forEach { tx ->
                     StudioPillChip(
-                        label = tx.text.take(12),
+                        label = tx.text.take(14),
                         selected = tx.id == project.selectedTextId,
                         onClick = { onSelectText(tx.id) }
                     )
@@ -472,6 +553,13 @@ internal fun StudioTextPanel(
             }
         }
         if (selected != null) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StudioSmallActionButton(Icons.Default.Edit, "Edit Isi") { onEditTextClick(selected.id) }
+                StudioSmallActionButton(Icons.Default.ContentCopy, "Duplikat") { onDuplicateText(selected.id) }
+                StudioPillChip("Bold", selected.isBold) { onUpdateSelectedText { it.copy(isBold = !it.isBold) } }
+                StudioPillChip("Italic", selected.isItalic) { onUpdateSelectedText { it.copy(isItalic = !it.isItalic) } }
+                StudioPillChip("Outline", selected.hasStroke) { onUpdateSelectedText { it.copy(hasStroke = !it.hasStroke) } }
+            }
             Text("Template Subtitle Cepat (1-Ketuk)", color = PanelGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 EditorSubtitleTemplate.entries.forEach { tpl ->
@@ -489,12 +577,56 @@ internal fun StudioTextPanel(
                     }
                 }
             }
-            Text("Animasi Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Animasi Masuk Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 EditorTextAnimPreset.entries.forEach { anim ->
                     StudioPillChip(anim.label, selected.animId == anim.id, anim != EditorTextAnimPreset.NONE) {
                         onUpdateSelectedText { it.copy(animId = anim.id) }
                     }
+                }
+            }
+            Text("Animasi Keluar Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("none" to "Statis", "out_fade" to "Fade Out", "out_slide_down" to "Turun", "out_zoom" to "Zoom Out").forEach { (id, lbl) ->
+                    StudioPillChip(lbl, selected.animOutId == id, id != "none") {
+                        onUpdateSelectedText { it.copy(animOutId = id) }
+                    }
+                }
+            }
+            StudioLabeledSlider("Opasitas Latar Pill (${(selected.backgroundAlpha * 100).toInt()}%)", selected.backgroundAlpha, 0f..1f) { v ->
+                onUpdateSelectedText { it.copy(backgroundAlpha = v) }
+            }
+            Text("Warna Latar Pill", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    0xCC07131EL to "Gelap",
+                    0xEE0077B6L to "Biru",
+                    0xEEFFC857L to "Emas",
+                    0xEEB5179EL to "Magenta",
+                    0xEE06D6A0L to "Cyan",
+                    0xEEE63946L to "Merah",
+                    0x00000000L to "Transp"
+                ).forEach { (hex, _) ->
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(if (hex == 0x00000000L) Color.White.copy(alpha = 0.08f) else hex.toComposeColor())
+                            .border(
+                                width = if (selected.bgHex == hex) 2.5.dp else 1.dp,
+                                color = if (selected.bgHex == hex) PanelAccent else Color.White.copy(alpha = 0.35f),
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                onUpdateSelectedText {
+                                    it.copy(
+                                        bgHex = hex,
+                                        backgroundAlpha = if (hex == 0x00000000L) 0f else it.backgroundAlpha.coerceAtLeast(0.72f)
+                                    )
+                                }
+                            }
+                    )
                 }
             }
             Text("Gaya Teks", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -574,6 +706,17 @@ internal fun StudioTextPanel(
                 valueRange = 0f..totalMs,
                 colors = SliderDefaults.colors(thumbColor = PanelGold, activeTrackColor = PanelAccent)
             )
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StudioPillChip("Seluruh Video", selected.startMs == 0L && selected.endMs >= totalMs.toLong() - 50L) {
+                    onUpdateSelectedText { it.copy(startMs = 0L, endMs = totalMs.toLong()) }
+                }
+                StudioPillChip("3 dtk", (selected.endMs - selected.startMs) in 2800L..3200L) {
+                    onUpdateSelectedText { it.copy(endMs = (it.startMs + 3000L).coerceAtMost(totalMs.toLong())) }
+                }
+                StudioPillChip("5 dtk", (selected.endMs - selected.startMs) in 4800L..5200L) {
+                    onUpdateSelectedText { it.copy(endMs = (it.startMs + 5000L).coerceAtMost(totalMs.toLong())) }
+                }
+            }
             Text("Geser teks langsung di layar preview untuk mengatur posisinya.", color = PanelMuted, fontSize = 10.sp)
         }
     }
@@ -584,7 +727,8 @@ internal fun StudioStickerPanel(
     project: StudioProjectState,
     onAddSticker: (EditorStickerPreset) -> Unit,
     onUpdateSelectedSticker: ((com.example.media.EditorStickerOverlay) -> com.example.media.EditorStickerOverlay) -> Unit,
-    onDeleteSticker: (String) -> Unit
+    onDeleteSticker: (String) -> Unit,
+    onDuplicateSticker: (String) -> Unit = {}
 ) {
     val selected = project.stickerOverlays.firstOrNull { it.id == project.selectedStickerId }
     Column(
@@ -659,10 +803,25 @@ internal fun StudioStickerPanel(
                 valueRange = 0f..totalMs,
                 colors = SliderDefaults.colors(thumbColor = PanelGold, activeTrackColor = PanelAccent)
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StudioPillChip("Seluruh Video", selected.startMs == 0L && selected.endMs >= totalMs.toLong() - 50L) {
+                    onUpdateSelectedSticker { it.copy(startMs = 0L, endMs = totalMs.toLong()) }
+                }
+                StudioPillChip("3 dtk", (selected.endMs - selected.startMs) in 2800L..3200L) {
+                    onUpdateSelectedSticker { it.copy(endMs = (it.startMs + 3000L).coerceAtMost(totalMs.toLong())) }
+                }
+                StudioPillChip("5 dtk", (selected.endMs - selected.startMs) in 4800L..5200L) {
+                    onUpdateSelectedSticker { it.copy(endMs = (it.startMs + 5000L).coerceAtMost(totalMs.toLong())) }
+                }
+            }
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StudioPillChip(if (selected.flipH) "Flip H ✓" else "Flip H", selected.flipH) {
+                    onUpdateSelectedSticker { it.copy(flipH = !it.flipH) }
+                }
+                StudioPillChip("Duplikat", false) { onDuplicateSticker(selected.id) }
                 StudioPillChip("Tengah", false) { onUpdateSelectedSticker { it.copy(xFraction = 0.5f, yFraction = 0.5f) } }
                 StudioPillChip("Pojok Atas", false) { onUpdateSelectedSticker { it.copy(xFraction = 0.82f, yFraction = 0.18f) } }
-                StudioPillChip("Reset Rotasi", false) { onUpdateSelectedSticker { it.copy(rotationDeg = 0f, scale = 1f) } }
+                StudioPillChip("Reset Rotasi", false) { onUpdateSelectedSticker { it.copy(rotationDeg = 0f, scale = 1f, flipH = false) } }
             }
         }
     }
