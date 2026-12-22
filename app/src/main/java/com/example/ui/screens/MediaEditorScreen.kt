@@ -14,9 +14,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,8 +63,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.example.core.database.MediaItemEntity
 import com.example.core.database.MediaType
+import com.example.media.StudioExportWorker
+import com.example.media.DevicePerformanceEngine
 import com.example.media.EditorAudioTrackState
 import com.example.media.EditorClip
 import com.example.media.EditorPipOverlay
@@ -74,6 +80,8 @@ import com.example.media.StudioDraftSummary
 import com.example.media.StudioEditorProjectStore
 import com.example.media.StudioProjectState
 import com.example.media.StudioToolTab
+import com.example.media.parseCubeLutToColorMatrix
+import com.example.media.toComposeColor
 import com.example.media.EditorSfxPreset
 import com.example.media.VideoTrimSegment
 import com.example.media.evaluateSpeedCurve
@@ -191,6 +199,13 @@ fun MediaEditorScreen(
     var showDraftsDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showRenameProjectDialog by remember { mutableStateOf(false) }
+    var showPerformanceDialog by remember { mutableStateOf(false) }
+    var deviceReport by remember { mutableStateOf(DevicePerformanceEngine.inspect(context)) }
+    var recoverySnapshot by remember { mutableStateOf<StudioProjectState?>(null) }
+    var recoveryDismissed by remember { mutableStateOf(false) }
+    var missingMediaItems by remember { mutableStateOf<List<StudioEditorProjectStore.MissingMediaItem>>(emptyList()) }
+    var relinkTarget by remember { mutableStateOf<StudioEditorProjectStore.MissingMediaItem?>(null) }
+    var showRelinkDialog by remember { mutableStateOf(false) }
     var mixBgmIntoMp4 by remember { mutableStateOf(true) }
     var keepOriginalClipAudio by remember { mutableStateOf(true) }
     var draftsList by remember { mutableStateOf<List<StudioDraftSummary>>(emptyList()) }
@@ -204,6 +219,60 @@ fun MediaEditorScreen(
     var lastSavedUri by remember { mutableStateOf<String?>(null) }
     var lastSavedName by remember { mutableStateOf<String?>(null) }
     var lastSavedIsVideo by remember { mutableStateOf(true) }
+
+    // Adaptive preview override (never alters export resolution) & WorkManager background export
+    var previewModeOverride by remember { mutableStateOf("AUTO") }
+    val effectiveHeavyFxEnabled = when (previewModeOverride) {
+        "HEMAT" -> false
+        "PENUH" -> true
+        else -> deviceReport.enableHeavyRealtimeFx
+    }
+    var bgExportWorkId by remember { mutableStateOf<UUID?>(null) }
+    var bgExportStatus by remember { mutableStateOf<String?>(null) }
+    var bgExportProgress by remember { mutableStateOf(0f) }
+    var isBgExportRunning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(bgExportWorkId) {
+        val id = bgExportWorkId ?: return@LaunchedEffect
+        WorkManager.getInstance(context).getWorkInfoByIdFlow(id).collect { info ->
+            if (info == null) return@collect
+            when (info.state) {
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
+                    isBgExportRunning = true
+                    bgExportStatus = "Menunggu antrean ekspor latar belakang..."
+                }
+                WorkInfo.State.RUNNING -> {
+                    isBgExportRunning = true
+                    bgExportProgress = info.progress.getFloat(StudioExportWorker.KEY_PROGRESS, bgExportProgress)
+                    bgExportStatus = info.progress.getString(StudioExportWorker.KEY_STATUS)
+                        ?: "Mengekspor di latar belakang... ${(bgExportProgress * 100).toInt()}%"
+                }
+                WorkInfo.State.SUCCEEDED -> {
+                    isBgExportRunning = false
+                    bgExportProgress = 1f
+                    val uri = info.outputData.getString(StudioExportWorker.KEY_RESULT_URI)
+                    val fileName = info.outputData.getString(StudioExportWorker.KEY_RESULT_NAME) ?: exportName
+                    val statusMsg = info.outputData.getString(StudioExportWorker.KEY_STATUS) ?: "Selesai: $fileName"
+                    bgExportStatus = statusMsg
+                    if (uri != null) {
+                        lastSavedUri = uri
+                        lastSavedName = fileName
+                        lastSavedIsVideo = true
+                        onMediaSaved(uri, fileName, true)
+                    }
+                    onShowMessage("Ekspor latar belakang selesai: $fileName")
+                    bgExportWorkId = null
+                }
+                WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> {
+                    isBgExportRunning = false
+                    val err = info.outputData.getString(StudioExportWorker.KEY_ERROR) ?: "Ekspor latar belakang dibatalkan."
+                    bgExportStatus = err
+                    onShowMessage(err)
+                    bgExportWorkId = null
+                }
+            }
+        }
+    }
 
     val activeClip = project.selectedClip
 
@@ -303,6 +372,119 @@ fun MediaEditorScreen(
         }
     }
 
+    // Adobe .cube 3D LUT importer (Storage Access Framework, zero permissions)
+    val lutPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val parsed = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    }.getOrDefault("")
+                }
+                val result = parseCubeLutToColorMatrix(parsed)
+                if (result == null) {
+                    onShowMessage("File LUT .cube tidak valid.")
+                } else {
+                    val lutName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(20) ?: "Custom LUT"
+                    mutateProject { st ->
+                        st.copy(
+                            lutPresetId = "custom",
+                            customLutName = lutName,
+                            customLutMatrix = result.first
+                        )
+                    }
+                    onShowMessage("LUT '$lutName' (${result.second}³) diterapkan!")
+                }
+            }
+        }
+    }
+
+    // Zero-permission SAF Media Relinker for moved/renamed clips or audio
+    val relinkPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = relinkTarget
+        relinkTarget = null
+        if (uri != null && target != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val newName = uri.lastPathSegment?.substringAfterLast('/')?.take(28)
+            mutateProject { st -> StudioEditorProjectStore.relinkMedia(st, target, uri.toString(), newName) }
+            missingMediaItems = missingMediaItems.filterNot { it.id == target.id && it.kind == target.kind }
+            if (missingMediaItems.isEmpty()) showRelinkDialog = false
+            onShowMessage("Media '${target.name}' berhasil ditautkan ulang!")
+        }
+    }
+
+    // Zero-permission SAF Project Backup (.json) & Import with automatic missing-media detection
+    val exportProjectJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                            it.write(project.toJson())
+                        } != null
+                    }.getOrDefault(false)
+                }
+                onShowMessage(if (ok) "Backup proyek (.json) berhasil disimpan!" else "Gagal menyimpan backup proyek.")
+            }
+        }
+    }
+    val importProjectJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val restored = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val txt = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        StudioProjectState.fromJson(txt)
+                    }.getOrNull()
+                }
+                if (restored == null) {
+                    onShowMessage("File proyek .json tidak valid.")
+                } else {
+                    project = restored
+                    undoStack = emptyList()
+                    redoStack = emptyList()
+                    showDraftsDialog = false
+                    val missing = StudioEditorProjectStore.findMissingMedia(context, restored)
+                    if (missing.isNotEmpty()) {
+                        missingMediaItems = missing
+                        showRelinkDialog = true
+                        onShowMessage("Proyek '${restored.title}' diimpor. ${missing.size} media perlu ditautkan ulang.")
+                    } else {
+                        onShowMessage("Proyek '${restored.title}' berhasil diimpor!")
+                    }
+                }
+            }
+        }
+    }
+
+    // Check for crash-recovery autosave snapshot once on launch
+    LaunchedEffect(Unit) {
+        val snap = StudioEditorProjectStore.loadRecoverySnapshot(context)
+        if (snap != null && (snap.clips.isNotEmpty() || snap.audioTrack != null)) {
+            if (snap.id != project.id && snap.updatedAtMs > 0L) {
+                recoverySnapshot = snap
+            }
+        }
+    }
+
+    // Debounced 6-second Autosave Recovery (only writes when user edits project)
+    LaunchedEffect(project) {
+        if (project.clips.isNotEmpty() || project.audioTrack != null || project.textOverlays.isNotEmpty()) {
+            delay(6_000L)
+            StudioEditorProjectStore.saveRecoverySnapshot(context, project)
+        }
+    }
+
     LaunchedEffect(activeClip?.uri, activeClip?.isFreezeFrame) {
         val clip = activeClip
         if (clip == null) {
@@ -338,7 +520,7 @@ fun MediaEditorScreen(
             loadedAudioUri = audio.uri
             audioPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(audio.uri)))
             audioPlayer.prepare()
-            audioPlayer.seekTo(audio.trimStartMs)
+            audioPlayer.seekTo((audio.trimStartMs - audio.syncOffsetMs).coerceIn(audio.trimStartMs, audio.trimEndMs))
             audioWaveform = null
             runCatching {
                 com.example.media.AudioPcmDecoder.decodeTrack(
@@ -440,7 +622,7 @@ fun MediaEditorScreen(
                         project = project.copy(selectedClipIndex = 0)
                         clipPositionMs = firstClip.trimStartMs
                         if (!firstClip.isFreezeFrame) videoPlayer.seekTo(firstClip.trimStartMs)
-                        project.audioTrack?.let { audioPlayer.seekTo(it.trimStartMs) }
+                        project.audioTrack?.let { audioPlayer.seekTo((it.trimStartMs - it.syncOffsetMs).coerceIn(it.trimStartMs, it.trimEndMs)) }
                     }
                 }
             }
@@ -517,6 +699,27 @@ fun MediaEditorScreen(
                 onShowMessage(err.message ?: "Gagal mengekspor video.")
             }
         }
+    }
+
+    fun runBackgroundExport() {
+        val videoClips = project.clips.filterNot { it.isFreezeFrame }
+        if (videoClips.isEmpty()) {
+            onShowMessage("Tidak ada klip video untuk diekspor (hanya Freeze Frame).")
+            return
+        }
+        isPlaying = false
+        val id = StudioExportWorker.enqueue(
+            context = context,
+            project = project,
+            outputName = exportName,
+            mixBgm = mixBgmIntoMp4,
+            keepOriginalAudio = keepOriginalClipAudio
+        )
+        bgExportWorkId = id
+        isBgExportRunning = true
+        bgExportProgress = 0.02f
+        bgExportStatus = "Dijadwalkan di antrean latar belakang..."
+        onShowMessage("Ekspor MP4 dikirim ke latar belakang (WorkManager).")
     }
 
     fun runExtractAudioFromActiveClip() {
@@ -694,18 +897,40 @@ fun MediaEditorScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { showRenameProjectDialog = true }
                 )
-                Surface(
-                    color = Color(0xFF1A2436),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.clickable { showExportDialog = true }
-                ) {
-                    Text(
-                        "${project.resolution.shortLabel} • ${project.fps}fps",
-                        color = StudioCyan,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        color = Color(0xFF0F1C5E),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.clickable { showExportDialog = true }
+                    ) {
+                        Text(
+                            "${project.resolution.shortLabel} • ${project.fps}fps",
+                            color = StudioCyan,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                    val tierColor = deviceReport.tier.badgeColorHex.toComposeColor()
+                    Surface(
+                        color = tierColor.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .clickable {
+                                deviceReport = DevicePerformanceEngine.inspect(context)
+                                showPerformanceDialog = true
+                            }
+                            .testTag("studio_perf_badge")
+                    ) {
+                        Text(
+                            if (deviceReport.thermalLevel.shouldThrottle) "${deviceReport.tier.shortLabel} • 🔥"
+                            else deviceReport.tier.shortLabel,
+                            color = tierColor,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
                 }
             }
             IconButton(
@@ -763,73 +988,127 @@ fun MediaEditorScreen(
             Spacer(Modifier.width(4.dp))
         }
 
-        // 2. Live Preview Section (takes generous upper canvas)
-        StudioEditorPreviewSection(
-            project = project,
-            activeClip = activeClip,
-            player = if (activeClip != null) videoPlayer else null,
-            isPlaying = isPlaying,
-            clipPositionMs = clipPositionMs,
-            globalPositionMs = globalPositionMs,
-            totalDurationMs = project.totalDurationMs,
-            gridMode = gridMode,
-            compareOriginal = compareOriginal,
-            isFullscreenPreview = isFullscreenPreview,
-            onToggleGrid = {
-                val modes = com.example.media.EditorGridOverlay.entries
-                gridMode = modes[(modes.indexOf(gridMode) + 1) % modes.size]
-            },
-            onToggleCompareOriginal = { compareOriginal = !compareOriginal },
-            onToggleFullscreenPreview = { isFullscreenPreview = !isFullscreenPreview },
-            onTogglePlay = { isPlaying = !isPlaying },
-            onPrevClip = {
-                if (project.selectedClipIndex > 0) {
-                    project = project.copy(selectedClipIndex = project.selectedClipIndex - 1)
+        // Recovery Banner (shown when an unsaved autosave snapshot is found on launch)
+        val recSnap = recoverySnapshot
+        if (recSnap != null && !recoveryDismissed) {
+            Surface(
+                color = Color(0xFF13226E),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Pulihkan '${recSnap.title}' (${recSnap.clips.size} klip)?",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "Pulihkan",
+                        color = StudioGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.clickable {
+                            project = recSnap
+                            recoveryDismissed = true
+                            recoverySnapshot = null
+                            scope.launch {
+                                val miss = StudioEditorProjectStore.findMissingMedia(context, recSnap)
+                                if (miss.isNotEmpty()) {
+                                    missingMediaItems = miss
+                                    showRelinkDialog = true
+                                }
+                            }
+                            onShowMessage("Proyek '${recSnap.title}' dipulihkan!")
+                        }.padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                    Text(
+                        "Tutup",
+                        color = Color(0xFF9DB0EA),
+                        fontSize = 11.sp,
+                        modifier = Modifier.clickable {
+                            recoveryDismissed = true
+                            scope.launch { StudioEditorProjectStore.clearRecoverySnapshot(context) }
+                        }.padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
                 }
-            },
-            onNextClip = {
-                if (project.selectedClipIndex < project.clips.lastIndex) {
-                    project = project.copy(selectedClipIndex = project.selectedClipIndex + 1)
-                }
-            },
-            onToggleMuteClip = {
-                mutateProject { st ->
-                    val idx = st.selectedClipIndex
-                    val list = st.clips.toMutableList()
-                    if (idx in list.indices) list[idx] = list[idx].copy(isMuted = !list[idx].isMuted)
-                    st.copy(clips = list)
-                }
-            },
-            onAddClipClick = { showVideoPicker = true },
-            onSelectText = { id -> project = project.copy(selectedTextId = id, selectedStickerId = null, selectedPipId = null) },
-            onMoveText = { id, nx, ny ->
-                project = project.copy(textOverlays = project.textOverlays.map { if (it.id == id) it.copy(xFraction = nx, yFraction = ny) else it })
-            },
-            onDeleteText = { id ->
-                mutateProject { st -> st.copy(textOverlays = st.textOverlays.filterNot { it.id == id }, selectedTextId = null) }
-            },
-            onSelectSticker = { id -> project = project.copy(selectedStickerId = id, selectedTextId = null, selectedPipId = null) },
-            onMoveSticker = { id, nx, ny ->
-                project = project.copy(stickerOverlays = project.stickerOverlays.map { if (it.id == id) it.copy(xFraction = nx, yFraction = ny) else it })
-            },
-            onDeleteSticker = { id ->
-                mutateProject { st -> st.copy(stickerOverlays = st.stickerOverlays.filterNot { it.id == id }, selectedStickerId = null) }
-            },
-            onSelectPip = { id -> project = project.copy(selectedPipId = id, selectedTextId = null, selectedStickerId = null) },
-            onMovePip = { id, nx, ny ->
-                project = project.copy(pipOverlays = project.pipOverlays.map { if (it.id == id) it.copy(xFraction = nx, yFraction = ny) else it })
-            },
-            onDeletePip = { id ->
-                mutateProject { st -> st.copy(pipOverlays = st.pipOverlays.filterNot { it.id == id }, selectedPipId = null) }
-            },
-            onOpenRatioTab = { selectedTab = StudioToolTab.RATIO },
-            modifier = Modifier.weight(1f)
-        )
+            }
+        }
 
-        if (!isFullscreenPreview) {
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+        // Adaptive Body: Side-by-side pro layout on tablets / landscape (>= 720.dp), stacked on portrait phones
+        val previewBlock: @Composable (Modifier) -> Unit = { previewMod ->
+            StudioEditorPreviewSection(
+                project = project,
+                activeClip = activeClip,
+                player = if (activeClip != null) videoPlayer else null,
+                isPlaying = isPlaying,
+                clipPositionMs = clipPositionMs,
+                globalPositionMs = globalPositionMs,
+                totalDurationMs = project.totalDurationMs,
+                gridMode = gridMode,
+                compareOriginal = compareOriginal,
+                isFullscreenPreview = isFullscreenPreview,
+                onToggleGrid = {
+                    val modes = com.example.media.EditorGridOverlay.entries
+                    gridMode = modes[(modes.indexOf(gridMode) + 1) % modes.size]
+                },
+                onToggleCompareOriginal = { compareOriginal = !compareOriginal },
+                onToggleFullscreenPreview = { isFullscreenPreview = !isFullscreenPreview },
+                onTogglePlay = { isPlaying = !isPlaying },
+                onPrevClip = {
+                    if (project.selectedClipIndex > 0) {
+                        project = project.copy(selectedClipIndex = project.selectedClipIndex - 1)
+                    }
+                },
+                onNextClip = {
+                    if (project.selectedClipIndex < project.clips.lastIndex) {
+                        project = project.copy(selectedClipIndex = project.selectedClipIndex + 1)
+                    }
+                },
+                onToggleMuteClip = {
+                    mutateProject { st ->
+                        val idx = st.selectedClipIndex
+                        val list = st.clips.toMutableList()
+                        if (idx in list.indices) list[idx] = list[idx].copy(isMuted = !list[idx].isMuted)
+                        st.copy(clips = list)
+                    }
+                },
+                onAddClipClick = { showVideoPicker = true },
+                onSelectText = { id -> project = project.copy(selectedTextId = id, selectedStickerId = null, selectedPipId = null) },
+                onMoveText = { id, nx, ny ->
+                    project = project.copy(textOverlays = project.textOverlays.map { if (it.id == id) it.copy(xFraction = nx, yFraction = ny) else it })
+                },
+                onDeleteText = { id ->
+                    mutateProject { st -> st.copy(textOverlays = st.textOverlays.filterNot { it.id == id }, selectedTextId = null) }
+                },
+                onSelectSticker = { id -> project = project.copy(selectedStickerId = id, selectedTextId = null, selectedPipId = null) },
+                onMoveSticker = { id, nx, ny ->
+                    project = project.copy(stickerOverlays = project.stickerOverlays.map { if (it.id == id) it.copy(xFraction = nx, yFraction = ny) else it })
+                },
+                onDeleteSticker = { id ->
+                    mutateProject { st -> st.copy(stickerOverlays = st.stickerOverlays.filterNot { it.id == id }, selectedStickerId = null) }
+                },
+                onSelectPip = { id -> project = project.copy(selectedPipId = id, selectedTextId = null, selectedStickerId = null) },
+                onMovePip = { id, nx, ny ->
+                    project = project.copy(pipOverlays = project.pipOverlays.map { if (it.id == id) it.copy(xFraction = nx, yFraction = ny) else it })
+                },
+                onDeletePip = { id ->
+                    mutateProject { st -> st.copy(pipOverlays = st.pipOverlays.filterNot { it.id == id }, selectedPipId = null) }
+                },
+                onOpenRatioTab = { selectedTab = StudioToolTab.RATIO },
+                enableHeavyFx = effectiveHeavyFxEnabled,
+                modifier = previewMod
+            )
+        }
 
-            // 3. Multi-Track Timeline
+        val timelineBlock: @Composable () -> Unit = {
             StudioEditorTimeline(
                 project = project,
                 globalPositionMs = globalPositionMs,
@@ -846,7 +1125,7 @@ fun MediaEditorScreen(
                             clipPositionMs = localMs.coerceIn(c.trimStartMs, c.trimEndMs)
                             if (c.uri == loadedClipUri) videoPlayer.seekTo(clipPositionMs)
                             project.audioTrack?.let { aud ->
-                                val aPos = (aud.trimStartMs + targetMs).coerceIn(aud.trimStartMs, aud.trimEndMs)
+                                val aPos = (aud.trimStartMs + targetMs - aud.syncOffsetMs).coerceIn(aud.trimStartMs, aud.trimEndMs)
                                 audioPlayer.seekTo(aPos)
                             }
                             break
@@ -933,17 +1212,15 @@ fun MediaEditorScreen(
                 beatSnapEnabled = !beatSnapEnabled
                 onShowMessage(if (beatSnapEnabled) "Beat Snap aktif." else "Beat Snap dimatikan.")
             }
-        )
+            )
+        }
 
-        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-
-        // 4. Contextual Tool Panel
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(178.dp)
-                .background(PanelSurface)
-        ) {
+        val toolPanelBlock: @Composable (Modifier) -> Unit = { panelMod ->
+            Box(
+                modifier = panelMod
+                    .fillMaxWidth()
+                    .background(PanelSurface)
+            ) {
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -1155,7 +1432,11 @@ fun MediaEditorScreen(
                     )
                     StudioToolTab.ADJUST -> StudioAdjustPanel(
                         adjustments = project.adjustments,
-                        onChange = { adj -> mutateProject(recordHistory = false) { it.copy(adjustments = adj) } }
+                        onChange = { adj -> mutateProject(recordHistory = false) { it.copy(adjustments = adj) } },
+                        selectedLutId = project.lutPresetId,
+                        customLutName = project.customLutName,
+                        onSelectLut = { lid -> mutateProject { it.copy(lutPresetId = lid) } },
+                        onImportCubeLut = { lutPickerLauncher.launch(arrayOf("*/*")) }
                     )
                     StudioToolTab.EFFECT -> StudioEffectPanel(
                         effectId = project.effectId,
@@ -1240,6 +1521,10 @@ fun MediaEditorScreen(
                             }
                         },
                         onExportVideo = { runExportVideo() },
+                        onExportBackground = { runBackgroundExport() },
+                        bgExportStatus = bgExportStatus,
+                        bgExportProgress = bgExportProgress,
+                        isBgExportRunning = isBgExportRunning,
                         onExportAudioWav = { runExportAudioWav() },
                         onExportFramePng = { runExportFramePng() },
                         onSaveDraft = { saveCurrentDraft() },
@@ -1248,9 +1533,35 @@ fun MediaEditorScreen(
                 }
             }
         }
+        }
 
-            // 5. CapCut-Style Scrollable Bottom Tool Dock
-            StudioToolDock(selectedTab = selectedTab, onSelectTab = { selectedTab = it })
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val isWideWorkspace = maxWidth >= 720.dp && !isFullscreenPreview
+            if (isFullscreenPreview) {
+                previewBlock(Modifier.fillMaxSize())
+            } else if (isWideWorkspace) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        previewBlock(Modifier.weight(0.56f).fillMaxHeight())
+                        Column(modifier = Modifier.weight(0.44f).fillMaxHeight()) {
+                            toolPanelBlock(Modifier.weight(1f))
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            StudioToolDock(selectedTab = selectedTab, onSelectTab = { selectedTab = it })
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    timelineBlock()
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    previewBlock(Modifier.weight(1f))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    timelineBlock()
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    toolPanelBlock(Modifier.height(178.dp))
+                    StudioToolDock(selectedTab = selectedTab, onSelectTab = { selectedTab = it })
+                }
+            }
         }
     }
 
@@ -1345,6 +1656,11 @@ fun MediaEditorScreen(
                         project = loaded
                         undoStack = emptyList()
                         redoStack = emptyList()
+                        val missing = StudioEditorProjectStore.findMissingMedia(context, loaded)
+                        if (missing.isNotEmpty()) {
+                            missingMediaItems = missing
+                            showRelinkDialog = true
+                        }
                         onShowMessage("Draft '${loaded.title}' dimuat.")
                     }
                     showDraftsDialog = false
@@ -1355,6 +1671,13 @@ fun MediaEditorScreen(
                     StudioEditorProjectStore.deleteDraft(context, id)
                     draftsList = StudioEditorProjectStore.listDrafts(context)
                 }
+            },
+            onExportProjectJson = {
+                val safeTitle = project.title.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "Lembata_Proyek" }
+                exportProjectJsonLauncher.launch("${safeTitle}.json")
+            },
+            onImportProjectJson = {
+                importProjectJsonLauncher.launch(arrayOf("application/json", "*/*"))
             },
             onDismiss = { showDraftsDialog = false }
         )
@@ -1477,6 +1800,35 @@ fun MediaEditorScreen(
                 onShowMessage("Nama proyek diubah ke '$newTitle'.")
             },
             onDismiss = { showRenameProjectDialog = false }
+        )
+    }
+    if (showPerformanceDialog) {
+        StudioDevicePerformanceDialog(
+            report = deviceReport,
+            previewModeOverride = previewModeOverride,
+            onSelectPreviewMode = { mode ->
+                previewModeOverride = mode
+                onShowMessage(
+                    when (mode) {
+                        "HEMAT" -> "Mode Preview FX Hemat aktif (ekspor tetap resolusi penuh)."
+                        "PENUH" -> "Mode Preview FX Penuh aktif."
+                        else -> "Mode Preview kembali ke deteksi otomatis perangkat."
+                    }
+                )
+            },
+            onRefresh = { deviceReport = DevicePerformanceEngine.inspect(context) },
+            onDismiss = { showPerformanceDialog = false }
+        )
+    }
+    if (showRelinkDialog && missingMediaItems.isNotEmpty()) {
+        StudioMissingMediaRelinkDialog(
+            missingItems = missingMediaItems,
+            onRelinkItem = { item ->
+                relinkTarget = item
+                val mime = if (item.kind == "AUDIO") arrayOf("audio/*") else arrayOf("video/*", "image/*")
+                relinkPickerLauncher.launch(mime)
+            },
+            onDismiss = { showRelinkDialog = false }
         )
     }
 }

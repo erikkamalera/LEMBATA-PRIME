@@ -921,4 +921,201 @@ object VocalPitchCorrectionEngine {
         val avg = if (voiced > 0) (sumAbsCents / voiced).toInt() else 0
         return PitchAccuracyReport(voicedCount = voiced, offKeyCount = offKey, avgErrorCents = avg)
     }
+
+    /**
+     * Memory-safe segmented offline vocal pitch analyzer optimized for Android Go, 2–3 GB RAM,
+     * mid-range, and flagship devices. Analyzes audio in non-overlapping slices of [maxChunkSeconds],
+     * yielding between chunks so UI remains responsive and OOM crashes are avoided on long songs.
+     */
+    suspend fun analyzeVocalNotesSegmented(
+        monoVocal: ShortArray,
+        sampleRate: Int = STUDIO_SAMPLE_RATE,
+        adaptiveSyllables: Boolean = false,
+        maxChunkSeconds: Int = 24,
+        onProgress: (Float) -> Unit = {}
+    ): List<PitchNoteSegment> = withContext(Dispatchers.Default) {
+        val chunkFrames = (maxChunkSeconds.coerceIn(6, 60).toLong() * sampleRate).toInt()
+        if (monoVocal.size <= chunkFrames) {
+            val result = analyzeVocalNotes(monoVocal, sampleRate, adaptiveSyllables)
+            onProgress(1f)
+            return@withContext result
+        }
+        val combined = ArrayList<PitchNoteSegment>()
+        var offset = 0
+        var nextId = 0
+        while (offset < monoVocal.size) {
+            val end = min(monoVocal.size, offset + chunkFrames)
+            val slice = monoVocal.copyOfRange(offset, end)
+            val timeOffsetMs = (offset * 1000L) / sampleRate
+            val partial = analyzeVocalNotes(slice, sampleRate, adaptiveSyllables)
+            for (seg in partial) {
+                combined.add(
+                    seg.copy(
+                        id = nextId++,
+                        startMs = seg.startMs + timeOffsetMs,
+                        endMs = seg.endMs + timeOffsetMs
+                    )
+                )
+            }
+            offset = end
+            onProgress((offset.toFloat() / monoVocal.size.toFloat()).coerceIn(0f, 1f))
+            kotlinx.coroutines.yield()
+        }
+        combined
+    }
+
+    /**
+     * Melodyne-style automatic Note Separation: splits long sustained note blobs wherever
+     * internal micro-pitch contours jump past [jumpSemitones] (e.g., legato runs or melismas).
+     */
+    fun applyAutoNoteSeparation(
+        segments: List<PitchNoteSegment>,
+        jumpSemitones: Float = 0.72f
+    ): Pair<List<PitchNoteSegment>, Int> {
+        val out = ArrayList<PitchNoteSegment>(segments.size)
+        var splits = 0
+        for (seg in segments) {
+            val dur = seg.endMs - seg.startMs
+            val pts = seg.contourOffsets
+            if (!seg.isVoiced || dur < 220L || pts.size < 5) {
+                out.add(seg)
+                continue
+            }
+            var splitIdx = -1
+            var maxJump = 0f
+            for (i in 1 until pts.size - 1) {
+                val jump = abs(pts[i] - pts[i - 1])
+                if (jump > maxJump) {
+                    maxJump = jump
+                    splitIdx = i
+                }
+            }
+            if (splitIdx in 1 until pts.size - 1 && maxJump >= jumpSemitones) {
+                val frac = splitIdx.toFloat() / (pts.size - 1).toFloat()
+                val splitMs = (seg.startMs + (dur * frac).toLong()).coerceIn(seg.startMs + 80L, seg.endMs - 80L)
+                val leftPts = pts.subList(0, splitIdx + 1).toList()
+                val rightPts = pts.subList(splitIdx, pts.size).toList()
+                val leftAvg = leftPts.average().toFloat()
+                val rightAvg = rightPts.average().toFloat()
+                out.add(
+                    seg.copy(
+                        endMs = splitMs,
+                        detectedMidi = (seg.detectedMidi + leftAvg * 0.6f).coerceIn(36f, 84f),
+                        contourOffsets = leftPts.map { (it - leftAvg * 0.6f).coerceIn(-1.25f, 1.25f) }
+                    )
+                )
+                out.add(
+                    seg.copy(
+                        startMs = splitMs,
+                        detectedMidi = (seg.detectedMidi + rightAvg * 0.6f).coerceIn(36f, 84f),
+                        contourOffsets = rightPts.map { (it - rightAvg * 0.6f).coerceIn(-1.25f, 1.25f) }
+                    )
+                )
+                splits++
+            } else {
+                out.add(seg)
+            }
+        }
+        return out.mapIndexed { idx, s -> s.copy(id = idx) } to splits
+    }
+
+    /**
+     * Expressive scale-snap helper: pulls sustained voiced off-key notes cleanly toward the nearest
+     * degree in [scale] while preserving natural expressive bends on short passing notes (< 160 ms)
+     * and keeping slight human pitch drift intact.
+     */
+    fun autoSnapSegmentsExpressive(
+        segments: List<PitchNoteSegment>,
+        scale: PitchScalePreset,
+        preserveShortPassingNotes: Boolean = true,
+        deadzoneSemitones: Float = 0.08f
+    ): Pair<List<PitchNoteSegment>, Int> {
+        var snappedCount = 0
+        val updated = segments.map { seg ->
+            if (!seg.isVoiced || seg.isMuted) {
+                seg
+            } else {
+                val durMs = seg.endMs - seg.startMs
+                val currentPitch = seg.detectedMidi + seg.shiftSemitones
+                val nearest = scale.nearestMidiNote(currentPitch)
+                val diff = nearest - currentPitch
+                if (abs(diff) <= deadzoneSemitones) {
+                    seg
+                } else {
+                    val weight = when {
+                        preserveShortPassingNotes && durMs < 160L -> 0.42f
+                        durMs < 260L -> 0.85f
+                        else -> 0.94f
+                    }
+                    val targetShift = (seg.shiftSemitones + diff * weight).coerceIn(-6f, 6f)
+                    val targetDrift = if (durMs >= 320L) max(seg.driftAmount, 0.35f) else seg.driftAmount
+                    snappedCount++
+                    seg.copy(
+                        shiftSemitones = targetShift,
+                        driftAmount = targetDrift
+                    )
+                }
+            }
+        }
+        return updated to snappedCount
+    }
+
+    data class PitchIntonationReport(
+        val voicedCount: Int,
+        val inTuneCount: Int,
+        val offKeyCount: Int,
+        val accuracyPercent: Int,
+        val avgDeviationCents: Float,
+        val recommendedPreset: PitchStylePreset,
+        val advice: String
+    )
+
+    /**
+     * Computes real intonation accuracy metrics directly from YIN-detected note segments against [scale].
+     */
+    fun analyzeIntonationReport(
+        segments: List<PitchNoteSegment>,
+        scale: PitchScalePreset
+    ): PitchIntonationReport {
+        val voiced = segments.filter { it.isVoiced && !it.isMuted }
+        if (voiced.isEmpty()) {
+            return PitchIntonationReport(
+                voicedCount = 0,
+                inTuneCount = 0,
+                offKeyCount = 0,
+                accuracyPercent = 100,
+                avgDeviationCents = 0f,
+                recommendedPreset = PitchStylePreset.NATURAL,
+                advice = "Belum ada segmen vokal bervokal yang teranalisis."
+            )
+        }
+        var inTune = 0
+        var offKey = 0
+        var totalCents = 0.0
+        for (seg in voiced) {
+            val pitch = seg.detectedMidi + seg.shiftSemitones
+            val nearest = scale.nearestMidiNote(pitch)
+            val devCents = abs(pitch - nearest) * 100f
+            totalCents += devCents
+            if (devCents <= 25f) inTune++
+            if (devCents > 30f) offKey++
+        }
+        val avgCents = (totalCents / voiced.size).toFloat()
+        val acc = ((inTune.toFloat() / voiced.size.toFloat()) * 100f).toInt().coerceIn(0, 100)
+        val (preset, advice) = when {
+            avgCents >= 34f -> PitchStylePreset.TIGHT to "Deviasi nada cukup tinggi. Gunakan mode Ketat / Modern atau tekan Snap Skala untuk mengunci nada."
+            avgCents >= 20f -> PitchStylePreset.POP_MODERN to "Sedikit meleset di beberapa not. Mode Pop Modern cocok agar rapi namun tetap natural."
+            avgCents >= 12f -> PitchStylePreset.NATURAL to "Intonasi cukup baik. Mode Natural menjaga ekspresi dan formant asli vokal."
+            else -> PitchStylePreset.AKUSTIK to "Intonasi sangat akurat! Mode Akustik cukup untuk mempertahankan warna suara alami."
+        }
+        return PitchIntonationReport(
+            voicedCount = voiced.size,
+            inTuneCount = inTune,
+            offKeyCount = offKey,
+            accuracyPercent = acc,
+            avgDeviationCents = avgCents,
+            recommendedPreset = preset,
+            advice = advice
+        )
+    }
 }

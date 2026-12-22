@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -218,7 +221,7 @@ internal fun StudioEditorTimeline(
             }
             Surface(
                 shape = RoundedCornerShape(99.dp),
-                color = Color(0xFF1A2436),
+                color = Color(0xFF0F1C5E),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .height(34.dp)
@@ -259,7 +262,7 @@ internal fun StudioEditorTimeline(
                 colors = SliderDefaults.colors(
                     thumbColor = TimelineGold,
                     activeTrackColor = TimelineAccent,
-                    inactiveTrackColor = Color(0xFF1E293B)
+                    inactiveTrackColor = Color(0xFF182A7E)
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -269,10 +272,24 @@ internal fun StudioEditorTimeline(
             )
         }
 
-        // Scrollable Multi-Track Timeline
+        // Scrollable Multi-Track Timeline (supports 2-finger pinch-to-zoom)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        do {
+                            val event = awaitPointerEvent()
+                            if (event.changes.size >= 2) {
+                                val zoom = event.calculateZoom()
+                                if (kotlin.math.abs(zoom - 1f) > 0.01f) {
+                                    zoomFactor = (zoomFactor * zoom).coerceIn(0.55f, 3.0f)
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
                 .horizontalScroll(scrollState)
                 .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
@@ -321,7 +338,7 @@ internal fun StudioEditorTimeline(
                                     .minimumInteractiveComponentSize()
                                     .size(22.dp)
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (hasTransition) TimelineGold else Color(0xFF233044))
+                                    .background(if (hasTransition) TimelineGold else Color(0xFF0F1C5E))
                                     .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
                                     .clickable { onOpenTransition(idx) }
                                     .testTag("timeline_transition_$idx"),
@@ -529,7 +546,7 @@ private fun VideoClipTrackCard(
             .width(w)
             .height(54.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF1A2433))
+            .background(Color(0xFF0D1750))
             .border(
                 width = if (isSelected) 2.2.dp else 1.dp,
                 color = if (isSelected) TimelineGold else Color.White.copy(alpha = 0.14f),

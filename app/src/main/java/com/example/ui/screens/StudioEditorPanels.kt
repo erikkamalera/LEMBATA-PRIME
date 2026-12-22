@@ -278,6 +278,12 @@ internal fun StudioEditPanel(
                 )
             }
         }
+        StudioLabeledSlider(
+            label = "Stabilisasi Anti-Goyang (${(clip.stabilizeLevel * 100).toInt()}%)",
+            value = clip.stabilizeLevel,
+            range = 0f..1f,
+            onValueChange = { v -> onUpdateClip { it.copy(stabilizeLevel = v) } }
+        )
 
         // Per-Clip Filter Override Quick Strip
         Text("Filter Khusus Klip Ini", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -322,7 +328,8 @@ internal fun StudioEditPanel(
                         filterIdOverride = null,
                         rotationDeg = 0f,
                         keyframeEnabled = false,
-                        kfEasing = EditorKeyframeEasing.LINEAR
+                        kfEasing = EditorKeyframeEasing.LINEAR,
+                        stabilizeLevel = 0f
                     )
                 }
             }
@@ -343,6 +350,24 @@ internal fun StudioEditPanel(
                     )
                 }
                 if (clip.keyframeEnabled) {
+                    Text("Preset Gerakan 1-Ketuk", color = PanelAccent, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StudioPillChip("Ken Burns", false, true) {
+                            onUpdateClip { it.copy(kfStartScale = 1.0f, kfEndScale = 1.24f, kfStartOffsetX = 0f, kfEndOffsetX = 0f, kfStartAlpha = 1f, kfEndAlpha = 1f, kfEasing = EditorKeyframeEasing.EASE_IN_OUT) }
+                        }
+                        StudioPillChip("Zoom Out", false, false) {
+                            onUpdateClip { it.copy(kfStartScale = 1.28f, kfEndScale = 1.0f, kfStartOffsetX = 0f, kfEndOffsetX = 0f, kfStartAlpha = 1f, kfEndAlpha = 1f, kfEasing = EditorKeyframeEasing.EASE_IN_OUT) }
+                        }
+                        StudioPillChip("Pan Kiri", false, false) {
+                            onUpdateClip { it.copy(kfStartScale = 1.18f, kfEndScale = 1.18f, kfStartOffsetX = 0.14f, kfEndOffsetX = -0.14f, kfStartAlpha = 1f, kfEndAlpha = 1f, kfEasing = EditorKeyframeEasing.EASE_IN_OUT) }
+                        }
+                        StudioPillChip("Fade In", false, false) {
+                            onUpdateClip { it.copy(kfStartAlpha = 0f, kfEndAlpha = 1f, kfEasing = EditorKeyframeEasing.EASE_IN_OUT) }
+                        }
+                        StudioPillChip("Fade Out", false, false) {
+                            onUpdateClip { it.copy(kfStartAlpha = 1f, kfEndAlpha = 0f, kfEasing = EditorKeyframeEasing.EASE_IN_OUT) }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.weight(1f)) {
                             StudioLabeledSlider("Zoom Awal (${String.format("%.2f", clip.kfStartScale)}x)", clip.kfStartScale, 0.8f..1.8f) { v ->
@@ -364,6 +389,18 @@ internal fun StudioEditPanel(
                         Box(Modifier.weight(1f)) {
                             StudioLabeledSlider("Pan Akhir X", clip.kfEndOffsetX, -0.5f..0.5f) { v ->
                                 onUpdateClip { it.copy(kfEndOffsetX = v) }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            StudioLabeledSlider("Alpha Awal (${(clip.kfStartAlpha * 100).toInt()}%)", clip.kfStartAlpha, 0f..1f) { v ->
+                                onUpdateClip { it.copy(kfStartAlpha = v) }
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            StudioLabeledSlider("Alpha Akhir (${(clip.kfEndAlpha * 100).toInt()}%)", clip.kfEndAlpha, 0f..1f) { v ->
+                                onUpdateClip { it.copy(kfEndAlpha = v) }
                             }
                         }
                     }
@@ -482,6 +519,38 @@ internal fun StudioAudioPanel(
             }
             StudioLabeledSlider("Auto Ducking Musik (${(audioTrack.autoDucking * 100).toInt()}%)", audioTrack.autoDucking, 0f..0.85f) { v ->
                 onUpdateAudio { it.copy(autoDucking = v) }
+            }
+            StudioLabeledSlider(
+                "Sinkronisasi Audio/Video (${if (audioTrack.syncOffsetMs > 0) "+" else ""}${audioTrack.syncOffsetMs} ms)",
+                audioTrack.syncOffsetMs.toFloat(),
+                -500f..500f
+            ) { v ->
+                onUpdateAudio { it.copy(syncOffsetMs = v.toLong().coerceIn(-500L, 500L)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StudioPillChip("-50 ms", false, false) {
+                    onUpdateAudio { it.copy(syncOffsetMs = (it.syncOffsetMs - 50L).coerceIn(-500L, 500L)) }
+                }
+                StudioPillChip("Reset 0 ms", audioTrack.syncOffsetMs == 0L, true) {
+                    onUpdateAudio { it.copy(syncOffsetMs = 0L) }
+                }
+                StudioPillChip("+50 ms", false, false) {
+                    onUpdateAudio { it.copy(syncOffsetMs = (it.syncOffsetMs + 50L).coerceIn(-500L, 500L)) }
+                }
+            }
+            StudioLabeledSlider("Reduksi Noise Ekspor (${(audioTrack.noiseReduction * 100).toInt()}%)", audioTrack.noiseReduction, 0f..1f) { v ->
+                onUpdateAudio { it.copy(noiseReduction = v) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("Normalisasi Ekspor (-1 dBFS)", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Ratakan puncak volume AAC dengan limiter halus saat ekspor.", color = PanelMuted, fontSize = 9.5.sp)
+                }
+                Switch(
+                    checked = audioTrack.normalizeExportAudio,
+                    onCheckedChange = { norm -> onUpdateAudio { it.copy(normalizeExportAudio = norm) } },
+                    colors = SwitchDefaults.colors(checkedTrackColor = PanelGold)
+                )
             }
             Text("Auto Beat Marker (Cut on Beat)", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -910,14 +979,18 @@ internal fun StudioFilterPanel(
 @Composable
 internal fun StudioAdjustPanel(
     adjustments: EditorAdjustments,
-    onChange: (EditorAdjustments) -> Unit
+    onChange: (EditorAdjustments) -> Unit,
+    selectedLutId: String = "none",
+    customLutName: String? = null,
+    onSelectLut: (String) -> Unit = {},
+    onImportCubeLut: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Color Grading Pro", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Color Grading & 3D LUT Pro", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(
                 "Reset Semua",
                 color = PanelAccent,
@@ -925,9 +998,28 @@ internal fun StudioAdjustPanel(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .clickable { onChange(EditorAdjustments()) }
+                    .clickable {
+                        onChange(EditorAdjustments())
+                        onSelectLut("none")
+                    }
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             )
+        }
+        Text("LUT Sinematik & File .CUBE", color = PanelGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            StudioPillChip("+ Impor .cube", selectedLutId == "custom", true) {
+                onImportCubeLut()
+            }
+            if (customLutName != null) {
+                StudioPillChip("LUT: ${customLutName.take(12)}", selectedLutId == "custom", true) {
+                    onSelectLut("custom")
+                }
+            }
+            com.example.media.EditorLutPreset.entries.forEach { lut ->
+                StudioPillChip(lut.label, selectedLutId == lut.id, lut != com.example.media.EditorLutPreset.NONE) {
+                    onSelectLut(lut.id)
+                }
+            }
         }
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             StudioPillChip("Netral", adjustments == EditorAdjustments(), false) {

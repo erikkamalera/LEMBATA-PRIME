@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
@@ -400,9 +401,22 @@ internal fun StudioOverlayPanel(
                 )
             }
             if (selectedPip.chromaEnabled) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.example.media.EditorChromaColorPreset.entries.forEach { cp ->
+                        StudioPillChip(cp.label, selectedPip.chromaColor == cp, cp == com.example.media.EditorChromaColorPreset.GREEN) {
+                            onUpdateSelectedPip { it.copy(chromaColor = cp) }
+                        }
+                    }
+                }
                 StudioLabeledSlider("Sensitivitas Chroma (${(selectedPip.chromaSensitivity * 100).toInt()}%)", selectedPip.chromaSensitivity, 0.1f..0.9f) { v ->
                     onUpdateSelectedPip { it.copy(chromaSensitivity = v) }
                 }
+                Text(
+                    if (selectedPip.isVideo) "Chroma key piksel real-time penuh aktif pada overlay gambar & ekspor Frame HD PNG."
+                    else "Hapus piksel latar ${selectedPip.chromaColor.label.lowercase()} langsung di preview & Frame HD PNG.",
+                    color = PanelMuted,
+                    fontSize = 9.sp
+                )
             }
             val totalMs = project.totalDurationMs.coerceAtLeast(1000L).toFloat()
             Text(
@@ -482,6 +496,10 @@ internal fun StudioExportQuickPanel(
     onToggleKeepOriginalAudio: (Boolean) -> Unit = {},
     onPlayLastResult: () -> Unit,
     onExportVideo: () -> Unit,
+    onExportBackground: () -> Unit = {},
+    bgExportStatus: String? = null,
+    bgExportProgress: Float = 0f,
+    isBgExportRunning: Boolean = false,
     onExportAudioWav: () -> Unit,
     onExportFramePng: () -> Unit,
     onSaveDraft: () -> Unit,
@@ -571,8 +589,45 @@ internal fun StudioExportQuickPanel(
                 Icon(Icons.Default.FolderOpen, contentDescription = "Buka Draft", tint = Color.White, modifier = Modifier.size(16.dp))
             }
         }
+        if (isBgExportRunning || !bgExportStatus.isNullOrBlank()) {
+            Surface(
+                color = Color(0xFF0F1C5E),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().border(0.8.dp, PanelAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            ) {
+                Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        bgExportStatus ?: "Antrean ekspor latar belakang aktif...",
+                        color = if (isBgExportRunning) PanelGold else EmeraldGreen,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (isBgExportRunning) {
+                        LinearProgressIndicator(
+                            progress = { bgExportProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                            color = PanelAccent
+                        )
+                    }
+                }
+            }
+        }
+        OutlinedButton(
+            onClick = onExportBackground,
+            enabled = !isProcessing && !isBgExportRunning && project.clips.any { !it.isFreezeFrame },
+            modifier = Modifier.fillMaxWidth().height(44.dp).testTag("studio_export_bg_btn")
+        ) {
+            Icon(Icons.Default.CloudUpload, contentDescription = null, tint = PanelAccent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (isBgExportRunning) "Antrean Latar Belakang Berjalan..." else "Ekspor di Latar Belakang (WorkManager)",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
         Text(
-            "MP4 diekspor cepat tanpa kehilangan kualitas (Potong/Gabung). Frame HD PNG menyertakan filter, warna, efek, bingkai, teks & stiker.",
+            "MP4 diekspor cepat tanpa kehilangan kualitas (Potong/Gabung). Mode latar belakang tetap aman saat layar diminimalkan.",
             color = PanelMuted,
             fontSize = 10.sp
         )
@@ -613,29 +668,47 @@ internal fun StudioDraftsDialog(
     drafts: List<StudioDraftSummary>,
     onLoad: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onExportProjectJson: () -> Unit = {},
+    onImportProjectJson: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Proyek / Draft Studio") },
         text = {
-            if (drafts.isEmpty()) {
-                Text("Belum ada draft tersimpan. Gunakan tombol Simpan Draft untuk menyimpan progres edit Anda.")
-            } else {
-                LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(drafts, key = { it.id }) { d ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF182233),
-                            modifier = Modifier.fillMaxWidth().clickable { onLoad(d.id) }
-                        ) {
-                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(d.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${d.clipCount} klip • ${formatStudioTimecode(d.durationMs)}", color = PanelMuted, fontSize = 11.sp)
-                                }
-                                IconButton(onClick = { onDelete(d.id) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Hapus draft", tint = Color(0xFFFF595E))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onExportProjectJson,
+                        modifier = Modifier.weight(1f).height(42.dp).testTag("studio_export_project_json_btn")
+                    ) {
+                        Text("Backup .json", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onImportProjectJson,
+                        modifier = Modifier.weight(1f).height(42.dp).testTag("studio_import_project_json_btn")
+                    ) {
+                        Text("Impor .json", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (drafts.isEmpty()) {
+                    Text("Belum ada draft tersimpan. Gunakan tombol Simpan Draft atau Backup .json untuk mengamankan proyek Anda.")
+                } else {
+                    LazyColumn(modifier = Modifier.height(240.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(drafts, key = { it.id }) { d ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF182233),
+                                modifier = Modifier.fillMaxWidth().clickable { onLoad(d.id) }
+                            ) {
+                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(d.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${d.clipCount} klip • ${formatStudioTimecode(d.durationMs)}", color = PanelMuted, fontSize = 11.sp)
+                                    }
+                                    IconButton(onClick = { onDelete(d.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Hapus draft", tint = Color(0xFFFF595E))
+                                    }
                                 }
                             }
                         }
@@ -993,4 +1066,142 @@ internal fun StudioVoiceoverRecorderDialog(
         dismissButton = { TextButton(onClick = { stopAndFinish(false); onDismiss() }) { Text("Batal") } }
     )
 }
+
+@Composable
+internal fun StudioDevicePerformanceDialog(
+    report: com.example.media.DevicePerformanceReport,
+    previewModeOverride: String = "AUTO",
+    onSelectPreviewMode: (String) -> Unit = {},
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tierColor = report.tier.badgeColorHex.toComposeColor()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF091347),
+        titleContentColor = Color.White,
+        textContentColor = Color(0xFFD5E1FF),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(color = tierColor.copy(alpha = 0.2f), shape = RoundedCornerShape(8.dp)) {
+                    Text(
+                        report.tier.shortLabel,
+                        color = tierColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Text(report.tier.title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(report.statusHint, fontSize = 11.5.sp, color = Color(0xFFCBD5E1))
+                Spacer(Modifier.height(4.dp))
+                Text("Mode Preview Adaptif", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PanelAccent)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("AUTO" to "Otomatis", "HEMAT" to "FX Hemat", "PENUH" to "FX Penuh").forEach { (key, label) ->
+                        StudioPillChip(label, previewModeOverride == key, key == "HEMAT") {
+                            onSelectPreviewMode(key)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                DeviceSpecRow("Perangkat", report.manufacturerModel)
+                DeviceSpecRow("OS", report.androidVersionLabel)
+                DeviceSpecRow("Arsitektur ABI", "${report.primaryAbi}${if (report.isArm64) " (64-bit)" else " (32-bit)"}")
+                DeviceSpecRow("RAM Total / Bebas", "${report.ramGbLabel} / ${report.freeRamGbLabel}${if (report.isLowRamDevice) " • Go" else ""}")
+                DeviceSpecRow("CPU Core", "${report.cpuCores} core")
+                DeviceSpecRow("Baterai & Suhu", "${report.batteryPercent}% • ${String.format("%.1f", report.batteryTempC)}°C (${report.thermalLevel.label})")
+                DeviceSpecRow("Power Saver", if (report.isPowerSaveMode) "Aktif" else "Nonaktif")
+                DeviceSpecRow("Preview Adaptif", "${report.maxPreviewLongEdge}px • FX Berat: ${if (report.enableHeavyRealtimeFx) "Aktif" else "Hemat"}")
+                DeviceSpecRow("Segmen Pitch Audio", "${report.pitchAnalysisChunkSeconds} dtk/segmen • Maks ${report.recommendedAudioMaxSeconds} dtk")
+                DeviceSpecRow("Encoder H.264", report.h264Encoder?.summary ?: "Tidak terdeteksi")
+                DeviceSpecRow("Encoder HEVC", report.hevcEncoder?.summary ?: "Opsional")
+                DeviceSpecRow("Dukungan Ekspor 4K", if (report.supports4KExport) "Didukung Hardware" else "Rekomendasi 1080p")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Catatan: Penyesuaian performa hanya menurunkan beban preview & efek berat sementara — resolusi file ekspor yang Anda pilih tetap dipertahankan penuh.",
+                    fontSize = 10.sp,
+                    color = PanelGold
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = PanelAccent, contentColor = Color.Black)
+            ) { Text("Tutup", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onRefresh) { Text("Periksa Ulang", color = PanelGold) }
+        }
+    )
+}
+
+@Composable
+private fun DeviceSpecRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontSize = 11.sp, color = PanelMuted, modifier = Modifier.weight(0.45f))
+        Text(value, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.55f))
+    }
+}
+
+@Composable
+internal fun StudioMissingMediaRelinkDialog(
+    missingItems: List<com.example.media.StudioEditorProjectStore.MissingMediaItem>,
+    onRelinkItem: (com.example.media.StudioEditorProjectStore.MissingMediaItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF091347),
+        titleContentColor = Color.White,
+        textContentColor = Color(0xFFD5E1FF),
+        title = { Text("Tautkan Ulang Media (${missingItems.size})", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Beberapa file sumber tidak dapat diakses (mungkin dipindahkan atau diganti nama). Pilih ulang file melalui pemilih sistem Android tanpa perlu izin penyimpanan penuh.",
+                    fontSize = 11.sp,
+                    color = PanelMuted
+                )
+                missingItems.forEach { item ->
+                    Surface(
+                        color = Color(0xFF0F1C5E),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.kind, color = PanelGold, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(item.name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Button(
+                                onClick = { onRelinkItem(item) },
+                                colors = ButtonDefaults.buttonColors(containerColor = PanelAccent, contentColor = Color.Black),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("Pilih", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Nanti Saja", color = Color.White) } }
+    )
+}
+
 

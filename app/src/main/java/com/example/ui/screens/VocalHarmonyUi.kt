@@ -856,6 +856,18 @@ fun HarmonyTracksPanel(
                                             }
                                         }
                                     }
+                                    val panPct = (track.pan * 100f).roundToInt()
+                                    val panLabel = when {
+                                        panPct < -3 -> "Panning ${-panPct}% Kiri"
+                                        panPct > 3 -> "Panning ${panPct}% Kanan"
+                                        else -> "Panning Tengah (C)"
+                                    }
+                                    StudioLabeledSlider(
+                                        label = panLabel,
+                                        value = track.pan,
+                                        range = -1f..1f,
+                                        onValueChange = { v -> onPanChange(track.id, v) }
+                                    )
                                     StudioLabeledSlider(
                                         label = "Formant ${String.format("%+.1f", track.formantShift)} st (Tebal ↔ Cerah)",
                                         value = track.formantShift,

@@ -1,5 +1,6 @@
 package com.example.media
 
+import android.graphics.Bitmap
 import android.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
@@ -133,6 +134,12 @@ enum class EditorPipBlendMode(val label: String) {
     NORMAL("Normal"),
     SCREEN("Terang"),
     MULTIPLY("Gelap")
+}
+
+enum class EditorChromaColorPreset(val label: String, val swatchHex: Long) {
+    GREEN("Hijau", 0xFF00C853),
+    BLUE("Biru", 0xFF2979FF),
+    BLACK("Hitam", 0xFF1A1A22)
 }
 
 enum class EditorSfxPreset(val id: String, val label: String, val durationMs: Int) {
@@ -460,7 +467,8 @@ data class EditorPipOverlay(
     val maskShape: EditorPipMask = EditorPipMask.ROUNDED,
     val blendMode: EditorPipBlendMode = EditorPipBlendMode.NORMAL,
     val chromaEnabled: Boolean = false,
-    val chromaSensitivity: Float = 0.35f
+    val chromaSensitivity: Float = 0.35f,
+    val chromaColor: EditorChromaColorPreset = EditorChromaColorPreset.GREEN
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -480,6 +488,7 @@ data class EditorPipOverlay(
         put("blendMode", blendMode.name)
         put("chromaEnabled", chromaEnabled)
         put("chromaSensitivity", chromaSensitivity)
+        put("chromaColor", chromaColor.name)
     }
 
     companion object {
@@ -500,7 +509,8 @@ data class EditorPipOverlay(
             maskShape = runCatching { EditorPipMask.valueOf(o.optString("maskShape")) }.getOrDefault(EditorPipMask.ROUNDED),
             blendMode = runCatching { EditorPipBlendMode.valueOf(o.optString("blendMode")) }.getOrDefault(EditorPipBlendMode.NORMAL),
             chromaEnabled = o.optBoolean("chromaEnabled", false),
-            chromaSensitivity = o.optDouble("chromaSensitivity", 0.35).toFloat()
+            chromaSensitivity = o.optDouble("chromaSensitivity", 0.35).toFloat(),
+            chromaColor = runCatching { EditorChromaColorPreset.valueOf(o.optString("chromaColor")) }.getOrDefault(EditorChromaColorPreset.GREEN)
         )
     }
 }
@@ -539,7 +549,8 @@ data class EditorClip(
     val cropZoom: Float = 1f,
     val kfEasing: EditorKeyframeEasing = EditorKeyframeEasing.LINEAR,
     val reversePreview: Boolean = false,
-    val filterIdOverride: String? = null
+    val filterIdOverride: String? = null,
+    val stabilizeLevel: Float = 0f
 ) {
     val trimmedDurationMs: Long
         get() = ((trimEndMs - trimStartMs).coerceAtLeast(300L) / speed.coerceIn(0.2f, 4f)).toLong()
@@ -579,6 +590,7 @@ data class EditorClip(
         put("kfEasing", kfEasing.name)
         put("reversePreview", reversePreview)
         if (!filterIdOverride.isNullOrBlank()) put("filterIdOverride", filterIdOverride)
+        put("stabilizeLevel", stabilizeLevel)
     }
 
     companion object {
@@ -616,7 +628,8 @@ data class EditorClip(
             cropZoom = o.optDouble("cropZoom", 1.0).toFloat(),
             kfEasing = runCatching { EditorKeyframeEasing.valueOf(o.optString("kfEasing")) }.getOrDefault(EditorKeyframeEasing.LINEAR),
             reversePreview = o.optBoolean("reversePreview", false),
-            filterIdOverride = o.optString("filterIdOverride", "").takeIf { it.isNotBlank() }
+            filterIdOverride = o.optString("filterIdOverride", "").takeIf { it.isNotBlank() },
+            stabilizeLevel = o.optDouble("stabilizeLevel", 0.0).toFloat().coerceIn(0f, 1f)
         )
     }
 }
@@ -635,7 +648,10 @@ data class EditorAudioTrackState(
     val voicePreset: EditorVoicePreset = EditorVoicePreset.ORIGINAL,
     val voiceIsolation: Boolean = false,
     val autoDucking: Float = 0f,     // 0..0.85f reduces BGM under video audio
-    val beatBpm: Int = 0             // 0 = off, 80..160 BPM auto beat ticks
+    val beatBpm: Int = 0,            // 0 = off, 80..160 BPM auto beat ticks
+    val syncOffsetMs: Long = 0L,     // -500..+500 ms A/V lip-sync / beat offset
+    val noiseReduction: Float = 0f,  // 0..1f adaptive downward gate for pauses
+    val normalizeExportAudio: Boolean = false
 ) {
     val trimmedDurationMs: Long
         get() = (trimEndMs - trimStartMs).coerceAtLeast(300L)
@@ -655,6 +671,9 @@ data class EditorAudioTrackState(
         put("voiceIsolation", voiceIsolation)
         put("autoDucking", autoDucking)
         put("beatBpm", beatBpm)
+        put("syncOffsetMs", syncOffsetMs)
+        put("noiseReduction", noiseReduction)
+        put("normalizeExportAudio", normalizeExportAudio)
     }
 
     companion object {
@@ -674,7 +693,10 @@ data class EditorAudioTrackState(
                 voicePreset = runCatching { EditorVoicePreset.valueOf(o.optString("voicePreset")) }.getOrDefault(EditorVoicePreset.ORIGINAL),
                 voiceIsolation = o.optBoolean("voiceIsolation", false),
                 autoDucking = o.optDouble("autoDucking", 0.0).toFloat(),
-                beatBpm = o.optInt("beatBpm", 0)
+                beatBpm = o.optInt("beatBpm", 0),
+                syncOffsetMs = o.optLong("syncOffsetMs", 0L).coerceIn(-1000L, 1000L),
+                noiseReduction = o.optDouble("noiseReduction", 0.0).toFloat().coerceIn(0f, 1f),
+                normalizeExportAudio = o.optBoolean("normalizeExportAudio", false)
             )
         }
     }
@@ -706,7 +728,10 @@ data class StudioProjectState(
     val fitFillScale: Float = 1f,
     val framePreset: EditorFramePreset = EditorFramePreset.NONE,
     val showWatermark: Boolean = true,
-    val watermarkText: String = "LEMBATA PRIME"
+    val watermarkText: String = "LEMBATA PRIME",
+    val lutPresetId: String = "none",
+    val customLutName: String? = null,
+    val customLutMatrix: List<Float>? = null
 ) {
     val selectedClip: EditorClip?
         get() = clips.getOrNull(selectedClipIndex.coerceIn(0, (clips.size - 1).coerceAtLeast(0)))
@@ -717,7 +742,8 @@ data class StudioProjectState(
     val hasVisualGrades: Boolean
         get() = filterId != "normal" || !adjustments.isDefault || effectId != "none" ||
             textOverlays.isNotEmpty() || stickerOverlays.isNotEmpty() || pipOverlays.isNotEmpty() ||
-            framePreset != EditorFramePreset.NONE || aspectRatio != EditorAspectRatio.ORIGINAL
+            framePreset != EditorFramePreset.NONE || aspectRatio != EditorAspectRatio.ORIGINAL ||
+            lutPresetId != "none" || customLutMatrix != null
 
     fun toJson(): String = JSONObject().apply {
         put("id", id)
@@ -743,6 +769,11 @@ data class StudioProjectState(
         put("framePreset", framePreset.name)
         put("showWatermark", showWatermark)
         put("watermarkText", watermarkText)
+        put("lutPresetId", lutPresetId)
+        if (!customLutName.isNullOrBlank()) put("customLutName", customLutName)
+        if (customLutMatrix != null && customLutMatrix.size == 20) {
+            put("customLutMatrix", JSONArray().apply { customLutMatrix.forEach { put(it.toDouble()) } })
+        }
     }.toString()
 
     companion object {
@@ -793,7 +824,12 @@ data class StudioProjectState(
                 fitFillScale = o.optDouble("fitFillScale", 1.0).toFloat(),
                 framePreset = runCatching { EditorFramePreset.valueOf(o.optString("framePreset")) }.getOrDefault(EditorFramePreset.NONE),
                 showWatermark = o.optBoolean("showWatermark", true),
-                watermarkText = o.optString("watermarkText", "LEMBATA PRIME")
+                watermarkText = o.optString("watermarkText", "LEMBATA PRIME"),
+                lutPresetId = o.optString("lutPresetId", "none"),
+                customLutName = o.optString("customLutName", "").takeIf { it.isNotBlank() },
+                customLutMatrix = o.optJSONArray("customLutMatrix")?.let { arr ->
+                    if (arr.length() == 20) List(20) { idx -> arr.optDouble(idx, 0.0).toFloat() } else null
+                }
             )
         }.getOrNull()
     }
@@ -945,7 +981,9 @@ object StudioPresets {
 fun buildStudioColorMatrix(
     filterId: String,
     filterIntensity: Float,
-    adjustments: EditorAdjustments
+    adjustments: EditorAdjustments,
+    lutPresetId: String = "none",
+    customLutMatrix: List<Float>? = null
 ): ColorMatrix {
     val preset = StudioPresets.filterById(filterId)
     val k = filterIntensity.coerceIn(0f, 1f)
@@ -989,7 +1027,209 @@ fun buildStudioColorMatrix(
         )
     )
     result.postConcat(bcMat)
+
+    // 4. Optional LUT 3D color-matrix transform (built-in or imported .cube LUT)
+    if (lutPresetId == "custom" && customLutMatrix != null && customLutMatrix.size == 20) {
+        result.postConcat(ColorMatrix(customLutMatrix.toFloatArray()))
+    } else if (lutPresetId != "none") {
+        val lut = EditorLutPreset.byId(lutPresetId)
+        if (lut != EditorLutPreset.NONE) {
+            result.postConcat(ColorMatrix(lut.matrix))
+        }
+    }
     return result
+}
+
+enum class EditorLutPreset(val id: String, val label: String, val matrix: FloatArray) {
+    NONE("none", "Tanpa LUT", floatArrayOf(
+        1f, 0f, 0f, 0f, 0f,
+        0f, 1f, 0f, 0f, 0f,
+        0f, 0f, 1f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    TEAL_ORANGE("teal_orange_lut", "Teal-Orange", floatArrayOf(
+        1.14f, -0.05f, -0.04f, 0f, 6f,
+        -0.02f, 1.02f, 0.04f, 0f, -2f,
+        -0.08f, 0.09f, 1.12f, 0f, 8f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    FUJI_ETERNA("fuji_eterna", "Fuji Eterna", floatArrayOf(
+        0.96f, 0.04f, 0.00f, 0f, 8f,
+        0.02f, 0.98f, 0.02f, 0f, 6f,
+        0.00f, 0.05f, 0.94f, 0f, 10f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    ARRI_K1S1("arri_k1s1", "ARRI K1S1", floatArrayOf(
+        1.12f, 0.02f, -0.02f, 0f, -4f,
+        0.01f, 1.10f, 0.01f, 0f, -2f,
+        -0.03f, 0.03f, 1.08f, 0f, 2f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    KODAK_2383("kodak_2383_lut", "Kodak 2383", floatArrayOf(
+        1.16f, -0.02f, 0.00f, 0f, 4f,
+        0.02f, 1.05f, -0.02f, 0f, -3f,
+        -0.06f, 0.06f, 0.92f, 0f, 12f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    LEMBATA_OCEAN("lembata_lut", "Lembata Ocean", floatArrayOf(
+        0.92f, 0.00f, 0.02f, 0f, -4f,
+        0.02f, 1.08f, 0.06f, 0f, 4f,
+        -0.04f, 0.10f, 1.18f, 0f, 10f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    WARM_SUNSET("warm_sunset_lut", "Golden Film", floatArrayOf(
+        1.18f, 0.06f, -0.04f, 0f, 10f,
+        0.04f, 1.02f, -0.02f, 0f, 2f,
+        -0.06f, 0.00f, 0.88f, 0f, -6f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    MOODY_BW("moody_bw_lut", "Noir 35mm", floatArrayOf(
+        0.38f, 0.68f, 0.12f, 0f, -14f,
+        0.38f, 0.68f, 0.12f, 0f, -14f,
+        0.38f, 0.68f, 0.12f, 0f, -10f,
+        0f, 0f, 0f, 1f, 0f
+    ));
+
+    companion object {
+        fun byId(id: String): EditorLutPreset = entries.firstOrNull { it.id == id } ?: NONE
+    }
+}
+
+/**
+ * Parses a real Adobe .cube 3D LUT file and distills its RGB channel transfer curve
+ * into a hardware-friendly 4x5 Android ColorMatrix for real-time preview and snapshot export.
+ */
+fun parseCubeLutToColorMatrix(content: String): Pair<List<Float>, Int>? = runCatching {
+    var lutSize = 0
+    val samples = ArrayList<FloatArray>()
+    content.lineSequence().forEach { raw ->
+        val line = raw.trim()
+        if (line.isEmpty() || line.startsWith("#")) return@forEach
+        if (line.startsWith("LUT_3D_SIZE", ignoreCase = true)) {
+            lutSize = line.substringAfter(' ').trim().toIntOrNull() ?: 0
+            return@forEach
+        }
+        if (line.first().isLetter()) return@forEach
+        val parts = line.split(Regex("\\s+"))
+        if (parts.size >= 3) {
+            val r = parts[0].toFloatOrNull() ?: return@forEach
+            val g = parts[1].toFloatOrNull() ?: return@forEach
+            val b = parts[2].toFloatOrNull() ?: return@forEach
+            samples.add(floatArrayOf(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f)))
+        }
+    }
+    if (samples.size < 8) return@runCatching null
+    val black = samples.first()
+    val white = samples.last()
+    val n = if (lutSize >= 2) lutSize else kotlin.math.cbrt(samples.size.toDouble()).toInt().coerceAtLeast(2)
+    fun idxAt(ri: Int, gi: Int, bi: Int): Int =
+        (bi.coerceIn(0, n - 1) * n * n + gi.coerceIn(0, n - 1) * n + ri.coerceIn(0, n - 1))
+            .coerceIn(0, samples.lastIndex)
+    val hi = n - 1
+    val redCorner = samples[idxAt(hi, 0, 0)]
+    val greenCorner = samples[idxAt(0, hi, 0)]
+    val blueCorner = samples[idxAt(0, 0, hi)]
+
+    val rR = (redCorner[0] - black[0]).coerceIn(0.4f, 1.6f)
+    val rG = (greenCorner[0] - black[0]).coerceIn(-0.45f, 0.45f)
+    val rB = (blueCorner[0] - black[0]).coerceIn(-0.45f, 0.45f)
+
+    val gR = (redCorner[1] - black[1]).coerceIn(-0.45f, 0.45f)
+    val gG = (greenCorner[1] - black[1]).coerceIn(0.4f, 1.6f)
+    val gB = (blueCorner[1] - black[1]).coerceIn(-0.45f, 0.45f)
+
+    val bR = (redCorner[2] - black[2]).coerceIn(-0.45f, 0.45f)
+    val bG = (greenCorner[2] - black[2]).coerceIn(-0.45f, 0.45f)
+    val bB = (blueCorner[2] - black[2]).coerceIn(0.4f, 1.6f)
+
+    val normR = ((white[0] - black[0]) / (rR + rG + rB).coerceAtLeast(0.4f)).coerceIn(0.7f, 1.35f)
+    val normG = ((white[1] - black[1]) / (gR + gG + gB).coerceAtLeast(0.4f)).coerceIn(0.7f, 1.35f)
+    val normB = ((white[2] - black[2]) / (bR + bG + bB).coerceAtLeast(0.4f)).coerceIn(0.7f, 1.35f)
+
+    val mat = listOf(
+        rR * normR, rG * normR, rB * normR, 0f, black[0] * 180f,
+        gR * normG, gG * normG, gB * normG, 0f, black[1] * 180f,
+        bR * normB, bG * normB, bB * normB, 0f, black[2] * 180f,
+        0f, 0f, 0f, 1f, 0f
+    )
+    mat to n
+}.getOrNull()
+
+/**
+ * Real ARGB pixel-level Chroma Key compositor with smooth alpha feathering and mild color-spill suppression.
+ * Removes green, blue, or near-black backgrounds honestly without changing overall subject opacity.
+ */
+fun applyChromaKeyToBitmap(
+    source: Bitmap,
+    colorPreset: EditorChromaColorPreset,
+    sensitivity: Float
+): Bitmap {
+    val s = sensitivity.coerceIn(0.08f, 0.92f)
+    val w = source.width
+    val h = source.height
+    val pixels = IntArray(w * h)
+    source.getPixels(pixels, 0, w, 0, 0, w, h)
+
+    val softEdge = 0.08f + s * 0.14f
+    for (i in pixels.indices) {
+        val c = pixels[i]
+        val a = (c ushr 24) and 0xFF
+        if (a == 0) continue
+        var r = ((c ushr 16) and 0xFF) / 255f
+        var g = ((c ushr 8) and 0xFF) / 255f
+        var b = (c and 0xFF) / 255f
+
+        val keyStrength = when (colorPreset) {
+            EditorChromaColorPreset.GREEN -> {
+                val maxRb = maxOf(r, b)
+                val dominance = g - maxRb
+                val threshold = 0.34f - s * 0.28f
+                when {
+                    dominance <= threshold -> 0f
+                    dominance >= threshold + softEdge -> 1f
+                    else -> ((dominance - threshold) / softEdge).coerceIn(0f, 1f)
+                }
+            }
+            EditorChromaColorPreset.BLUE -> {
+                val maxRg = maxOf(r, g)
+                val dominance = b - maxRg
+                val threshold = 0.34f - s * 0.28f
+                when {
+                    dominance <= threshold -> 0f
+                    dominance >= threshold + softEdge -> 1f
+                    else -> ((dominance - threshold) / softEdge).coerceIn(0f, 1f)
+                }
+            }
+            EditorChromaColorPreset.BLACK -> {
+                val luma = 0.299f * r + 0.587f * g + 0.114f * b
+                val threshold = 0.06f + s * 0.28f
+                when {
+                    luma >= threshold + softEdge * 0.6f -> 0f
+                    luma <= threshold * 0.45f -> 1f
+                    else -> 1f - ((luma - threshold * 0.45f) / (threshold * 0.55f + softEdge * 0.6f)).coerceIn(0f, 1f)
+                }
+            }
+        }
+
+        if (keyStrength > 0f) {
+            val outA = (a * (1f - keyStrength)).toInt().coerceIn(0, 255)
+            // Mild spill suppression on semi-transparent green/blue fringe pixels
+            if (outA in 1..240) {
+                if (colorPreset == EditorChromaColorPreset.GREEN) {
+                    g = minOf(g, maxOf(r, b) + 0.05f)
+                } else if (colorPreset == EditorChromaColorPreset.BLUE) {
+                    b = minOf(b, maxOf(r, g) + 0.05f)
+                }
+            }
+            val ri = (r * 255f).toInt().coerceIn(0, 255)
+            val gi = (g * 255f).toInt().coerceIn(0, 255)
+            val bi = (b * 255f).toInt().coerceIn(0, 255)
+            pixels[i] = (outA shl 24) or (ri shl 16) or (gi shl 8) or bi
+        }
+    }
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    out.setPixels(pixels, 0, w, 0, 0, w, h)
+    return out
 }
 
 fun formatStudioTimecode(ms: Long): String {

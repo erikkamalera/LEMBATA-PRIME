@@ -703,21 +703,67 @@ object MediaEditorEngine {
             val mixBufL = FloatArray(targetFrames)
             val mixBufR = FloatArray(targetFrames)
             val vol = audioTrack.volume.coerceIn(0f, 1.5f)
+            val offsetFrames = ((audioTrack.syncOffsetMs.coerceIn(-1000L, 1000L) / 1000.0) * sr).toInt()
+            // Voice isolation HPF (~130 Hz) & noise gate state
+            var hpPrevInL = 0f
+            var hpPrevOutL = 0f
+            var hpPrevInR = 0f
+            var hpPrevOutR = 0f
+            val hpAlpha = 0.9816f
+            var noiseEnv = 0f
+            val nrAmount = audioTrack.noiseReduction.coerceIn(0f, 1f)
+            val nrThreshold = 0.008f + nrAmount * 0.032f
+
             for (i in 0 until targetFrames) {
-                val loopIdx = (i % srcLen) + srcStart
-                val gIn = if (fadeInFrames > 0 && i < fadeInFrames) i.toFloat() / fadeInFrames else 1f
+                val shifted = i - offsetFrames
+                if (shifted < 0) {
+                    mixBufL[i] = 0f
+                    mixBufR[i] = 0f
+                    continue
+                }
+                val loopIdx = (shifted % srcLen) + srcStart
+                val gIn = if (fadeInFrames > 0 && shifted < fadeInFrames) shifted.toFloat() / fadeInFrames else 1f
                 val rem = targetFrames - 1 - i
                 val gOut = if (fadeOutFrames > 0 && rem < fadeOutFrames) rem.toFloat() / fadeOutFrames else 1f
                 val g = vol * min(gIn, gOut)
-                mixBufL[i] = (decoded.pcm[loopIdx * 2] / 32768f) * g
-                mixBufR[i] = (decoded.pcm[loopIdx * 2 + 1] / 32768f) * g
+                var sL = (decoded.pcm[loopIdx * 2] / 32768f) * g
+                var sR = (decoded.pcm[loopIdx * 2 + 1] / 32768f) * g
+
+                if (audioTrack.voiceIsolation) {
+                    val outL = hpAlpha * (hpPrevOutL + sL - hpPrevInL)
+                    val outR = hpAlpha * (hpPrevOutR + sR - hpPrevInR)
+                    hpPrevInL = sL; hpPrevOutL = outL
+                    hpPrevInR = sR; hpPrevOutR = outR
+                    // Gentle mid-focus blend to reduce muddy low rumble and highlight speech
+                    sL = outL * 1.12f
+                    sR = outR * 1.12f
+                }
+
+                if (nrAmount > 0.02f) {
+                    val pk = max(abs(sL), abs(sR))
+                    noiseEnv += (pk - noiseEnv) * (if (pk > noiseEnv) 0.025f else 0.0008f)
+                    if (noiseEnv < nrThreshold) {
+                        val ratio = (noiseEnv / nrThreshold).coerceIn(0f, 1f)
+                        val floor = (1f - nrAmount * 0.85f).coerceIn(0.10f, 1f)
+                        val gate = (floor + (1f - floor) * (ratio * ratio)).coerceIn(0.10f, 1f)
+                        sL *= gate
+                        sR *= gate
+                    }
+                }
+
+                mixBufL[i] = sL
+                mixBufR[i] = sR
             }
 
             // 2b. Optionally mix unmuted original clip audio tracks aligned segment-by-segment
+            //     and apply smooth RMS-driven BGM auto-ducking when dialogue/audio is active.
             if (keepOriginalAudio) {
                 var writeCursor = 0
                 val origVol = originalAudioVolume.coerceIn(0f, 1.5f)
+                val duckDepth = audioTrack.autoDucking.coerceIn(0f, 0.85f)
                 val maxClipReadCache = HashMap<String, DecodedAudioTrack>()
+                val origBufL = FloatArray(targetFrames)
+                val origBufR = FloatArray(targetFrames)
                 for (seg in segments) {
                     val segDurMs = (seg.trimEndMs - seg.trimStartMs).coerceAtLeast(400L)
                     val segFrames = ((segDurMs / 1000.0) * sr).toInt().coerceAtLeast(1)
@@ -737,19 +783,41 @@ object MediaEditorEngine {
                             for (k in 0 until count) {
                                 val srcIdx = (oStart + k) * 2
                                 val dstIdx = writeCursor + k
-                                mixBufL[dstIdx] += (origDecoded.pcm[srcIdx] / 32768f) * origVol
-                                mixBufR[dstIdx] += (origDecoded.pcm[srcIdx + 1] / 32768f) * origVol
+                                origBufL[dstIdx] = (origDecoded.pcm[srcIdx] / 32768f) * origVol
+                                origBufR[dstIdx] = (origDecoded.pcm[srcIdx + 1] / 32768f) * origVol
                             }
                         }
                     }
                     writeCursor += segFrames
                 }
+                var env = 0f
+                val attackCoeff = 0.008f
+                val releaseCoeff = 0.00018f
+                for (i in 0 until targetFrames) {
+                    val absPeak = maxOf(abs(origBufL[i]), abs(origBufR[i]))
+                    val targetEnv = if (absPeak > 0.045f) 1f else 0f
+                    env += (targetEnv - env) * (if (targetEnv > env) attackCoeff else releaseCoeff)
+                    val bgmDuckGain = if (duckDepth > 0.01f) (1f - env * duckDepth).coerceIn(0.15f, 1f) else 1f
+                    mixBufL[i] = mixBufL[i] * bgmDuckGain + origBufL[i]
+                    mixBufR[i] = mixBufR[i] * bgmDuckGain + origBufR[i]
+                }
+            }
+
+            // 2c. Optional peak normalization toward -1.0 dBFS (~0.891) before soft limiter
+            var normGain = 1f
+            if (audioTrack.normalizeExportAudio) {
+                var peak = 0.0001f
+                for (i in 0 until targetFrames) {
+                    val p = max(abs(mixBufL[i]), abs(mixBufR[i]))
+                    if (p > peak) peak = p
+                }
+                normGain = (0.891f / peak).coerceIn(0.5f, 6f)
             }
 
             val mixedPcm = ShortArray(targetFrames * 2)
             for (i in 0 until targetFrames) {
-                mixedPcm[i * 2] = (softLimit(mixBufL[i]) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-                mixedPcm[i * 2 + 1] = (softLimit(mixBufR[i]) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                mixedPcm[i * 2] = (softLimit(mixBufL[i] * normGain) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                mixedPcm[i * 2 + 1] = (softLimit(mixBufR[i] * normGain) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
             }
             onProgress(0.68f)
 

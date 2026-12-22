@@ -87,6 +87,102 @@ object StudioEditorProjectStore {
         }.getOrDefault(false)
     }
 
+    private fun recoveryFile(context: Context): File =
+        File(context.filesDir, "studio_autosave_recovery.json")
+
+    suspend fun saveRecoverySnapshot(context: Context, project: StudioProjectState): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            if (project.clips.isEmpty() && project.audioTrack == null && project.textOverlays.isEmpty()) {
+                return@runCatching false
+            }
+            val tmp = File(context.filesDir, "studio_autosave_recovery.tmp")
+            tmp.writeText(project.toJson(), Charsets.UTF_8)
+            val target = recoveryFile(context)
+            if (target.exists()) target.delete()
+            tmp.renameTo(target)
+        }.getOrDefault(false)
+    }
+
+    suspend fun loadRecoverySnapshot(context: Context): StudioProjectState? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = recoveryFile(context)
+            if (!file.exists()) return@runCatching null
+            StudioProjectState.fromJson(file.readText(Charsets.UTF_8))
+        }.getOrNull()
+    }
+
+    suspend fun clearRecoverySnapshot(context: Context) = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = recoveryFile(context)
+            if (file.exists()) file.delete()
+        }
+    }
+
+    data class MissingMediaItem(
+        val id: String,
+        val kind: String, // "CLIP", "AUDIO", "PIP"
+        val name: String,
+        val oldUri: String
+    )
+
+    /**
+     * Verifies whether every media reference inside [project] is still readable via SAF / File.
+     * Supports zero-permission Media Relinking when files are moved or renamed on Android.
+     */
+    suspend fun findMissingMedia(context: Context, project: StudioProjectState): List<MissingMediaItem> =
+        withContext(Dispatchers.IO) {
+            val missing = mutableListOf<MissingMediaItem>()
+            fun isReadable(uriStr: String, freezePath: String? = null): Boolean {
+                if (!freezePath.isNullOrBlank()) return File(freezePath).exists()
+                if (uriStr.isBlank()) return false
+                val uri = Uri.parse(uriStr)
+                if (uri.scheme == "file") {
+                    return uri.path?.let { File(it).exists() } == true
+                }
+                return runCatching {
+                    context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+                }.getOrDefault(false)
+            }
+            project.clips.forEach { clip ->
+                if (!isReadable(clip.uri, if (clip.isFreezeFrame) clip.freezeImagePath else null)) {
+                    missing.add(MissingMediaItem(clip.id, "CLIP", clip.name, clip.uri))
+                }
+            }
+            project.audioTrack?.let { audio ->
+                if (!isReadable(audio.uri)) {
+                    missing.add(MissingMediaItem("audio_main", "AUDIO", audio.name, audio.uri))
+                }
+            }
+            project.pipOverlays.forEach { pip ->
+                if (!isReadable(pip.uri)) {
+                    missing.add(MissingMediaItem(pip.id, "PIP", pip.name, pip.uri))
+                }
+            }
+            missing
+        }
+
+    fun relinkMedia(
+        project: StudioProjectState,
+        item: MissingMediaItem,
+        newUri: String,
+        newName: String? = null
+    ): StudioProjectState = when (item.kind) {
+        "CLIP" -> project.copy(
+            clips = project.clips.map {
+                if (it.id == item.id) it.copy(uri = newUri, name = newName ?: it.name) else it
+            }
+        )
+        "AUDIO" -> project.copy(
+            audioTrack = project.audioTrack?.copy(uri = newUri, name = newName ?: project.audioTrack.name)
+        )
+        "PIP" -> project.copy(
+            pipOverlays = project.pipOverlays.map {
+                if (it.id == item.id) it.copy(uri = newUri, name = newName ?: it.name) else it
+            }
+        )
+        else -> project
+    }
+
     /**
      * Captures the video frame at [positionMs] into app-private storage so a CapCut-style
      * Freeze Frame clip can be inserted onto the timeline and persisted in drafts.
@@ -250,9 +346,15 @@ object StudioEditorProjectStore {
         }
         canvas.drawRect(0f, 0f, outW.toFloat(), outH.toFloat(), bgPaint)
 
-        // 2. Draw filtered video frame (respecting per-clip filter override, opacity, and cropZoom)
+        // 2. Draw filtered video frame (respecting per-clip filter override, LUT, opacity, stabilization, and cropZoom)
         val effectiveFilterId = clip.filterIdOverride ?: project.filterId
-        val filterMatrix = buildStudioColorMatrix(effectiveFilterId, project.filterIntensity, project.adjustments)
+        val filterMatrix = buildStudioColorMatrix(
+            effectiveFilterId,
+            project.filterIntensity,
+            project.adjustments,
+            project.lutPresetId,
+            project.customLutMatrix
+        )
         val framePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(filterMatrix)
             alpha = (clip.opacity.coerceIn(0.1f, 1f) * 255).toInt()
@@ -261,7 +363,8 @@ object StudioEditorProjectStore {
             canvas.save()
             canvas.translate(outW / 2f, outH / 2f)
             canvas.rotate(clip.rotationDeg)
-            val zoom = project.fitFillScale * clip.cropZoom.coerceIn(1f, 2.5f)
+            val stabZoom = 1f + clip.stabilizeLevel.coerceIn(0f, 1f) * 0.14f
+            val zoom = project.fitFillScale * clip.cropZoom.coerceIn(1f, 2.5f) * stabZoom
             val sx = (if (clip.flipH) -1f else 1f) * zoom
             val sy = (if (clip.flipV) -1f else 1f) * zoom
             canvas.scale(sx, sy)
@@ -323,6 +426,38 @@ object StudioEditorProjectStore {
 
         // 5. Frame overlay
         drawFrameOverlay(canvas, outW, outH, project.framePreset)
+
+        // 5b. Picture-in-Picture (PiP) image overlays with real pixel Chroma Key
+        project.pipOverlays.forEach { pip ->
+            if (!pip.isVideo) {
+                runCatching {
+                    val stream = context.contentResolver.openInputStream(Uri.parse(pip.uri))
+                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                    val rawBmp = stream?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+                    if (rawBmp != null) {
+                        val processed = if (pip.chromaEnabled) {
+                            applyChromaKeyToBitmap(rawBmp, pip.chromaColor, pip.chromaSensitivity)
+                        } else rawBmp
+                        val targetW = (outW * pip.scale.coerceIn(0.18f, 0.85f))
+                        val aspect = (processed.height.toFloat() / processed.width.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 1.8f)
+                        val targetH = targetW * aspect
+                        val cx = pip.xFraction * outW
+                        val cy = pip.yFraction * outH
+                        canvas.save()
+                        canvas.translate(cx, cy)
+                        canvas.rotate(pip.rotationDeg)
+                        val dst = RectF(-targetW / 2f, -targetH / 2f, targetW / 2f, targetH / 2f)
+                        val pipPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                            alpha = (pip.opacity.coerceIn(0.2f, 1f) * 255).toInt()
+                        }
+                        canvas.drawBitmap(processed, null, dst, pipPaint)
+                        canvas.restore()
+                        if (processed !== rawBmp) processed.recycle()
+                        rawBmp.recycle()
+                    }
+                }
+            }
+        }
 
         // 6. Stickers & badges
         val baseUnit = min(outW, outH).toFloat()

@@ -1,9 +1,20 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
 import android.os.Build
 import android.view.TextureView
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.example.media.applyChromaKeyToBitmap
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -121,6 +132,10 @@ private val StudioAccentMagenta = Color(0xFFD83AFF)
 private val StudioBgDark = Color(0xFF040720)
 private val StudioSurfaceDark = Color(0xFF091347)
 
+private val HEAVY_FX_IDS = setOf(
+    "sparkle", "bokeh", "rain", "glitch_rgb", "rgb_wave", "strobe", "neon_edge"
+)
+
 @OptIn(UnstableApi::class)
 @Composable
 internal fun StudioEditorPreviewSection(
@@ -152,6 +167,7 @@ internal fun StudioEditorPreviewSection(
     onMovePip: (String, Float, Float) -> Unit = { _, _, _ -> },
     onDeletePip: (String) -> Unit = {},
     onOpenRatioTab: () -> Unit,
+    enableHeavyFx: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "studio_fx_clock")
@@ -169,8 +185,8 @@ internal fun StudioEditorPreviewSection(
     )
 
     val effectiveFilterId = activeClip?.filterIdOverride ?: project.filterId
-    val colorMatrix = remember(effectiveFilterId, project.filterIntensity, project.adjustments) {
-        buildStudioColorMatrix(effectiveFilterId, project.filterIntensity, project.adjustments)
+    val colorMatrix = remember(effectiveFilterId, project.filterIntensity, project.adjustments, project.lutPresetId, project.customLutMatrix) {
+        buildStudioColorMatrix(effectiveFilterId, project.filterIntensity, project.adjustments, project.lutPresetId, project.customLutMatrix)
     }
     val filterPreset = remember(effectiveFilterId) { StudioPresets.filterById(effectiveFilterId) }
 
@@ -214,8 +230,9 @@ internal fun StudioEditorPreviewSection(
                 val inP = (elapsed / dur).coerceIn(0f, 1f)
                 val outP = (1f - (remaining / dur)).coerceIn(0f, 1f)
 
-                var scaleXMod = project.fitFillScale * activeClip.cropZoom.coerceIn(1f, 2.5f) * (if (activeClip.flipH) -1f else 1f)
-                var scaleYMod = project.fitFillScale * activeClip.cropZoom.coerceIn(1f, 2.5f) * (if (activeClip.flipV) -1f else 1f)
+                val stabZoom = 1f + activeClip.stabilizeLevel.coerceIn(0f, 1f) * 0.14f
+                var scaleXMod = project.fitFillScale * activeClip.cropZoom.coerceIn(1f, 2.5f) * stabZoom * (if (activeClip.flipH) -1f else 1f)
+                var scaleYMod = project.fitFillScale * activeClip.cropZoom.coerceIn(1f, 2.5f) * stabZoom * (if (activeClip.flipV) -1f else 1f)
                 var transX = 0f
                 var transY = 0f
                 var rot = activeClip.rotationDeg
@@ -415,9 +432,15 @@ internal fun StudioEditorPreviewSection(
                         }
                     }
 
-                    // 3. Visual Effects Canvas
+                    // 3. Visual Effects Canvas (skips heavy particle/glitch FX when thermal/RAM guard is active)
+                    val isHeavyFxThrottled = !enableHeavyFx && project.effectId in HEAVY_FX_IDS && !compareOriginal
+                    val effectiveEffectId = when {
+                        compareOriginal -> "none"
+                        isHeavyFxThrottled -> "none"
+                        else -> project.effectId
+                    }
                     StudioEffectsCanvas(
-                        effectId = if (compareOriginal) "none" else project.effectId,
+                        effectId = effectiveEffectId,
                         intensity = project.effectIntensity,
                         phase = animPhase,
                         pulse = pulsePhase,
@@ -497,6 +520,9 @@ internal fun StudioEditorPreviewSection(
                             }
                             if (activeClip.reversePreview) {
                                 Text(" • REV", color = StudioAccentMagenta, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            if (isHeavyFxThrottled) {
+                                Text(" • FX Hemat", color = StudioAccentGold, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
@@ -1057,19 +1083,49 @@ private fun DraggablePipOverlay(
             EditorPipBlendMode.SCREEN -> ColorFilter.tint(Color(0x5522E6FF), BlendMode.Screen)
             EditorPipBlendMode.MULTIPLY -> ColorFilter.tint(Color(0xAA4050B0), BlendMode.Multiply)
         }
+        val ctx = LocalContext.current
+        var keyedImage by remember(pip.uri, pip.chromaEnabled, pip.chromaSensitivity, pip.chromaColor, pip.isVideo) {
+            mutableStateOf<ImageBitmap?>(null)
+        }
+        LaunchedEffect(pip.uri, pip.chromaEnabled, pip.chromaSensitivity, pip.chromaColor, pip.isVideo) {
+            if (!pip.isVideo && pip.chromaEnabled) {
+                keyedImage = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        ctx.contentResolver.openInputStream(Uri.parse(pip.uri))?.use {
+                            BitmapFactory.decodeStream(it, null, bounds)
+                        }
+                        var sample = 1
+                        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > 480) {
+                            sample *= 2
+                        }
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        val raw = ctx.contentResolver.openInputStream(Uri.parse(pip.uri))?.use {
+                            BitmapFactory.decodeStream(it, null, opts)
+                        } ?: return@runCatching null
+                        val keyed = applyChromaKeyToBitmap(raw, pip.chromaColor, pip.chromaSensitivity)
+                        if (keyed !== raw) raw.recycle()
+                        keyed.asImageBitmap()
+                    }.getOrNull()
+                }
+            } else {
+                keyedImage = null
+            }
+        }
+        val useRealKeyedBitmap = keyedImage != null
         Box(
             modifier = Modifier
                 .width(pipW.dp)
                 .height(pipH.dp)
                 .graphicsLayer {
                     rotationZ = pip.rotationDeg
-                    alpha = (pip.opacity * (if (pip.chromaEnabled) (1f - pip.chromaSensitivity * 0.35f) else 1f)).coerceIn(0.18f, 1f)
+                    alpha = pip.opacity.coerceIn(0.18f, 1f)
                 }
-                .shadow(6.dp, shape)
+                .shadow(if (useRealKeyedBitmap) 0.dp else 6.dp, shape)
                 .clip(shape)
-                .background(if (pip.chromaEnabled) Color.Transparent else Color(0xFF091347))
+                .background(if (pip.chromaEnabled && !pip.isVideo) Color.Transparent else Color(0xFF091347))
                 .border(
-                    width = if (isSelected) 2.dp else 1.2.dp,
+                    width = if (isSelected) 2.dp else if (useRealKeyedBitmap) 0.dp else 1.2.dp,
                     color = if (isSelected) StudioAccentBlue else if (pip.chromaEnabled) Color(0xFF00F5D4) else pip.borderColorHex.toComposeColor().copy(alpha = 0.85f),
                     shape = shape
                 )
@@ -1080,6 +1136,14 @@ private fun DraggablePipOverlay(
                     contentDescription = "PiP ${pip.name}",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
+                )
+            } else if (keyedImage != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = keyedImage!!,
+                    contentDescription = "PiP Chroma Key ${pip.name}",
+                    colorFilter = blendFilter,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
                 )
             } else {
                 AsyncImage(
@@ -1099,7 +1163,7 @@ private fun DraggablePipOverlay(
                     Text(
                         buildString {
                             append(if (pip.isVideo) "PiP" else "IMG")
-                            if (pip.chromaEnabled) append(" • CK")
+                            if (pip.chromaEnabled) append(" • CK ${pip.chromaColor.label}")
                             if (pip.blendMode != EditorPipBlendMode.NORMAL) append(" • ${pip.blendMode.label.take(3).uppercase()}")
                         },
                         color = if (pip.chromaEnabled) Color(0xFF00F5D4) else StudioAccentBlue,
