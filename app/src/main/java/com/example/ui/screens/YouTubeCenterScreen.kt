@@ -125,11 +125,14 @@ val YouTubeRed = Color(0xFFFF0033)
 
 @SuppressLint("SetJavaScriptEnabled")
 private fun configureYouTubeWebView(webView: WebView) {
-    val cookieManager = CookieManager.getInstance()
-    cookieManager.setAcceptCookie(true)
-    cookieManager.setAcceptThirdPartyCookies(webView, true)
+    runCatching {
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
+    }
 
-    webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+    // Use default hardware-accelerated compositor (explicit LAYER_TYPE_HARDWARE creates blank offscreen textures on many GPUs/emulators)
+    webView.setLayerType(View.LAYER_TYPE_NONE, null)
     webView.keepScreenOn = true
     webView.isVerticalScrollBarEnabled = false
     webView.isHorizontalScrollBarEnabled = false
@@ -147,7 +150,7 @@ private fun configureYouTubeWebView(webView: WebView) {
         cacheMode = WebSettings.LOAD_DEFAULT
         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         allowFileAccess = false
-        allowContentAccess = false
+        allowContentAccess = true
         setSupportZoom(false)
         builtInZoomControls = false
         displayZoomControls = false
@@ -161,7 +164,7 @@ private fun configureYouTubeWebView(webView: WebView) {
                 .replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
                 .trim()
         } else {
-            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
         }
         loadsImagesAutomatically = true
         blockNetworkImage = false
@@ -636,7 +639,7 @@ fun YouTubeCenterScreen(
     onPauseBackgroundMusic: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val homeUrl = "https://m.youtube.com/?app=m&persist_app=1"
+    val homeUrl = "https://m.youtube.com/"
     var webTargetUrl by remember { mutableStateOf(homeUrl) }
     var webNavToken by remember { mutableIntStateOf(0) }
 
@@ -652,7 +655,7 @@ fun YouTubeCenterScreen(
         onSubmitSearch = { q ->
             val clean = q.trim()
             webTargetUrl = if (clean.isNotBlank()) {
-                "https://m.youtube.com/results?search_query=${Uri.encode(clean)}&app=m&persist_app=1"
+                "https://m.youtube.com/results?search_query=${Uri.encode(clean)}"
             } else {
                 homeUrl
             }

@@ -1167,6 +1167,7 @@ fun applyChromaKeyToBitmap(
     val s = sensitivity.coerceIn(0.08f, 0.92f)
     val w = source.width
     val h = source.height
+    if (w <= 0 || h <= 0) return source
     val pixels = IntArray(w * h)
     source.getPixels(pixels, 0, w, 0, 0, w, h)
 

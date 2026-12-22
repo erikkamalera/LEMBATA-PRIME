@@ -197,3 +197,37 @@ interface NotificationDao {
     @Query("DELETE FROM app_notifications")
     suspend fun clearAll()
 }
+
+@Dao
+interface TempoProfileDao {
+    @Query("SELECT * FROM tempo_profiles ORDER BY savedAt DESC LIMIT 100")
+    fun observeAll(): Flow<List<TempoProfileEntity>>
+
+    @Query("SELECT * FROM tempo_profiles WHERE mediaUri = :uri LIMIT 1")
+    suspend fun findByUri(uri: String): TempoProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(profile: TempoProfileEntity): Long
+
+    @Query("DELETE FROM tempo_profiles WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM tempo_profiles")
+    suspend fun clearAll()
+}
+
+@Dao
+interface StemProjectDao {
+    @Query("SELECT * FROM stem_projects ORDER BY createdAt DESC LIMIT 100")
+    fun observeAll(): Flow<List<StemProjectEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(project: StemProjectEntity): Long
+
+    @Query("DELETE FROM stem_projects WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM stem_projects")
+    suspend fun clearAll()
+}
+

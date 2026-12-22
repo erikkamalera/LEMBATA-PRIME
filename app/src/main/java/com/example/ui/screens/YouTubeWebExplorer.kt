@@ -10,13 +10,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.net.http.SslError
 import android.widget.FrameLayout
 import android.widget.Toast
+import kotlinx.coroutines.delay
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -61,6 +65,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -132,13 +137,19 @@ internal fun YouTubeCleanWebBrowser(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val ext = LocalLembataColors.current
+    val cleanHomeUrl = "https://m.youtube.com/"
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var pageProgress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
+    var hasCommittedPage by remember { mutableStateOf(false) }
+    var isTimedOut by remember { mutableStateOf(false) }
     var hasError by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf("Periksa koneksi internet Anda lalu coba muat ulang beranda YouTube.") }
+    var loadAttempt by remember { mutableIntStateOf(0) }
+    var redirectCount by remember { mutableIntStateOf(0) }
     var currentUrl by remember { mutableStateOf(targetUrl) }
     var currentPageTitle by remember { mutableStateOf("") }
     var lastLoadedToken by remember { mutableIntStateOf(-1) }
@@ -158,6 +169,17 @@ internal fun YouTubeCleanWebBrowser(
         fullscreenCallback?.onCustomViewHidden()
         fullscreenCallback = null
         fullscreenView = null
+    }
+
+    val navigateTo: (String) -> Unit = { url ->
+        hasError = false
+        isTimedOut = false
+        isLoading = true
+        hasCommittedPage = false
+        redirectCount = 0
+        pageProgress = 8
+        loadAttempt++
+        webViewRef?.loadUrl(url)
     }
 
     BackHandler(enabled = fullscreenView != null || isImmersive || showSearchBar || canGoBack) {
@@ -182,8 +204,11 @@ internal fun YouTubeCleanWebBrowser(
             lifecycleOwner.lifecycle.removeObserver(observer)
             runCatching { exitHtmlFullscreen() }
             runCatching {
-                webViewRef?.stopLoading()
-                webViewRef?.destroy()
+                webViewRef?.let { wv ->
+                    wv.stopLoading()
+                    (wv.parent as? ViewGroup)?.removeView(wv)
+                    wv.destroy()
+                }
             }
         }
     }
@@ -192,9 +217,18 @@ internal fun YouTubeCleanWebBrowser(
         val wv = webViewRef ?: return@LaunchedEffect
         if (lastLoadedToken != navToken) {
             lastLoadedToken = navToken
-            hasError = false
-            isLoading = true
-            wv.loadUrl(targetUrl)
+            navigateTo(targetUrl)
+        }
+    }
+
+    // Timeout watchdog: never trap user behind an infinite spinner if WebView stalls on YouTube SPA
+    LaunchedEffect(loadAttempt, hasCommittedPage, hasError) {
+        if (!hasCommittedPage && !hasError) {
+            delay(8_000L)
+            if (!hasCommittedPage && !hasError) {
+                isLoading = false
+                isTimedOut = true
+            }
         }
     }
 
@@ -235,12 +269,7 @@ internal fun YouTubeCleanWebBrowser(
                             )
                         }
                         IconButton(
-                            onClick = {
-                                hasError = false
-                                isLoading = true
-                                pageProgress = 10
-                                webViewRef?.loadUrl("https://m.youtube.com/?app=m&persist_app=1")
-                            },
+                            onClick = { navigateTo(cleanHomeUrl) },
                             modifier = Modifier.testTag("yt_web_home")
                         ) {
                             Icon(Icons.Default.Home, contentDescription = "Beranda YouTube", tint = YouTubeRed, modifier = Modifier.size(21.dp))
@@ -282,13 +311,17 @@ internal fun YouTubeCleanWebBrowser(
                         }
                         IconButton(
                             onClick = {
-                                hasError = false
-                                isLoading = true
-                                pageProgress = 10
                                 val cur = webViewRef?.url.orEmpty()
                                 if (cur.isBlank() || cur == "about:blank") {
-                                    webViewRef?.loadUrl("https://m.youtube.com/?app=m&persist_app=1")
+                                    navigateTo(cleanHomeUrl)
                                 } else {
+                                    hasError = false
+                                    isTimedOut = false
+                                    isLoading = true
+                                    hasCommittedPage = false
+                                    redirectCount = 0
+                                    pageProgress = 8
+                                    loadAttempt++
                                     webViewRef?.reload()
                                 }
                             },
@@ -328,9 +361,19 @@ internal fun YouTubeCleanWebBrowser(
                                     leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                                     onClick = {
                                         showMoreMenu = false
-                                        hasError = false
-                                        isLoading = true
-                                        webViewRef?.reload()
+                                        val cur = webViewRef?.url.orEmpty()
+                                        if (cur.isBlank() || cur == "about:blank") {
+                                            navigateTo(cleanHomeUrl)
+                                        } else {
+                                            hasError = false
+                                            isTimedOut = false
+                                            isLoading = true
+                                            hasCommittedPage = false
+                                            redirectCount = 0
+                                            pageProgress = 8
+                                            loadAttempt++
+                                            webViewRef?.reload()
+                                        }
                                     }
                                 )
                                 DropdownMenuItem(
@@ -415,16 +458,30 @@ internal fun YouTubeCleanWebBrowser(
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
                             configureWebView(this)
                             setBackgroundColor(android.graphics.Color.BLACK)
                             webChromeClient = object : WebChromeClient() {
                                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                     pageProgress = newProgress
+                                    if (newProgress >= 25) {
+                                        hasCommittedPage = true
+                                        isTimedOut = false
+                                    }
                                     isLoading = newProgress < 100
                                 }
 
                                 override fun onReceivedTitle(view: WebView?, title: String?) {
-                                    if (!title.isNullOrBlank()) currentPageTitle = title
+                                    if (!title.isNullOrBlank()) {
+                                        currentPageTitle = title
+                                        if (!title.equals("about:blank", true)) {
+                                            hasCommittedPage = true
+                                            isTimedOut = false
+                                        }
+                                    }
                                 }
 
                                 override fun onPermissionRequest(request: PermissionRequest?) {
@@ -455,17 +512,19 @@ internal fun YouTubeCleanWebBrowser(
                                     val url = request?.url?.toString().orEmpty()
                                     if (url.isBlank() || url == "about:blank") return false
                                     if (url.startsWith("http://") || url.startsWith("https://")) {
-                                        // Redirect bare desktop youtube.com home directly to mobile web home
+                                        // Redirect bare desktop youtube.com home once to mobile web home (guarded against loops)
                                         val lower = url.lowercase()
-                                        if (lower == "https://www.youtube.com/" || lower == "https://www.youtube.com" ||
-                                            lower == "http://www.youtube.com/" || lower == "http://youtube.com/"
-                                        ) {
-                                            view?.loadUrl("https://m.youtube.com/?app=m&persist_app=1")
+                                        val isBareDesktopHome = lower == "https://www.youtube.com/" ||
+                                            lower == "https://www.youtube.com" ||
+                                            lower == "http://www.youtube.com/" ||
+                                            lower == "http://youtube.com/"
+                                        if (isBareDesktopHome && redirectCount < 1) {
+                                            redirectCount++
+                                            view?.loadUrl(cleanHomeUrl)
                                             return true
                                         }
                                         return false
                                     }
-                                    // Handle Android intent:// URIs by loading browser_fallback_url in-app instead of hijacking out
                                     if (url.startsWith("intent://")) {
                                         runCatching {
                                             val parsed = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
@@ -476,13 +535,24 @@ internal fun YouTubeCleanWebBrowser(
                                         }
                                         return true
                                     }
-                                    // Absorb vnd.youtube:// / youtube:// / market:// app-redirect schemes so the WebView stays on YouTube
                                     return true
+                                }
+
+                                override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                    super.onPageCommitVisible(view, url)
+                                    if (!url.isNullOrBlank() && url != "about:blank") {
+                                        hasCommittedPage = true
+                                        isTimedOut = false
+                                        hasError = false
+                                        currentUrl = url
+                                    }
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     isLoading = false
                                     if (!url.isNullOrBlank() && url != "about:blank") {
+                                        hasCommittedPage = true
+                                        isTimedOut = false
                                         hasError = false
                                         currentUrl = url
                                     }
@@ -492,7 +562,7 @@ internal fun YouTubeCleanWebBrowser(
                                     if (!t.isNullOrBlank() && !t.equals("about:blank", ignoreCase = true)) {
                                         currentPageTitle = t
                                     }
-                                    CookieManager.getInstance().flush()
+                                    runCatching { CookieManager.getInstance().flush() }
                                 }
 
                                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -513,6 +583,37 @@ internal fun YouTubeCleanWebBrowser(
                                         code == ERROR_BAD_URL
                                     if (isHardNetworkError) {
                                         isLoading = false
+                                        isTimedOut = false
+                                        errorMessage = error?.description?.toString()
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: "Periksa koneksi internet Anda lalu coba muat ulang."
+                                        hasError = true
+                                    }
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    errorResponse: WebResourceResponse?
+                                ) {
+                                    if (request?.isForMainFrame != true) return
+                                    val code = errorResponse?.statusCode ?: 0
+                                    if (code >= 400 && !hasCommittedPage) {
+                                        isLoading = false
+                                        errorMessage = "Server YouTube merespons HTTP $code. Coba muat ulang atau buka aplikasi YouTube resmi."
+                                        hasError = true
+                                    }
+                                }
+
+                                override fun onReceivedSslError(
+                                    view: WebView?,
+                                    handler: SslErrorHandler?,
+                                    error: SslError?
+                                ) {
+                                    handler?.cancel()
+                                    if (!hasCommittedPage) {
+                                        isLoading = false
+                                        errorMessage = "Koneksi aman (SSL) ke YouTube gagal diverifikasi. Periksa tanggal perangkat atau jaringan."
                                         hasError = true
                                     }
                                 }
@@ -522,6 +623,7 @@ internal fun YouTubeCleanWebBrowser(
                                     detail: android.webkit.RenderProcessGoneDetail?
                                 ): Boolean {
                                     isLoading = false
+                                    errorMessage = "Mesin tampilan WebView berhenti sementara. Ketuk Muat Ulang untuk memulihkan."
                                     hasError = true
                                     return true
                                 }
@@ -534,16 +636,18 @@ internal fun YouTubeCleanWebBrowser(
                     modifier = Modifier.fillMaxSize().testTag("yt_mobile_webview")
                 )
 
-                if (isLoading && !hasError && pageProgress < 45) {
+                // Blocking overlay ONLY before first pixels commit; never traps user after YouTube starts rendering
+                if (isLoading && !hasError && !hasCommittedPage && !isTimedOut) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0xBB090C11)),
+                            .background(Color(0xD8090C11)),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp)
                         ) {
                             androidx.compose.material3.CircularProgressIndicator(
                                 color = YouTubeRed,
@@ -551,11 +655,57 @@ internal fun YouTubeCleanWebBrowser(
                                 modifier = Modifier.size(34.dp)
                             )
                             Text(
-                                "Memuat Beranda YouTube...",
-                                color = Color.White.copy(alpha = 0.85f),
+                                if (pageProgress > 0) "Memuat Beranda YouTube ($pageProgress%)..." else "Memuat Beranda YouTube...",
+                                color = Color.White.copy(alpha = 0.88f),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium
                             )
+                            TextButton(onClick = { isTimedOut = true; isLoading = false }) {
+                                Text("Tampilkan sekarang", color = ext.goldAccent, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Non-blocking fallback banner if initial load took >8s (keeps live WebView underneath!)
+                if (isTimedOut && !hasError) {
+                    Surface(
+                        color = Color(0xEE10173A),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                            .border(1.dp, YouTubeRed.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Halaman YouTube lambat merespons di WebView.",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = { navigateTo(cleanHomeUrl) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Muat Ulang", fontSize = 11.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenSupportUs,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Feed Ringan", color = ext.goldAccent, fontSize = 11.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { onOpenExternal(activeWatchUrl) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("App Resmi", color = Color.White, fontSize = 11.5.sp)
+                                }
+                            }
                         }
                     }
                 }
@@ -573,21 +723,19 @@ internal fun YouTubeCleanWebBrowser(
                         Spacer(Modifier.height(12.dp))
                         Text("Gagal memuat halaman YouTube", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
-                        Text("Periksa koneksi internet Anda lalu coba muat ulang beranda YouTube.", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
+                        Text(errorMessage, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall)
                         Spacer(Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
-                                onClick = {
-                                    hasError = false
-                                    isLoading = true
-                                    pageProgress = 10
-                                    webViewRef?.loadUrl("https://m.youtube.com/?app=m&persist_app=1")
-                                },
+                                onClick = { navigateTo(cleanHomeUrl) },
                                 colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White)
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Muat Ulang")
+                            }
+                            OutlinedButton(onClick = onOpenSupportUs) {
+                                Text("Feed Ringan", color = ext.goldAccent)
                             }
                             OutlinedButton(onClick = { onOpenExternal(activeWatchUrl) }) {
                                 Text("Buka Resmi", color = Color.White)

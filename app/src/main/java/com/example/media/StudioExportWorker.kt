@@ -42,7 +42,7 @@ class StudioExportWorker(
 
             val report = DevicePerformanceEngine.inspect(applicationContext)
             val initStatus = if (report.thermalLevel.shouldThrottle) {
-                "Suhu tinggi (${String.format("%.1f", report.batteryTempC)}°C) — ekspor latar belakang dijaga stabil..."
+                "Suhu tinggi (${String.format(java.util.Locale.US, "%.1f", report.batteryTempC)}°C) — ekspor latar belakang dijaga stabil..."
             } else {
                 "Memulai ekspor MP4 (${project.resolution.shortLabel} • ${report.tier.shortLabel})..."
             }
@@ -134,7 +134,7 @@ class StudioExportWorker(
         ): UUID {
             val queueDir = File(context.cacheDir, "export_queue").apply { mkdirs() }
             val jsonFile = File(queueDir, "job_${System.currentTimeMillis()}.json")
-            jsonFile.writeText(project.toJson().toString())
+            jsonFile.writeText(project.toJson())
 
             val req = OneTimeWorkRequestBuilder<StudioExportWorker>()
                 .setInputData(

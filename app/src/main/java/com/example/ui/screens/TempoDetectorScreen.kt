@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -21,8 +22,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,26 +36,33 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -81,19 +91,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.LembataPrimeApp
 import com.example.core.database.MediaItemEntity
+import com.example.core.database.TempoProfileEntity
 import com.example.media.StudioMetronome
 import com.example.media.TempoAnalysisResult
+import com.example.media.TempoBatchExportHelper
 import com.example.media.TempoDetectorEngine
-import com.example.ui.theme.LocalLembataColors
+import com.example.media.formatStudioTimecode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private val DeckBg = Color(0xFF0A0F16)
-private val RackBg = Color(0xFF131B26)
-private val RackElevated = Color(0xFF1B2635)
-private val TealPulse = Color(0xFF28D7B4)
-private val AmberAccent = Color(0xFFFF9F43)
+private val TempoBg = Color(0xFF040720)
+private val TempoCard = Color(0xFF091347)
+private val TempoElevated = Color(0xFF0F1C5E)
+private val TempoCyan = Color(0xFF22E6FF)
+private val TempoViolet = Color(0xFFD83AFF)
+private val TempoGold = Color(0xFFFFC857)
+private val TempoMuted = Color(0xFF9DB0EA)
+
+private enum class BatchSortMode(val label: String) {
+    BPM("BPM"), NAME("Nama"), DURATION("Durasi")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,680 +132,807 @@ fun TempoDetectorScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val ext = LocalLembataColors.current
+    val historyRepo = remember(context) {
+        (context.applicationContext as? LembataPrimeApp)?.studioHistoryRepository
+    }
+    val savedProfiles by remember(historyRepo) {
+        historyRepo?.tempoProfiles ?: emptyFlow()
+    }.collectAsStateWithLifecycle(initialValue = emptyList<TempoProfileEntity>())
+
+    var isProMode by remember { mutableStateOf(true) }
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Tunggal, 1 = Batch
 
     var selectedTitle by remember { mutableStateOf(initialTrack?.displayName ?: "") }
     var selectedUri by remember { mutableStateOf(initialTrack?.uri ?: "") }
+    var minBpmConfig by remember { mutableFloatStateOf(40f) }
+    var maxBpmConfig by remember { mutableFloatStateOf(240f) }
+
     var isAnalyzing by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var progressLabel by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<TempoAnalysisResult?>(null) }
     var activeBpm by remember { mutableFloatStateOf(120f) }
-    var scaleMode by remember { mutableIntStateOf(0) } // -1 half, 0 base, 1 double
+    var timeSigOverride by remember { mutableStateOf("4/4") }
+    var beatOffsetShift by remember { mutableFloatStateOf(0f) }
+    var waveformZoom by remember { mutableFloatStateOf(1f) }
     var showPicker by remember { mutableStateOf(false) }
-    var analysisJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val history = remember { mutableStateListOf<TempoAnalysisResult>() }
+    var analysisJob by remember { mutableStateOf<Job?>(null) }
 
-    // Tap tempo timestamps
+    // Batch analyzer state
+    val batchResults = remember { mutableStateListOf<TempoAnalysisResult>() }
+    var batchSort by remember { mutableStateOf(BatchSortMode.BPM) }
+    var isBatchRunning by remember { mutableStateOf(false) }
+    var batchStatus by remember { mutableStateOf("") }
+    var batchJob by remember { mutableStateOf<Job?>(null) }
+
+    // Tap tempo state
     val tapTimes = remember { mutableStateListOf<Long>() }
     var tapBpm by remember { mutableFloatStateOf(0f) }
 
-    // Live metronome preview
+    // Live metronome state
     val metronome = remember { StudioMetronome() }
-    var metronomeRunning by remember { mutableStateOf(false) }
-    var activeBeat by remember { mutableIntStateOf(-1) }
+    var isMetronomePlaying by remember { mutableStateOf(false) }
+    var beatTick by remember { mutableIntStateOf(-1) }
 
-    DisposableEffect(Unit) {
-        onDispose { metronome.stop() }
+    fun beatsPerBarOf(sig: String): Int = when (sig) {
+        "3/4" -> 3
+        "2/4" -> 2
+        "6/8" -> 6
+        else -> 4
     }
 
-    val runAnalysis: (String, String) -> Unit = { uri, title ->
-        selectedUri = uri
-        selectedTitle = title
-        metronome.stop()
-        metronomeRunning = false
-        activeBeat = -1
-        isAnalyzing = true
-        progress = 0.02f
-        progressLabel = "Memulai analisis DSP..."
-        analysisJob?.cancel()
-        analysisJob = scope.launch {
-            val res = TempoDetectorEngine.analyze(context, uri, title) { p, label ->
-                progress = p
-                progressLabel = label
-            }
-            isAnalyzing = false
-            analysisJob = null
-            res.onSuccess { analysis ->
-                result = analysis
-                scaleMode = 0
-                activeBpm = analysis.bpm
-                history.removeAll { it.uri == analysis.uri }
-                history.add(0, analysis)
-                if (history.size > 5) history.removeAt(history.lastIndex)
-                onShowMessage("BPM terdeteksi: ${formatBpm(analysis.bpm)} (${(analysis.confidence * 100).roundToInt()}% akurasi)")
-            }.onFailure { err ->
-                if (err.message != "Dibatalkan") {
-                    onShowMessage(err.message ?: "Gagal mendeteksi tempo audio.")
-                }
-            }
-        }
-    }
-
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            var name = "Audio Pilihan"
+    fun resolveDisplayName(uri: Uri): String {
+        var name = "Audio"
+        runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) name = c.getString(0) ?: name
             }
-            runAnalysis(uri.toString(), name)
         }
+        return name
     }
 
-    val toggleMetronome: () -> Unit = {
-        if (metronomeRunning) {
-            metronome.stop()
-            metronomeRunning = false
-            activeBeat = -1
-        } else {
-            val target = if (result != null) activeBpm else if (tapBpm > 0f) tapBpm else 120f
-            metronomeRunning = true
-            metronome.start(scope, target) { b -> activeBeat = b }
+    fun runAnalyzeSingle(uri: String, title: String) {
+        if (uri.isBlank()) {
+            onShowMessage("Pilih file audio terlebih dahulu.")
+            return
         }
-    }
-
-    val onTapTempo: () -> Unit = {
-        val now = System.currentTimeMillis()
-        if (tapTimes.isNotEmpty() && now - tapTimes.last() > 2200L) {
-            tapTimes.clear()
-        }
-        tapTimes.add(now)
-        if (tapTimes.size > 8) tapTimes.removeAt(0)
-        if (tapTimes.size >= 2) {
-            val diffs = (1 until tapTimes.size).map { tapTimes[it] - tapTimes[it - 1] }
-            val avg = diffs.average()
-            if (avg > 180.0) {
-                val computed = ((60_000.0 / avg) * 10.0).roundToInt() / 10f
-                tapBpm = computed.coerceIn(40f, 220f)
-                if (result == null) activeBpm = tapBpm
-                if (metronomeRunning) metronome.setBpm(tapBpm)
+        analysisJob?.cancel()
+        isAnalyzing = true
+        progress = 0.04f
+        progressLabel = "Memulai analisis..."
+        analysisJob = scope.launch {
+            val res = TempoDetectorEngine.analyze(
+                context = context,
+                uriString = uri,
+                title = title,
+                minBpm = minBpmConfig,
+                maxBpm = maxBpmConfig,
+                onProgress = { p, lbl ->
+                    progress = p
+                    progressLabel = lbl
+                }
+            )
+            isAnalyzing = false
+            res.onSuccess { r ->
+                result = r
+                activeBpm = r.bpm
+                timeSigOverride = r.timeSignature
+                beatOffsetShift = 0f
+                if (isMetronomePlaying) {
+                    metronome.setBpm(activeBpm)
+                    metronome.setBeatsPerBar(beatsPerBarOf(timeSigOverride))
+                }
+                if (batchResults.none { it.uri == r.uri }) batchResults.add(0, r)
+                onShowMessage("BPM terdeteksi: ${String.format("%.2f", r.bpm)} BPM (${r.timeSignature})")
+            }.onFailure { err ->
+                onShowMessage(err.message ?: "Gagal menganalisis tempo.")
             }
         }
     }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            analysisJob?.cancel()
+            batchJob?.cancel()
+            metronome.stop()
+        }
+    }
+
+    val singleFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val name = resolveDisplayName(uri)
+            selectedUri = uri.toString()
+            selectedTitle = name
+            runAnalyzeSingle(selectedUri, selectedTitle)
+        }
+    }
+
+    val batchFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            batchJob?.cancel()
+            isBatchRunning = true
+            batchJob = scope.launch {
+                uris.forEachIndexed { idx, uri ->
+                    runCatching {
+                        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val name = resolveDisplayName(uri)
+                    batchStatus = "Menganalisis ${idx + 1}/${uris.size}: $name..."
+                    val res = TempoDetectorEngine.analyze(
+                        context = context,
+                        uriString = uri.toString(),
+                        title = name,
+                        minBpm = minBpmConfig,
+                        maxBpm = maxBpmConfig
+                    )
+                    res.onSuccess { r ->
+                        batchResults.removeAll { it.uri == r.uri }
+                        batchResults.add(r)
+                    }
+                }
+                isBatchRunning = false
+                batchStatus = "Selesai menganalisis ${uris.size} file."
+                onShowMessage("Batch selesai: ${batchResults.size} lagu teranalisis.")
+            }
+        }
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val csv = TempoBatchExportHelper.buildCsv(batchResults.toList())
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(csv) } != null
+                    }.getOrDefault(false)
+                }
+                onShowMessage(if (ok) "Laporan BPM CSV berhasil diekspor!" else "Gagal mengekspor CSV.")
+            }
+        }
+    }
+
+    val exportPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            TempoBatchExportHelper.writePdf(out, batchResults.toList())
+                        } != null
+                    }.getOrDefault(false)
+                }
+                onShowMessage(if (ok) "Laporan BPM PDF berhasil diekspor!" else "Gagal mengekspor PDF.")
+            }
+        }
+    }
+
+    val beatScale by animateFloatAsState(
+        targetValue = if (isMetronomePlaying && beatTick == 0) 1.09f else if (isMetronomePlaying && beatTick > 0) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 420f),
+        label = "beat_pulse"
+    )
+    val ringColor by animateColorAsState(
+        targetValue = if (isMetronomePlaying && beatTick == 0) TempoGold else if (isMetronomePlaying) TempoCyan else TempoViolet.copy(alpha = 0.55f),
+        label = "ring_color"
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(listOf(Color(0xFF070C12), DeckBg, Color(0xFF0D1520)))
-            )
+            .background(TempoBg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
-        // Top Header
+        // Header
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().background(TempoCard).padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = {
-                    metronome.stop()
-                    onBack()
-                },
-                modifier = Modifier.testTag("tempo_back_button")
-            ) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("tempo_back_btn")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
             }
             Column(modifier = Modifier.weight(1f)) {
+                Text("Deteksi Tempo Pro", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Onset + Spectral Flux + Comb ACF (40–240 BPM)", color = TempoMuted, fontSize = 10.sp)
+            }
+            Surface(
+                color = if (isProMode) TempoViolet.copy(alpha = 0.24f) else TempoCyan.copy(alpha = 0.2f),
+                shape = RoundedCornerShape(99.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { isProMode = !isProMode }
+                    .border(1.dp, if (isProMode) TempoViolet else TempoCyan, RoundedCornerShape(99.dp))
+                    .testTag("tempo_mode_toggle")
+            ) {
                 Text(
-                    "Deteksi Tempo Musik",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    "Comb-Filter Autocorrelation • Presisi 0.1 BPM",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TealPulse
+                    if (isProMode) "PRO" else "EASY",
+                    color = if (isProMode) TempoViolet else TempoCyan,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
-            IconButton(
-                onClick = { filePicker.launch(arrayOf("audio/*", "video/*")) },
-                modifier = Modifier.testTag("tempo_pick_file_button")
+            Spacer(Modifier.width(4.dp))
+        }
+
+        // Mode Tabs (Single vs Batch)
+        if (isProMode) {
+            Row(
+                modifier = Modifier.fillMaxWidth().background(TempoCard).padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.FolderOpen, contentDescription = "Pilih file dari HP", tint = ext.goldAccent)
+                TempoTabPill("Analisis Tunggal", activeTab == 0, Modifier.weight(1f)) { activeTab = 0 }
+                TempoTabPill("Batch (${batchResults.size})", activeTab == 1, Modifier.weight(1f)) { activeTab = 1 }
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Source selector card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = RackBg,
-                shape = RoundedCornerShape(18.dp),
-                tonalElevation = 2.dp
+        if (activeTab == 1 && isProMode) {
+            // Batch BPM Analyzer Tab
+            Column(
+                modifier = Modifier.fillMaxSize().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(TealPulse.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.AudioFile, contentDescription = null, tint = TealPulse)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (selectedTitle.isNotBlank()) selectedTitle else "Pilih Lagu atau Audio",
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            result?.let { r ->
-                                "Durasi ${formatMs(r.durationMs)} • Segmen ${formatMs(r.analyzedStartMs)}"
-                            } ?: "Mendukung MP3, WAV, M4A, FLAC & Video",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.65f)
-                        )
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { showPicker = true },
-                        enabled = !isAnalyzing,
-                        colors = ButtonDefaults.buttonColors(containerColor = TealPulse, contentColor = Color(0xFF041410)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("tempo_select_track_button")
+                        onClick = { batchFilePicker.launch(arrayOf("audio/*")) },
+                        enabled = !isBatchRunning,
+                        colors = ButtonDefaults.buttonColors(containerColor = TempoCyan, contentColor = Color.Black),
+                        modifier = Modifier.weight(1f).height(46.dp).testTag("tempo_batch_pick_btn")
                     ) {
-                        Text("Pilih", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pilih Banyak Lagu", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    if (isBatchRunning) {
+                        OutlinedButton(
+                            onClick = { batchJob?.cancel(); isBatchRunning = false; batchStatus = "Dibatalkan." },
+                            modifier = Modifier.height(46.dp)
+                        ) {
+                            Icon(Icons.Default.Cancel, contentDescription = "Batal", tint = Color(0xFFFF6B6B))
+                        }
                     }
                 }
-            }
+                if (batchStatus.isNotBlank()) {
+                    Text(batchStatus, color = TempoGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Urut:", color = TempoMuted, fontSize = 11.sp)
+                    BatchSortMode.entries.forEach { sm ->
+                        TempoChip(sm.label, batchSort == sm) { batchSort = sm }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { exportCsvLauncher.launch("Laporan_BPM_Lembata.csv") },
+                        enabled = batchResults.isNotEmpty(),
+                        modifier = Modifier.weight(1f).height(44.dp).testTag("tempo_export_csv_btn")
+                    ) {
+                        Text("Ekspor CSV", color = TempoCyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { exportPdfLauncher.launch("Laporan_BPM_Lembata.pdf") },
+                        enabled = batchResults.isNotEmpty(),
+                        modifier = Modifier.weight(1f).height(44.dp).testTag("tempo_export_pdf_btn")
+                    ) {
+                        Text("Ekspor PDF", color = TempoViolet, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
 
-            // Progress banner when analyzing
-            if (isAnalyzing) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = RackElevated,
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = TealPulse)
-                            Text(progressLabel, color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            OutlinedButton(
-                                onClick = {
-                                    analysisJob?.cancel()
-                                    analysisJob = null
-                                    isAnalyzing = false
-                                    onShowMessage("Analisis BPM dibatalkan.")
-                                },
-                                modifier = Modifier.height(48.dp)
+                val sorted = remember(batchResults.toList(), batchSort) {
+                    when (batchSort) {
+                        BatchSortMode.BPM -> batchResults.sortedByDescending { it.bpm }
+                        BatchSortMode.NAME -> batchResults.sortedBy { it.title.lowercase() }
+                        BatchSortMode.DURATION -> batchResults.sortedByDescending { it.durationMs }
+                    }
+                }
+                if (sorted.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Text("Belum ada lagu di batch. Pilih beberapa file audio sekaligus (MP3/WAV/FLAC/M4A/OGG/AAC).", color = TempoMuted, fontSize = 12.sp)
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(sorted, key = { it.uri }) { item ->
+                            Surface(
+                                color = TempoCard,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    result = item
+                                    activeBpm = item.bpm
+                                    selectedTitle = item.title
+                                    selectedUri = item.uri
+                                    timeSigOverride = item.timeSignature
+                                    activeTab = 0
+                                }
                             ) {
-                                Text("Batal", color = Color(0xFFFF6B6B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${item.timeSignature} • ${formatStudioTimecode(item.durationMs)} • Conf ${String.format("%.2f", item.confidence)} • ${if (item.isVariableTempo) "Tempo Berubah" else "Stabil"}",
+                                            color = TempoMuted, fontSize = 10.sp
+                                        )
+                                    }
+                                    Text(
+                                        String.format("%.2f", item.bpm),
+                                        color = TempoCyan,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                            color = TealPulse,
-                            trackColor = Color.White.copy(alpha = 0.12f)
-                        )
                     }
                 }
             }
-
-            // Recent Analysis History strip for instant tempo comparison
-            if (history.size > 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    history.forEach { h ->
-                        val active = result?.uri == h.uri
-                        Surface(
-                            onClick = {
-                                result = h
-                                selectedUri = h.uri
-                                selectedTitle = h.title
-                                scaleMode = 0
-                                activeBpm = h.bpm
-                                if (metronomeRunning) metronome.setBpm(h.bpm)
-                            },
-                            color = if (active) TealPulse.copy(alpha = 0.2f) else RackBg,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        } else {
+            // Single Analyzer View
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // File Picker Row
+                Surface(color = TempoCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.AudioFile, contentDescription = null, tint = TempoCyan, modifier = Modifier.size(24.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                selectedTitle.ifBlank { "Pilih lagu untuk analisis BPM" },
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            result?.let { r ->
                                 Text(
-                                    "${h.title.take(14)} • ${formatBpm(h.bpm)}",
-                                    color = if (active) TealPulse else Color.White.copy(alpha = 0.8f),
+                                    "${formatStudioTimecode(r.durationMs)} • ${r.sampleRate / 1000.0} kHz • ${if (r.isStereo) "Stereo" else "Mono"} • ${r.analysisDurationMs} ms",
+                                    color = TempoMuted,
+                                    fontSize = 9.5.sp
+                                )
+                            }
+                        }
+                        OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.height(42.dp)) {
+                            Text("Pustaka", color = Color.White, fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = { singleFilePicker.launch(arrayOf("audio/*")) },
+                            colors = ButtonDefaults.buttonColors(containerColor = TempoCyan, contentColor = Color.Black),
+                            modifier = Modifier.height(42.dp).testTag("tempo_pick_file_btn")
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("SAF", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                // BPM Hero Gauge
+                Surface(
+                    color = TempoCard,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, ringColor.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(134.dp)
+                                .scale(beatScale)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(ringColor.copy(alpha = 0.25f), TempoElevated)
+                                    )
+                                )
+                                .border(3.dp, ringColor, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    String.format("%.2f", activeBpm),
+                                    color = Color.White,
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text("BPM • $timeSigOverride", color = TempoCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        // Live Beat Indicator Dots
+                        val bpb = beatsPerBarOf(timeSigOverride)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (i in 0 until bpb) {
+                                val lit = isMetronomePlaying && beatTick == i
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (i == 0) 14.dp else 10.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                lit && i == 0 -> TempoGold
+                                                lit -> TempoCyan
+                                                else -> Color.White.copy(alpha = 0.16f)
+                                            }
+                                        )
+                                )
+                            }
+                        }
+
+                        if (isAnalyzing) {
+                            LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(6.dp), color = TempoCyan)
+                            Text(progressLabel, color = TempoGold, fontSize = 11.sp)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (isMetronomePlaying) {
+                                        metronome.stop()
+                                        isMetronomePlaying = false
+                                        beatTick = -1
+                                    } else {
+                                        isMetronomePlaying = true
+                                        metronome.start(scope, activeBpm, beatsPerBarOf(timeSigOverride)) { b -> beatTick = b }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isMetronomePlaying) Color(0xFFFF595E) else TempoCyan,
+                                    contentColor = Color.Black
+                                ),
+                                modifier = Modifier.height(44.dp).testTag("tempo_metronome_btn")
+                            ) {
+                                Icon(if (isMetronomePlaying) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isMetronomePlaying) "Stop" else "Metronom", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val now = System.currentTimeMillis()
+                                    if (tapTimes.isNotEmpty() && now - tapTimes.last() > 2600L) tapTimes.clear()
+                                    tapTimes.add(now)
+                                    if (tapTimes.size > 8) tapTimes.removeAt(0)
+                                    if (tapTimes.size >= 2) {
+                                        val intervals = (1 until tapTimes.size).map { tapTimes[it] - tapTimes[it - 1] }
+                                        val avgMs = intervals.average()
+                                        if (avgMs > 180.0) {
+                                            tapBpm = ((60_000.0 / avgMs) * 100.0).roundToInt() / 100f
+                                            activeBpm = tapBpm.coerceIn(40f, 240f)
+                                            if (isMetronomePlaying) metronome.setBpm(activeBpm)
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.height(44.dp).testTag("tempo_tap_btn")
+                            ) {
+                                Icon(Icons.Default.TouchApp, contentDescription = null, tint = TempoGold, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (tapBpm > 0f) "Tap (${String.format("%.1f", tapBpm)})" else "Tap", color = Color.White)
+                            }
+                            OutlinedButton(
+                                onClick = { runAnalyzeSingle(selectedUri, selectedTitle) },
+                                enabled = !isAnalyzing && selectedUri.isNotBlank(),
+                                modifier = Modifier.height(44.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Analisis Ulang", tint = TempoCyan)
+                            }
+                        }
+                    }
+                }
+
+                // Confidence & Quality Card (explicitly honest)
+                result?.let { r ->
+                    Surface(color = TempoCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Skor Konsistensi Sinyal", color = TempoMuted, fontSize = 11.sp)
+                                Text("${String.format("%.2f", r.confidence)} (${r.detectionQuality})", color = TempoGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Stabilitas Tempo", color = TempoMuted, fontSize = 11.sp)
+                                Text(
+                                    "${(r.tempoStability * 100).toInt()}% • ${if (r.isVariableTempo) "Variabel / Berubah" else "Cenderung Stabil"}",
+                                    color = if (r.isVariableTempo) TempoGold else TempoCyan,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Perkiraan Genre / Nuansa", color = TempoMuted, fontSize = 11.sp)
+                                Text(r.genreHint, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(
+                                "Catatan: Confidence adalah konsistensi algoritma ACF/flux, bukan jaminan akurasi mutlak.",
+                                color = TempoMuted,
+                                fontSize = 9.5.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = { onSendBpmToStudio(activeBpm) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = TempoViolet, contentColor = Color.White),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("tempo_send_studio_btn")
+                                ) {
+                                    Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Ke Studio", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val repo = historyRepo
+                                        if (repo == null) {
+                                            onShowMessage("Penyimpanan lokal belum siap.")
+                                        } else {
+                                            scope.launch {
+                                                repo.saveTempoProfile(
+                                                    mediaUri = r.uri,
+                                                    title = r.title,
+                                                    bpm = activeBpm,
+                                                    timeSignature = timeSigOverride,
+                                                    confidence = r.confidence,
+                                                    tempoStability = r.tempoStability,
+                                                    isVariableTempo = r.isVariableTempo,
+                                                    genreHint = r.genreHint,
+                                                    durationMs = r.durationMs,
+                                                    beatOffsetShift = beatOffsetShift
+                                                )
+                                                onShowMessage("Profil tempo disimpan (${String.format("%.2f", activeBpm)} BPM)")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("tempo_save_profile_btn")
+                                ) {
+                                    Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = TempoCyan, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Simpan Profil", color = TempoCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    // Waveform + Zoomable Beat & Downbeat Grid
+                    Surface(color = TempoCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Waveform & Beat Grid", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { waveformZoom = (waveformZoom - 0.35f).coerceAtLeast(1f) }) {
+                                    Icon(Icons.Default.ZoomOut, contentDescription = "Zoom out", tint = TempoCyan)
+                                }
+                                IconButton(onClick = { waveformZoom = (waveformZoom + 0.35f).coerceAtMost(3.5f) }) {
+                                    Icon(Icons.Default.ZoomIn, contentDescription = "Zoom in", tint = TempoCyan)
+                                }
+                            }
+                            val hScroll = rememberScrollState()
+                            Box(modifier = Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .width((320 * waveformZoom).dp)
+                                        .height(84.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(TempoElevated)
+                                ) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val env = r.onsetEnvelope
+                                    val step = w / env.size.coerceAtLeast(1)
+                                    env.forEachIndexed { idx, v ->
+                                        val barH = v * h * 0.78f
+                                        drawRoundRect(
+                                            color = TempoCyan.copy(alpha = 0.55f),
+                                            topLeft = Offset(idx * step + 1f, h - barH),
+                                            size = Size((step - 2f).coerceAtLeast(2f), barH),
+                                            cornerRadius = CornerRadius(2f, 2f)
+                                        )
+                                    }
+                                    r.beatMarkers.forEach { m ->
+                                        val x = ((m + beatOffsetShift).coerceIn(0f, 1f)) * w
+                                        drawLine(Color.White.copy(alpha = 0.35f), Offset(x, 0f), Offset(x, h), strokeWidth = 1.2f)
+                                    }
+                                    r.downbeatMarkers.forEach { dm ->
+                                        val x = ((dm + beatOffsetShift).coerceIn(0f, 1f)) * w
+                                        drawLine(TempoGold, Offset(x, 0f), Offset(x, h), strokeWidth = 2.5f)
+                                    }
+                                }
+                            }
+                            if (isProMode) {
+                                Text("Geser Beat Grid (Set First Beat)", color = TempoMuted, fontSize = 9.5.sp)
+                                Slider(
+                                    value = beatOffsetShift,
+                                    onValueChange = { beatOffsetShift = it },
+                                    valueRange = -0.15f..0.15f,
+                                    colors = SliderDefaults.colors(thumbColor = TempoGold, activeTrackColor = TempoCyan)
                                 )
                             }
                         }
                     }
-                }
-            }
 
-            // Hero BPM Display Deck
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, TealPulse.copy(alpha = if (result != null) 0.45f else 0.16f), RoundedCornerShape(24.dp)),
-                color = RackBg,
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // 4-beat LED indicators
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (b in 0..3) {
-                            val lit = metronomeRunning && activeBeat == b
-                            val color by animateColorAsState(
-                                if (lit) (if (b == 0) AmberAccent else TealPulse) else Color.White.copy(alpha = 0.14f),
-                                label = "beat_led"
-                            )
-                            val scale by animateFloatAsState(if (lit) 1.28f else 1f, spring(), label = "beat_scale")
-                            Box(
-                                modifier = Modifier
-                                    .scale(scale)
-                                    .size(if (b == 0) 14.dp else 11.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                            )
-                        }
-                    }
-
-                    val displayedBpm = if (result != null) activeBpm else if (tapBpm > 0f) tapBpm else 0f
-                    Text(
-                        text = if (displayedBpm > 0f) formatBpm(displayedBpm) else "--.-",
-                        fontSize = 64.sp,
-                        fontWeight = FontWeight.Black,
-                        color = if (displayedBpm > 0f) Color.White else Color.White.copy(alpha = 0.35f),
-                        letterSpacing = (-1.5).sp
-                    )
-                    Text(
-                        text = when {
-                            result != null -> "${TempoDetectorEngine.classifyTempo(activeBpm)} • Akurasi ${(result!!.confidence * 100).roundToInt()}%"
-                            tapBpm > 0f -> "Tempo Manual (Tap Tempo) • ${TempoDetectorEngine.classifyTempo(tapBpm)}"
-                            else -> "Pilih lagu di atas untuk deteksi BPM otomatis akurat"
-                        },
-                        color = if (result != null) TealPulse else Color.White.copy(alpha = 0.65f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-
-                    // Octave toggle: Half / Base / Double + Fine-tune ±0.5 BPM
-                    if (result != null) {
-                        val r = result!!
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                Triple(-1, "÷2 (${formatBpm(r.halfBpm)})", r.halfBpm),
-                                Triple(0, "Asli (${formatBpm(r.bpm)})", r.bpm),
-                                Triple(1, "×2 (${formatBpm(r.doubleBpm)})", r.doubleBpm)
-                            ).forEach { (mode, label, value) ->
-                                val selected = scaleMode == mode
-                                Surface(
-                                    onClick = {
-                                        scaleMode = mode
-                                        activeBpm = value.coerceIn(40f, 220f)
-                                        if (metronomeRunning) metronome.setBpm(activeBpm)
-                                    },
-                                    color = if (selected) TealPulse else RackElevated,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.height(48.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            label,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (selected) Color(0xFF041410) else Color.White
-                                        )
+                    // PRO Editing & Local Tempo Timeline
+                    if (isProMode) {
+                        Surface(color = TempoCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Koreksi Manual Tempo & Birama", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TempoChip("-1 BPM", false) { activeBpm = (activeBpm - 1f).coerceIn(40f, 240f); metronome.setBpm(activeBpm) }
+                                    TempoChip("-0.1", false) { activeBpm = (activeBpm - 0.1f).coerceIn(40f, 240f); metronome.setBpm(activeBpm) }
+                                    TempoChip("+0.1", false) { activeBpm = (activeBpm + 0.1f).coerceIn(40f, 240f); metronome.setBpm(activeBpm) }
+                                    TempoChip("+1 BPM", false) { activeBpm = (activeBpm + 1f).coerceIn(40f, 240f); metronome.setBpm(activeBpm) }
+                                    TempoChip("½× (${String.format("%.1f", r.halfBpm)})", false) { activeBpm = r.halfBpm.coerceIn(40f, 240f); metronome.setBpm(activeBpm) }
+                                    TempoChip("2× (${String.format("%.1f", r.doubleBpm)})", false) { activeBpm = r.doubleBpm.coerceIn(40f, 240f); metronome.setBpm(activeBpm) }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Birama:", color = TempoMuted, fontSize = 10.5.sp)
+                                    listOf("4/4", "3/4", "2/4", "6/8").forEach { sig ->
+                                        TempoChip(sig, timeSigOverride == sig) {
+                                            timeSigOverride = sig
+                                            metronome.setBeatsPerBar(beatsPerBarOf(sig))
+                                        }
+                                    }
+                                }
+                                if (r.alternativeCandidates.isNotEmpty()) {
+                                    Text("Kandidat Tempo Alternatif", color = TempoMuted, fontSize = 10.5.sp)
+                                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        r.alternativeCandidates.forEach { cand ->
+                                            TempoChip("${String.format("%.2f", cand.bpm)} (${(cand.score * 100).toInt()}%)", false) {
+                                                activeBpm = cand.bpm
+                                                if (isMetronomePlaying) metronome.setBpm(activeBpm)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (r.localTempoTimeline.size >= 2) {
+                                    Text("Grafik Tempo Lokal (Seluruh Lagu)", color = TempoMuted, fontSize = 10.5.sp)
+                                    Canvas(modifier = Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(8.dp)).background(TempoElevated)) {
+                                        val pts = r.localTempoTimeline
+                                        val minV = (pts.minOrNull() ?: 60f) - 4f
+                                        val maxV = (pts.maxOrNull() ?: 180f) + 4f
+                                        val span = (maxV - minV).coerceAtLeast(8f)
+                                        val path = Path()
+                                        pts.forEachIndexed { idx, v ->
+                                            val x = (idx.toFloat() / (pts.size - 1).coerceAtLeast(1)) * size.width
+                                            val y = size.height - ((v - minV) / span) * size.height * 0.8f - size.height * 0.1f
+                                            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                            drawCircle(TempoGold, radius = 4f, center = Offset(x, y))
+                                        }
+                                        drawPath(path, color = TempoCyan, style = Stroke(width = 3f, cap = StrokeCap.Round))
                                     }
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                onClick = {
-                                    activeBpm = (activeBpm - 0.5f).coerceAtLeast(40f)
-                                    if (metronomeRunning) metronome.setBpm(activeBpm)
-                                },
-                                color = RackElevated,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                    Text("−0.5 BPM", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                            Surface(
-                                onClick = {
-                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("BPM", formatBpm(activeBpm)))
-                                    onShowMessage("BPM ${formatBpm(activeBpm)} disalin ke clipboard.")
-                                },
-                                color = TealPulse.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                    Text("Salin BPM", color = TealPulse, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            Surface(
-                                onClick = {
-                                    activeBpm = (activeBpm + 0.5f).coerceAtMost(220f)
-                                    if (metronomeRunning) metronome.setBpm(activeBpm)
-                                },
-                                color = RackElevated,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                    Text("+0.5 BPM", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
                     }
+                }
 
-                    if (displayedBpm > 0f) {
-                        val beatMs = 60_000f / displayedBpm
-                        val sixteenthMs = beatMs / 4f
-                        val barSec = (beatMs * 4f) / 1000f
-                        Surface(
-                            color = RackElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("1 Beat", fontSize = 10.sp, color = Color.White.copy(alpha = 0.55f))
-                                    Text("${beatMs.roundToInt()} ms", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TealPulse)
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("1/16 Delay", fontSize = 10.sp, color = Color.White.copy(alpha = 0.55f))
-                                    Text("${sixteenthMs.roundToInt()} ms", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AmberAccent)
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("1 Bar (4/4)", fontSize = 10.sp, color = Color.White.copy(alpha = 0.55f))
-                                    Text("${String.format("%.2f", barSec)} dtk", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                // Saved Tempo Profiles from Room DB
+                if (savedProfiles.isNotEmpty()) {
+                    Surface(color = TempoCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Default.History, contentDescription = null, tint = TempoGold, modifier = Modifier.size(16.dp))
+                                Text("Profil Tempo Tersimpan (${savedProfiles.size})", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            savedProfiles.take(12).forEach { profile ->
+                                Surface(
+                                    color = TempoElevated,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedUri = profile.mediaUri
+                                            selectedTitle = profile.title
+                                            activeBpm = profile.bpm
+                                            timeSigOverride = profile.timeSignature
+                                            beatOffsetShift = profile.beatOffsetShift
+                                            if (isMetronomePlaying) {
+                                                metronome.setBpm(activeBpm)
+                                                metronome.setBeatsPerBar(beatsPerBarOf(timeSigOverride))
+                                            }
+                                            onShowMessage("Profil dimuat: ${profile.title} (${String.format("%.2f", profile.bpm)} BPM)")
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(profile.title, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "${String.format("%.2f", profile.bpm)} BPM • ${profile.timeSignature} • ${formatStudioTimecode(profile.durationMs)}",
+                                                color = TempoCyan,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch { historyRepo?.deleteTempoProfile(profile.id) }
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Hapus profil", tint = TempoMuted, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
-
-                    Spacer(Modifier.height(4.dp))
-
-                    // Action Row: Metronome + Tap Tempo + Send to Audio Studio
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = toggleMetronome,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (metronomeRunning) Color(0xFFE5534B) else RackElevated,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f).height(50.dp).testTag("tempo_metronome_button")
-                        ) {
-                            Icon(if (metronomeRunning) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (metronomeRunning) "Stop Klik" else "Metronom", fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(
-                            onClick = onTapTempo,
-                            colors = ButtonDefaults.buttonColors(containerColor = AmberAccent, contentColor = Color(0xFF1F1202)),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f).height(50.dp).testTag("tempo_tap_button")
-                        ) {
-                            Icon(Icons.Default.TouchApp, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Tap Tempo", fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    if (displayedBpm > 0f) {
-                        OutlinedButton(
-                            onClick = {
-                                metronome.stop()
-                                metronomeRunning = false
-                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                cm.setPrimaryClip(android.content.ClipData.newPlainText("BPM", formatBpm(displayedBpm)))
-                                onSendBpmToStudio(displayedBpm)
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("tempo_send_studio_button")
-                        ) {
-                            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = ext.goldAccent)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Salin ${formatBpm(displayedBpm)} BPM (Video Editor)",
-                                color = ext.goldAccent,
-                                fontWeight = FontWeight.Bold
-                            )
                         }
                     }
                 }
             }
-
-            // Detailed analytics when available
-            result?.let { r ->
-                // Onset waveform with beat markers
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = RackBg,
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            "Peta Transien & Grid Ketukan (10 Detik)",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(104.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF0A1018))
-                        ) {
-                            val w = size.width
-                            val h = size.height
-                            val midY = h / 2f
-                            // Beat grid vertical lines
-                            r.beatMarkers.forEachIndexed { idx, frac ->
-                                val x = frac * w
-                                drawLine(
-                                    color = if (idx % 4 == 0) AmberAccent.copy(alpha = 0.85f) else TealPulse.copy(alpha = 0.35f),
-                                    start = Offset(x, 0f),
-                                    end = Offset(x, h),
-                                    strokeWidth = if (idx % 4 == 0) 2.5f else 1.2f
-                                )
-                            }
-                            // Onset bars
-                            val barW = w / r.onsetEnvelope.size
-                            r.onsetEnvelope.forEachIndexed { i, v ->
-                                val barH = v * (h * 0.80f)
-                                drawRoundRect(
-                                    color = TealPulse.copy(alpha = 0.85f),
-                                    topLeft = Offset(i * barW + 1f, midY - barH / 2f),
-                                    size = Size((barW - 2f).coerceAtLeast(2f), barH.coerceAtLeast(4f)),
-                                    cornerRadius = CornerRadius(3f, 3f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // BPM Confidence Histogram (60..190 BPM)
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = RackBg,
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            "Spektrum Korelasi Tempo (60–190 BPM)",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(86.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF0A1018))
-                        ) {
-                            val w = size.width
-                            val h = size.height
-                            val path = Path()
-                            r.bpmHistogram.forEachIndexed { idx, v ->
-                                val x = idx.toFloat() / (r.bpmHistogram.size - 1) * w
-                                val y = h - 8f - v * (h - 18f)
-                                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            }
-                            drawPath(path, color = AmberAccent, style = Stroke(width = 3f, cap = StrokeCap.Round))
-                            val peakX = ((r.bpm - 60f) / 130f).coerceIn(0f, 1f) * w
-                            drawLine(TealPulse, Offset(peakX, 0f), Offset(peakX, h), strokeWidth = 2.5f)
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            listOf("60", "90", "120", "150", "190").forEach { lbl ->
-                                Text(lbl, fontSize = 11.sp, color = Color.White.copy(alpha = 0.55f))
-                            }
-                        }
-                    }
-                }
-
-                // Summary stat tiles
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TempoStatCard("Energi", r.energyLevel, Modifier.weight(1f))
-                    TempoStatCard("Est. Beat", "${r.beatCountEstimate}", Modifier.weight(1f))
-                    TempoStatCard("Channel", if (r.isStereo) "Stereo" else "Mono", Modifier.weight(1f))
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
         }
     }
 
     if (showPicker) {
-        ModalBottomSheet(
-            onDismissRequest = { showPicker = false },
-            containerColor = RackBg
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Pilih Lagu dari Perangkat", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Surface(
-                        onClick = {
-                            showPicker = false
-                            filePicker.launch(arrayOf("audio/*", "video/*"))
-                        },
-                        color = TealPulse.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null, tint = TealPulse, modifier = Modifier.size(18.dp))
-                            Text("File Lain", color = TealPulse, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                        }
-                    }
-                }
-
+        ModalBottomSheet(onDismissRequest = { showPicker = false }, containerColor = TempoCard) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Pilih Audio dari Pustaka", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                 if (audioTracks.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                        Text("Belum ada lagu terindeks. Ketuk 'File Lain' untuk memilih dari penyimpanan.", color = Color.White.copy(alpha = 0.65f))
-                    }
+                    Text("Belum ada lagu terindeks. Gunakan tombol SAF di atas.", color = TempoMuted, fontSize = 12.sp)
                 } else {
-                    LazyColumn(modifier = Modifier.fillMaxWidth().height(360.dp)) {
+                    LazyColumn(modifier = Modifier.height(300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(audioTracks, key = { it.uri }) { tr ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        showPicker = false
-                                        runAnalysis(tr.uri, tr.displayName)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(Icons.Default.MusicNote, contentDescription = null, tint = TealPulse)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(tr.displayName, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        "${tr.artist ?: "Unknown"} • ${formatMs(tr.durationMs)}",
-                                        color = Color.White.copy(alpha = 0.55f),
-                                        fontSize = 11.sp
-                                    )
+                            Surface(
+                                color = TempoElevated,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    selectedUri = tr.uri
+                                    selectedTitle = tr.displayName
+                                    showPicker = false
+                                    runAnalyzeSingle(tr.uri, tr.displayName)
                                 }
-                                if (tr.uri == selectedUri) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = "Dipilih", tint = TealPulse)
+                            ) {
+                                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.GraphicEq, contentDescription = null, tint = TempoCyan)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(tr.displayName, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.5.sp)
                                 }
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
 }
 
 @Composable
-private fun TempoStatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, color = RackElevated, shape = RoundedCornerShape(14.dp)) {
-        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
-            Spacer(Modifier.height(2.dp))
-            Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+private fun TempoTabPill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        color = if (selected) TempoCyan.copy(alpha = 0.22f) else TempoElevated,
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .border(1.dp, if (selected) TempoCyan else Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+            Text(label, color = if (selected) TempoCyan else Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
-private fun formatBpm(bpm: Float): String = String.format("%.1f", bpm)
-
-private fun formatMs(ms: Long): String {
-    val sec = (ms / 1000L).coerceAtLeast(0L)
-    return String.format("%d:%02d", sec / 60L, sec % 60L)
+@Composable
+private fun TempoChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        color = if (selected) TempoCyan.copy(alpha = 0.22f) else TempoElevated,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .border(1.dp, if (selected) TempoCyan else Color.White.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            label,
+            color = if (selected) TempoCyan else Color.White,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+    }
 }

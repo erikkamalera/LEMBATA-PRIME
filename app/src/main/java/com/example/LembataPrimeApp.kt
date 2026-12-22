@@ -10,6 +10,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.core.data.DownloadManagerController
 import com.example.core.data.SmartMediaScanner
+import com.example.core.data.StudioHistoryRepository
 import com.example.core.data.UserPreferencesRepository
 import com.example.core.data.YouTubeRepository
 import com.example.core.database.LembataDatabase
@@ -28,6 +29,8 @@ class LembataPrimeApp : Application(), ImageLoaderFactory {
         private set
     lateinit var musicController: MusicController
         private set
+    lateinit var studioHistoryRepository: StudioHistoryRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -43,6 +46,10 @@ class LembataPrimeApp : Application(), ImageLoaderFactory {
         downloadController = DownloadManagerController(this, database.downloadDao())
         youtubeRepository = YouTubeRepository()
         musicController = MusicController(this, database.mediaDao())
+        studioHistoryRepository = StudioHistoryRepository(
+            tempoProfileDao = database.tempoProfileDao(),
+            stemProjectDao = database.stemProjectDao()
+        )
     }
 
     // Lightweight Coil image loader tuned for smooth performance across low-RAM and high-RAM Android devices

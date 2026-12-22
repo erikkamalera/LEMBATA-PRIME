@@ -190,7 +190,7 @@ class DownloadManagerController(
     private val context: Context,
     private val downloadDao: DownloadDao
 ) {
-    private val workManager = WorkManager.getInstance(context)
+    private val workManager by lazy { WorkManager.getInstance(context) }
 
     fun isBlockedSource(url: String): Boolean {
         val host = runCatching { URI(url.trim()).host?.lowercase().orEmpty() }.getOrDefault("")

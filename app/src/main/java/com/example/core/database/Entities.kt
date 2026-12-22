@@ -139,3 +139,40 @@ data class AppNotificationEntity(
     val timestamp: Long = System.currentTimeMillis(),
     val isRead: Boolean = false
 )
+
+@Entity(
+    tableName = "tempo_profiles",
+    indices = [Index(value = ["mediaUri"]), Index(value = ["savedAt"])]
+)
+data class TempoProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val mediaUri: String,
+    val title: String,
+    val bpm: Float,
+    val timeSignature: String = "4/4",
+    val confidence: Float = 0f,
+    val tempoStability: Float = 1f,
+    val isVariableTempo: Boolean = false,
+    val genreHint: String = "",
+    val durationMs: Long = 0L,
+    val beatOffsetShift: Float = 0f,
+    val savedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "stem_projects",
+    indices = [Index(value = ["sourceUri"]), Index(value = ["createdAt"])]
+)
+data class StemProjectEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val sourceUri: String,
+    val sourceTitle: String,
+    val modeLabel: String,
+    val stemLabel: String,
+    val outputUri: String,
+    val outputFileName: String,
+    val durationMs: Long = 0L,
+    val processingTimeMs: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
