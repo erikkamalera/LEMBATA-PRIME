@@ -132,6 +132,7 @@ internal fun YouTubeCleanWebBrowser(
     onOpenSupportUs: () -> Unit,
     onOpenExternal: (String) -> Unit,
     configureWebView: (WebView) -> Unit,
+    onSwitchToFeed: () -> Unit = onOpenSupportUs,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -221,10 +222,10 @@ internal fun YouTubeCleanWebBrowser(
         }
     }
 
-    // Timeout watchdog: never trap user behind an infinite spinner if WebView stalls on YouTube SPA
+    // Non-blocking timeout hint if initial WebView page takes >6s (never blocks the WebView underneath)
     LaunchedEffect(loadAttempt, hasCommittedPage, hasError) {
         if (!hasCommittedPage && !hasError) {
-            delay(8_000L)
+            delay(6_000L)
             if (!hasCommittedPage && !hasError) {
                 isLoading = false
                 isTimedOut = true
@@ -636,38 +637,10 @@ internal fun YouTubeCleanWebBrowser(
                     modifier = Modifier.fillMaxSize().testTag("yt_mobile_webview")
                 )
 
-                // Blocking overlay ONLY before first pixels commit; never traps user after YouTube starts rendering
-                if (isLoading && !hasError && !hasCommittedPage && !isTimedOut) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color(0xD8090C11)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(horizontal = 24.dp)
-                        ) {
-                            androidx.compose.material3.CircularProgressIndicator(
-                                color = YouTubeRed,
-                                strokeWidth = 2.8.dp,
-                                modifier = Modifier.size(34.dp)
-                            )
-                            Text(
-                                if (pageProgress > 0) "Memuat Beranda YouTube ($pageProgress%)..." else "Memuat Beranda YouTube...",
-                                color = Color.White.copy(alpha = 0.88f),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            TextButton(onClick = { isTimedOut = true; isLoading = false }) {
-                                Text("Tampilkan sekarang", color = ext.goldAccent, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
+                // Live WebView stays visible immediately (no blocking full-screen loading overlay!).
+                // Progress is shown via the slim LinearProgressIndicator at the top header.
 
-                // Non-blocking fallback banner if initial load took >8s (keeps live WebView underneath!)
+                // Non-blocking fallback banner if initial load took >6s (keeps live WebView visible underneath!)
                 if (isTimedOut && !hasError) {
                     Surface(
                         color = Color(0xEE10173A),
@@ -679,31 +652,42 @@ internal fun YouTubeCleanWebBrowser(
                             .border(1.dp, YouTubeRed.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "Halaman YouTube lambat merespons di WebView.",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "WebView YouTube lambat merespons.",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                IconButton(
+                                    onClick = { isTimedOut = false }
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Tutup", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(
                                     onClick = { navigateTo(cleanHomeUrl) },
                                     colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Muat Ulang", fontSize = 11.5.sp)
+                                    Text("Muat Ulang", fontSize = 11.sp, maxLines = 1)
                                 }
                                 OutlinedButton(
-                                    onClick = onOpenSupportUs,
+                                    onClick = onSwitchToFeed,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Feed Ringan", color = ext.goldAccent, fontSize = 11.5.sp)
+                                    Text("Feed Beranda", color = ext.goldAccent, fontSize = 11.sp, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = { onOpenExternal(activeWatchUrl) },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("App Resmi", color = Color.White, fontSize = 11.5.sp)
+                                    Text("App Resmi", color = Color.White, fontSize = 11.sp, maxLines = 1)
                                 }
                             }
                         }
@@ -734,8 +718,8 @@ internal fun YouTubeCleanWebBrowser(
                                 Spacer(Modifier.width(6.dp))
                                 Text("Muat Ulang")
                             }
-                            OutlinedButton(onClick = onOpenSupportUs) {
-                                Text("Feed Ringan", color = ext.goldAccent)
+                            OutlinedButton(onClick = onSwitchToFeed) {
+                                Text("Feed Beranda", color = ext.goldAccent)
                             }
                             OutlinedButton(onClick = { onOpenExternal(activeWatchUrl) }) {
                                 Text("Buka Resmi", color = Color.White)

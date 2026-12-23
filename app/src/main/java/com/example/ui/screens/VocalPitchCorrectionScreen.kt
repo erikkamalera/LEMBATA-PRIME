@@ -244,8 +244,37 @@ fun VocalPitchCorrectionScreen(
                             )
                             detectedMusicKey = mKey
                             detectedKeyHint = mKey.scale
+                            settings = settings.copy(scale = mKey.scale)
+                            if (harmonyTracks.isNotEmpty()) {
+                                val updatedH = harmonyTracks.map { t ->
+                                    if (t.isManuallyEdited) t else {
+                                        when (t.name) {
+                                            "Double L" -> t.copy(
+                                                noteShifts = segments.associate { it.id to (it.shiftSemitones + 0.08f) },
+                                                detectedKeyName = mKey.scale.label
+                                            )
+                                            "Double R" -> t.copy(
+                                                noteShifts = segments.associate { it.id to (it.shiftSemitones - 0.08f) },
+                                                detectedKeyName = mKey.scale.label
+                                            )
+                                            else -> {
+                                                val sMap = VocalHarmonyEngine.generateChordAwareHarmonyShifts(
+                                                    leadSegments = segments,
+                                                    scale = mKey.scale,
+                                                    voiceType = t.voiceType,
+                                                    karaokeStereo = kd.pcm,
+                                                    karaokeStartFrame = 0,
+                                                    offsetMs = activeOffsetMs
+                                                )
+                                                t.copy(noteShifts = sMap, detectedKeyName = mKey.scale.label, isChordAware = true)
+                                            }
+                                        }
+                                    }
+                                }
+                                harmonyTracks = updatedH
+                            }
                         }
-                        onShowMessage("Musik panduan terpasang: $resolved")
+                        onShowMessage("Musik panduan terpasang: $resolved • Kunci diselaraskan otomatis.")
                     }
                     .onFailure { err ->
                         onShowMessage(err.message ?: "Gagal membaca file musik panduan.")
@@ -330,6 +359,31 @@ fun VocalPitchCorrectionScreen(
                     detectedKeyHint = mKey.scale
                     if (restored == null) {
                         settings = settings.copy(scale = mKey.scale)
+                    } else if (harmonyTracks.isNotEmpty() && harmonyTracks.all { !it.isManuallyEdited && it.detectedKeyName != mKey.scale.label }) {
+                        settings = settings.copy(scale = mKey.scale)
+                        harmonyTracks = harmonyTracks.map { t ->
+                            when (t.name) {
+                                "Double L" -> t.copy(
+                                    noteShifts = segments.associate { it.id to (it.shiftSemitones + 0.08f) },
+                                    detectedKeyName = mKey.scale.label
+                                )
+                                "Double R" -> t.copy(
+                                    noteShifts = segments.associate { it.id to (it.shiftSemitones - 0.08f) },
+                                    detectedKeyName = mKey.scale.label
+                                )
+                                else -> {
+                                    val sMap = VocalHarmonyEngine.generateChordAwareHarmonyShifts(
+                                        leadSegments = segments,
+                                        scale = mKey.scale,
+                                        voiceType = t.voiceType,
+                                        karaokeStereo = kd.pcm,
+                                        karaokeStartFrame = activeKaraokeStartFrame,
+                                        offsetMs = activeOffsetMs
+                                    )
+                                    t.copy(noteShifts = sMap, detectedKeyName = mKey.scale.label, isChordAware = true)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -386,9 +440,59 @@ fun VocalPitchCorrectionScreen(
             return
         }
         val clamped = newShift.coerceIn(-6f, 6f)
+        val movedSeg = segments[selectedSegIndex].copy(shiftSemitones = clamped)
         segments = segments.mapIndexed { i, seg ->
-            if (i == selectedSegIndex) seg.copy(shiftSemitones = clamped) else seg
+            if (i == selectedSegIndex) movedSeg else seg
         }
+        // Keep auto-generated harmony tracks harmonically locked whenever a Lead note is dragged up/down!
+        if (harmonyTracks.isNotEmpty()) {
+            harmonyTracks = harmonyTracks.map { t ->
+                if (t.isManuallyEdited) t else {
+                    val newHShift = when (t.name) {
+                        "Double L" -> (clamped + 0.08f).coerceIn(-12f, 12f)
+                        "Double R" -> (clamped - 0.08f).coerceIn(-12f, 12f)
+                        else -> VocalHarmonyEngine.computeDiatonicShiftForNote(movedSeg, settings.scale, t.voiceType)
+                    }
+                    val updatedMap = HashMap(t.noteShifts).apply { put(movedSeg.id, newHShift) }
+                    t.copy(noteShifts = updatedMap)
+                }
+            }
+        }
+    }
+
+    fun toggleHarmonyNoteMuted(segId: Int) {
+        val activeH = editingHarmony ?: run {
+            onShowMessage("Pilih track Harmony di atas piano roll terlebih dahulu.")
+            return
+        }
+        pushUndo()
+        var nowErased = false
+        harmonyTracks = harmonyTracks.map { t ->
+            if (t.id == activeH.id) {
+                val nextSet = if (segId in t.mutedNoteIds) {
+                    nowErased = false
+                    t.mutedNoteIds - segId
+                } else {
+                    nowErased = true
+                    t.mutedNoteIds + segId
+                }
+                t.copy(mutedNoteIds = nextSet)
+            } else t
+        }
+        onShowMessage(
+            if (nowErased) "Bagian harmoni not #${segId + 1} dihapus (${activeH.name})."
+            else "Bagian harmoni not #${segId + 1} dipulihkan (${activeH.name})."
+        )
+    }
+
+    fun restoreAllHarmonyNotes() {
+        val activeH = editingHarmony ?: return
+        if (activeH.mutedNoteIds.isEmpty()) return
+        pushUndo()
+        harmonyTracks = harmonyTracks.map { t ->
+            if (t.id == activeH.id) t.copy(mutedNoteIds = emptySet()) else t
+        }
+        onShowMessage("Semua bagian harmoni ${activeH.name} dipulihkan.")
     }
 
     fun updateNoteAt(index: Int, transform: (PitchNoteSegment) -> PitchNoteSegment) {
@@ -435,7 +539,10 @@ fun VocalPitchCorrectionScreen(
         segments = VocalPitchCorrectionEngine.splitSegment(segments, splitIdx)
         if (harmonyTracks.isNotEmpty()) {
             harmonyTracks = harmonyTracks.map { h ->
-                h.copy(noteShifts = VocalHarmonyEngine.remapNoteShiftsOnSplit(h.noteShifts, splitIdx))
+                h.copy(
+                    noteShifts = VocalHarmonyEngine.remapNoteShiftsOnSplit(h.noteShifts, splitIdx),
+                    mutedNoteIds = VocalHarmonyEngine.remapMutedIdsOnSplit(h.mutedNoteIds, splitIdx)
+                )
             }
         }
         onShowMessage("Blob dipisah menjadi 2 bagian (harmony ikut sinkron).")
@@ -451,7 +558,10 @@ fun VocalPitchCorrectionScreen(
         segments = VocalPitchCorrectionEngine.mergeWithNext(segments, mergeIdx)
         if (harmonyTracks.isNotEmpty()) {
             harmonyTracks = harmonyTracks.map { h ->
-                h.copy(noteShifts = VocalHarmonyEngine.remapNoteShiftsOnMerge(h.noteShifts, mergeIdx))
+                h.copy(
+                    noteShifts = VocalHarmonyEngine.remapNoteShiftsOnMerge(h.noteShifts, mergeIdx),
+                    mutedNoteIds = VocalHarmonyEngine.remapMutedIdsOnMerge(h.mutedNoteIds, mergeIdx)
+                )
             }
         }
         selectedSegIndex = mergeIdx.coerceIn(0, (segments.size - 1).coerceAtLeast(0))
@@ -783,21 +893,24 @@ fun VocalPitchCorrectionScreen(
                 val localEndMs = (endFrame * 1000L) / sr
                 val localSegs = segments.filter { it.endMs > localStartMs && it.startMs < localEndMs }
                 val localShiftMap = HashMap<Int, Float>()
+                val localMutedIds = HashSet<Int>()
                 val mappedSegs = localSegs.mapIndexed { i, s ->
                     localShiftMap[i] = getHarmonyShiftFor(activeH, s)
+                    if (s.id in activeH.mutedNoteIds) localMutedIds.add(i)
                     s.copy(
                         id = i,
                         startMs = (s.startMs - localStartMs).coerceAtLeast(0L),
                         endMs = (s.endMs - localStartMs).coerceAtLeast(0L)
                     )
                 }
-                val tempTrack = activeH.copy(noteShifts = localShiftMap)
+                val tempTrack = activeH.copy(noteShifts = localShiftMap, mutedNoteIds = localMutedIds)
                 val harmSlice = VocalHarmonyEngine.renderHarmonyLayer(
                     monoVocal = rawSlice,
                     leadSegments = mappedSegs,
                     harmonyTrack = tempTrack,
                     formantPreserve = settings.formantPreserve,
-                    smoothing = settings.smoothing
+                    smoothing = settings.smoothing,
+                    scale = settings.scale
                 )
                 val soloThis = soloHarmonyId == activeH.id
                 ShortArray(leadSlice.size) { i ->
@@ -946,7 +1059,8 @@ fun VocalPitchCorrectionScreen(
                 harmonies = harmonyTracks,
                 formantPreserve = settings.formantPreserve,
                 smoothing = settings.smoothing,
-                soloHarmonyId = soloId
+                soloHarmonyId = soloId,
+                scale = settings.scale
             )
         } else null
 
@@ -1346,7 +1460,9 @@ fun VocalPitchCorrectionScreen(
                         onSettingsChange = { settings = it },
                         onUpdateSelectedNote = ::updateSelectedNote,
                         onSplitSelected = ::splitSelectedBlob,
-                        onMergeSelected = ::mergeSelectedBlob
+                        onMergeSelected = ::mergeSelectedBlob,
+                        onToggleHarmonyNoteMuted = ::toggleHarmonyNoteMuted,
+                        onRestoreAllHarmonyNotes = ::restoreAllHarmonyNotes
                     )
 
                     // Vocal track toolbar: Gandakan + 1-Tap Auto Harmony Pro + detected music key pill
@@ -1588,7 +1704,9 @@ fun VocalPitchCorrectionScreen(
                         onDragFormant = { idx, fmt -> updateNoteAt(idx) { it.copy(formantShift = fmt) } },
                         onDragAmp = { idx, amp -> updateNoteAt(idx) { it.copy(amplitudeGain = amp, isMuted = false) } },
                         onNudgeTiming = { deltaMs -> nudgeSelectedRegion(deltaMs) },
-                        onSeekMs = { ms -> playheadMs = ms }
+                        onSeekMs = { ms -> playheadMs = ms },
+                        onToggleHarmonyNoteMuted = ::toggleHarmonyNoteMuted,
+                        previewHarmonies = harmonyTracks
                     )
 
                     // Color legend + quick rewind to 00:00
@@ -1793,6 +1911,34 @@ fun VocalPitchCorrectionScreen(
                                 Text("Snap", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
+                        if (activeH != null) {
+                            val erasedHere = selectedSeg.id in activeH.mutedNoteIds
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = { toggleHarmonyNoteMuted(selectedSeg.id) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (erasedHere) MelTeal else MelTraceRed,
+                                        contentColor = Color.Black
+                                    ),
+                                    modifier = Modifier.weight(1.3f).height(48.dp).testTag("inspector_toggle_harm_erase_btn")
+                                ) {
+                                    Text(
+                                        if (erasedHere) "Pulihkan Harmoni Not Ini" else "Hapus Harmoni Not Ini",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1
+                                    )
+                                }
+                                if (activeH.mutedNoteIds.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { restoreAllHarmonyNotes() },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("inspector_restore_all_harm_btn")
+                                    ) {
+                                        Text("Pulihkan (${activeH.mutedNoteIds.size})", fontSize = 10.sp, color = MelTeal, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
                         if (beatGrid != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1900,7 +2046,12 @@ fun VocalPitchCorrectionScreen(
                         PitchScalePreset.entries.forEach { preset ->
                             FilterChip(
                                 selected = settings.scale == preset,
-                                onClick = { settings = settings.copy(scale = preset) },
+                                onClick = {
+                                    settings = settings.copy(scale = preset)
+                                    if (harmonyTracks.any { !it.isManuallyEdited }) {
+                                        syncAllHarmonyTracksToScale(preset)
+                                    }
+                                },
                                 label = { Text(preset.label, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = PcAccent,

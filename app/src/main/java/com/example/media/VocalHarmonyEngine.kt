@@ -373,14 +373,19 @@ object VocalHarmonyEngine {
                 val leadDist = abs(candMidi - snappedLead)
                 val intervalMod12 = leadDist % 12
                 val clashPenalty = when {
-                    leadDist <= 2 -> 0.65            // Avoid harsh unison/2nd rub against lead
-                    intervalMod12 == 6 -> 0.45       // Avoid exposed tritone dissonance
-                    intervalMod12 == 1 || intervalMod12 == 11 -> 0.50 // Avoid minor 9th / major 7th rub
+                    leadDist <= 2 -> 1.25                       // Strictly avoid harsh unison/2nd rub
+                    intervalMod12 == 6 -> 1.05                  // Avoid exposed tritone dissonance
+                    intervalMod12 == 1 || intervalMod12 == 11 -> 0.95 // Avoid minor 9th / major 7th clash
                     else -> 0.0
                 }
-                val lowMudPenalty = if (candMidi < 45 && voiceType != HarmonyVoiceType.LOW_OCTAVE) 0.28 else 0.0
-                val leapPenalty = prevHarmMidi?.let { min(0.34, abs(candMidi - it) * 0.032) } ?: 0.0
-                val score = chordFit * 0.85 + basePref * 0.42 - clashPenalty - lowMudPenalty - leapPenalty
+                val consonanceBonus = when (intervalMod12) {
+                    3, 4, 7, 0 -> 0.36                          // Sweet 3rds, 5ths & octaves
+                    8, 9 -> 0.22                                // Smooth 6ths
+                    else -> 0.0
+                }
+                val lowMudPenalty = if (candMidi < 46 && voiceType != HarmonyVoiceType.LOW_OCTAVE) 0.35 else 0.0
+                val leapPenalty = prevHarmMidi?.let { min(0.45, abs(candMidi - it) * 0.042) } ?: 0.0
+                val score = chordFit * 1.05 + basePref * 0.46 + consonanceBonus - clashPenalty - lowMudPenalty - leapPenalty
                 if (score > bestScore) {
                     bestScore = score
                     bestMidi = candMidi
@@ -453,6 +458,62 @@ object VocalHarmonyEngine {
     }
 
     /**
+     * Remaps a harmony track's erased/muted note IDs after Lead segment [splitIndex] is split.
+     */
+    fun remapMutedIdsOnSplit(mutedIds: Set<Int>, splitIndex: Int): Set<Int> {
+        if (mutedIds.isEmpty()) return emptySet()
+        val out = HashSet<Int>(mutedIds.size + 1)
+        for (id in mutedIds) {
+            when {
+                id < splitIndex -> out.add(id)
+                id == splitIndex -> {
+                    out.add(splitIndex)
+                    out.add(splitIndex + 1)
+                }
+                else -> out.add(id + 1)
+            }
+        }
+        return out
+    }
+
+    /**
+     * Remaps a harmony track's erased/muted note IDs after Lead segments [mergeIndex] and [mergeIndex + 1] are merged.
+     * Keeps the merged segment muted only if BOTH halves were muted.
+     */
+    fun remapMutedIdsOnMerge(mutedIds: Set<Int>, mergeIndex: Int): Set<Int> {
+        if (mutedIds.isEmpty()) return emptySet()
+        val out = HashSet<Int>(mutedIds.size)
+        if (mergeIndex in mutedIds && (mergeIndex + 1) in mutedIds) {
+            out.add(mergeIndex)
+        }
+        for (id in mutedIds) {
+            when {
+                id < mergeIndex -> out.add(id)
+                id > mergeIndex + 1 -> out.add(id - 1)
+            }
+        }
+        return out
+    }
+
+    /**
+     * Computes a clean diatonic harmony shift for a single Lead segment inside [scale]
+     * (never falls back to out-of-key chromatic offsets when [scale] is diatonic).
+     */
+    fun computeDiatonicShiftForNote(
+        seg: PitchNoteSegment,
+        scale: PitchScalePreset,
+        voiceType: HarmonyVoiceType
+    ): Float {
+        if (!seg.isVoiced) return 0f
+        if (scale == PitchScalePreset.CHROMATIC) {
+            return (seg.shiftSemitones + voiceType.chromaticFallback).coerceIn(-12f, 12f)
+        }
+        val snappedLead = scale.nearestMidiNote(seg.targetMidi).roundToInt()
+        val harmonyMidi = walkDiatonicSteps(snappedLead, scale.pitchClasses, voiceType.diatonicStep)
+        return (harmonyMidi - seg.detectedMidi).coerceIn(-12f, 12f)
+    }
+
+    /**
      * Wide-range (-12..+12 semitones) natural vocal harmony renderer with sibilance guard,
      * 4-point Catmull-Rom interpolation, WSOLA alignment, subtle backing-vocal warmth filter,
      * and slight humanizing micro-delay to avoid phasey comb filtering against lead vocal.
@@ -463,16 +524,17 @@ object VocalHarmonyEngine {
         harmonyTrack: VocalHarmonyTrack,
         formantPreserve: Float = 0.72f,
         smoothing: Float = 0.48f,
-        sampleRate: Int = STUDIO_SAMPLE_RATE
+        sampleRate: Int = STUDIO_SAMPLE_RATE,
+        scale: PitchScalePreset? = null
     ): ShortArray = withContext(Dispatchers.Default) {
-        val raw = renderHarmonyLayerRaw(monoVocal, leadSegments, harmonyTrack, formantPreserve, smoothing, sampleRate)
+        val raw = renderHarmonyLayerRaw(monoVocal, leadSegments, harmonyTrack, formantPreserve, smoothing, sampleRate, scale)
         ShortArray(raw.size) { i -> AudioPcmDecoder.softLimit(raw[i]) }
     }
 
     /**
      * High-precision 64-bit floating-point harmony renderer with 75% overlap OLA (zero grain tremolo),
      * dual ZCR+HF sibilance guard, corrected WSOLA phase coherence, 2-band vocal formant tilt shelf,
-     * dynamic humanization, and variable backing-vocal warmth EQ tucking.
+     * tight diatonic pitch lock, zero-pop per-note erase/mute, and backing-vocal warmth EQ tucking.
      */
     suspend fun renderHarmonyLayerRaw(
         monoVocal: ShortArray,
@@ -480,7 +542,8 @@ object VocalHarmonyEngine {
         harmonyTrack: VocalHarmonyTrack,
         formantPreserve: Float = 0.72f,
         smoothing: Float = 0.48f,
-        sampleRate: Int = STUDIO_SAMPLE_RATE
+        sampleRate: Int = STUDIO_SAMPLE_RATE,
+        scale: PitchScalePreset? = null
     ): DoubleArray = withContext(Dispatchers.Default) {
         if (monoVocal.isEmpty() || leadSegments.isEmpty()) return@withContext DoubleArray(0)
         val n = monoVocal.size
@@ -493,20 +556,28 @@ object VocalHarmonyEngine {
         val maxAlignShift = (sampleRate * 0.0055).toInt().coerceAtLeast(40)
         val window = DoubleArray(grainSize) { i -> 0.5 * (1.0 - cos(2.0 * PI * i / (grainSize - 1))) }
 
-        // Smooth harmony pitch contour symmetrically across voiced phrases
+        // Compute exact per-note shifts (scale-aware fallback so missing entries never drift out of key!)
         val rawShifts = DoubleArray(leadSegments.size) { i ->
             val seg = leadSegments[i]
             val explicit = harmonyTrack.noteShifts[seg.id]
-            val valSemi = explicit ?: (seg.shiftSemitones + harmonyTrack.voiceType.chromaticFallback)
+            val valSemi = explicit ?: if (scale != null) {
+                computeDiatonicShiftForNote(seg, scale, harmonyTrack.voiceType)
+            } else {
+                seg.shiftSemitones + harmonyTrack.voiceType.chromaticFallback
+            }
             valSemi.coerceIn(-12f, 12f).toDouble()
         }
-        val alpha = smoothing.coerceIn(0f, 0.85f).toDouble() * 0.40
+        // Keep smoothing tight so each harmony note stays locked squarely on its true scale degree
+        val alpha = smoothing.coerceIn(0f, 0.85f).toDouble() * 0.18
         val fwd = DoubleArray(leadSegments.size)
         var acc = rawShifts.first()
         var prevVoiced = false
         for (i in leadSegments.indices) {
-            val v = leadSegments[i].isVoiced && !leadSegments[i].isMuted
-            acc = if (v && prevVoiced) acc * alpha + rawShifts[i] * (1.0 - alpha) else rawShifts[i]
+            val segI = leadSegments[i]
+            val v = segI.isVoiced && !segI.isMuted && segI.id !in harmonyTrack.mutedNoteIds
+            val jump = abs(rawShifts[i] - acc)
+            // Never smear across large interval leaps (>1.5 semitones)
+            acc = if (v && prevVoiced && jump <= 1.5) acc * alpha + rawShifts[i] * (1.0 - alpha) else rawShifts[i]
             fwd[i] = acc
             prevVoiced = v
         }
@@ -514,24 +585,25 @@ object VocalHarmonyEngine {
         acc = fwd.last()
         var nextVoiced = false
         for (i in leadSegments.lastIndex downTo 0) {
-            val v = leadSegments[i].isVoiced && !leadSegments[i].isMuted
-            acc = if (v && nextVoiced) acc * alpha + fwd[i] * (1.0 - alpha) else fwd[i]
+            val segI = leadSegments[i]
+            val v = segI.isVoiced && !segI.isMuted && segI.id !in harmonyTrack.mutedNoteIds
+            val jump = abs(fwd[i] - acc)
+            acc = if (v && nextVoiced && jump <= 1.5) acc * alpha + fwd[i] * (1.0 - alpha) else fwd[i]
             segShifts[i] = acc
             nextVoiced = v
         }
 
-        // Subtle per-voice micro-detune scaled by track humanize (0=tight locked, 1=lush choir bloom)
+        // Very subtle per-voice chorus shimmer (<= ~4 cents) so harmonies stay dead-center in tune with Lead
         val humanFactor = harmonyTrack.humanize.coerceIn(0f, 1f).toDouble()
         val baseDetune = when (harmonyTrack.voiceType) {
-            HarmonyVoiceType.HIGH_THIRD -> 0.06
-            HarmonyVoiceType.HIGH_FIFTH -> -0.075
-            HarmonyVoiceType.HIGH_OCTAVE -> 0.08
-            HarmonyVoiceType.LOW_THIRD -> -0.06
-            HarmonyVoiceType.LOW_FIFTH -> 0.07
-            HarmonyVoiceType.LOW_OCTAVE -> -0.085
+            HarmonyVoiceType.HIGH_THIRD -> 0.025
+            HarmonyVoiceType.HIGH_FIFTH -> -0.030
+            HarmonyVoiceType.HIGH_OCTAVE -> 0.020
+            HarmonyVoiceType.LOW_THIRD -> -0.025
+            HarmonyVoiceType.LOW_FIFTH -> 0.030
+            HarmonyVoiceType.LOW_OCTAVE -> -0.020
         }
-        val humanDetuneSemi = baseDetune * (0.2 + 0.8 * humanFactor)
-        val contourDampFactor = (0.68 - humanFactor * 0.42).coerceIn(0.22, 0.75)
+        val humanDetuneSemi = baseDetune * (0.15 + 0.85 * humanFactor)
 
         var segCursor = 0
         var pos = 0
@@ -552,12 +624,13 @@ object VocalHarmonyEngine {
             val segNext = leadSegments[iB]
             val segDurMs = (seg.endMs - seg.startMs).coerceAtLeast(1L).toDouble()
             val segFrac = ((midMs - seg.startMs) / segDurMs).coerceIn(0.0, 1.0)
-            val dynBlend = if (!segNext.isMuted && iB > iA && segFrac > 0.72) {
+            val nextErased = segNext.isMuted || segNext.id in harmonyTrack.mutedNoteIds
+            val dynBlend = if (!nextErased && iB > iA && segFrac > 0.72) {
                 ((segFrac - 0.72) / 0.28).coerceIn(0.0, 1.0)
             } else 0.0
 
-            // Respect Lead blob mute cleanly with smooth zero-pop window release
-            if (seg.isMuted) {
+            // Respect BOTH Lead blob mute AND per-note Harmony eraser with smooth zero-pop window release
+            if (seg.isMuted || seg.id in harmonyTrack.mutedNoteIds) {
                 for (k in 0 until grainSize) {
                     val outIdx = pos + k
                     curGrain[k] = 0.0
@@ -590,27 +663,18 @@ object VocalHarmonyEngine {
             // Soften unvoiced consonants/breaths so harmony never duplicates harsh 's'/'t'/'sh' clicks
             val isConsonant = zcr > 0.14 || hfRatio > 0.36 || grainRms < 0.013
 
-            val contourDamp = if (seg.contourOffsets.size >= 3) {
-                val fPt = segFrac * (seg.contourOffsets.size - 1)
-                val pA = fPt.toInt().coerceIn(0, seg.contourOffsets.lastIndex)
-                val pB = min(seg.contourOffsets.lastIndex, pA + 1)
-                val pT = fPt - pA
-                val cVal = seg.contourOffsets[pA] * (1.0 - pT) + seg.contourOffsets[pB] * pT
-                -cVal * contourDampFactor
-            } else 0.0
-
-            // Slow organic LFO drift (~0.38 Hz, unique per-track phase) breathes like real backing singers
+            // Follow lead vocal expression naturally (no inverted contour clash against the sung melody!)
             val trackPhase = ((harmonyTrack.id.hashCode() and 0xFF) / 255.0) * (2.0 * PI)
             val lfoSec = midMs / 1000.0
-            val organicDrift = sin(2.0 * PI * 0.38 * lfoSec + trackPhase) * 0.032 * humanFactor
-            // Hold harmony note solidly on its harmonic pitch center; S-curve glide only at transition edge
-            val harmTransWidth = (0.10 + smoothing.coerceIn(0f, 1f) * 0.20).coerceIn(0.10, 0.30)
+            val organicDrift = sin(2.0 * PI * 0.36 * lfoSec + trackPhase) * 0.016 * humanFactor
+            // Hold harmony note solidly on its harmonic pitch center; crisp S-curve glide only at transition edge
+            val harmTransWidth = (0.06 + smoothing.coerceIn(0f, 1f) * 0.14).coerceIn(0.06, 0.20)
             val harmTransStart = 1.0 - harmTransWidth
-            val harmBlend = if (seg.isVoiced && segNext.isVoiced && !segNext.isMuted && iB > iA && segFrac > harmTransStart) {
+            val harmBlend = if (seg.isVoiced && segNext.isVoiced && !nextErased && iB > iA && segFrac > harmTransStart) {
                 val u = ((segFrac - harmTransStart) / harmTransWidth).coerceIn(0.0, 1.0)
                 0.5 * (1.0 - cos(PI * u))
             } else 0.0
-            val semi = segShifts[iA] * (1.0 - harmBlend) + segShifts[iB] * harmBlend + contourDamp + (if (seg.isVoiced) humanDetuneSemi + organicDrift else 0.0)
+            val semi = segShifts[iA] * (1.0 - harmBlend) + segShifts[iB] * harmBlend + (if (seg.isVoiced) humanDetuneSemi + organicDrift else 0.0)
             val ratio = if (seg.isVoiced && !isConsonant && abs(semi) > 0.02) {
                 2.0.pow(semi / 12.0)
             } else {
@@ -731,7 +795,8 @@ object VocalHarmonyEngine {
         formantPreserve: Float,
         smoothing: Float,
         soloHarmonyId: String? = null,
-        sampleRate: Int = STUDIO_SAMPLE_RATE
+        sampleRate: Int = STUDIO_SAMPLE_RATE,
+        scale: PitchScalePreset? = null
     ): Pair<DoubleArray, DoubleArray> = withContext(Dispatchers.Default) {
         mixBusDoubleInternal(
             leadMono = leadMono,
@@ -741,7 +806,8 @@ object VocalHarmonyEngine {
             smoothing = smoothing,
             includeLead = false,
             soloHarmonyId = soloHarmonyId,
-            sampleRate = sampleRate
+            sampleRate = sampleRate,
+            scale = scale
         )
     }
 
@@ -811,7 +877,8 @@ object VocalHarmonyEngine {
         smoothing: Float,
         includeLead: Boolean,
         soloHarmonyId: String?,
-        sampleRate: Int
+        sampleRate: Int,
+        scale: PitchScalePreset? = null
     ): Pair<DoubleArray, DoubleArray> {
         val n = leadMono.size
         val outL = DoubleArray(n)
@@ -842,7 +909,8 @@ object VocalHarmonyEngine {
                 harmonyTrack = h,
                 formantPreserve = formantPreserve,
                 smoothing = smoothing,
-                sampleRate = sampleRate
+                sampleRate = sampleRate,
+                scale = scale
             )
             // Equal-power panning (mono-safe, zero phase inversion)
             val angle = ((h.pan.coerceIn(-1f, 1f) + 1f) * 0.5f) * (PI * 0.5)

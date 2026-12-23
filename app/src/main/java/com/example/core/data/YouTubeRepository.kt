@@ -19,6 +19,10 @@ import retrofit2.http.Query
 import java.io.IOException
 import java.io.StringReader
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 const val OFFICIAL_SUPPORT_CHANNEL_ID = "UCBqI8BIKh6Q099XWNxSq_NA"
 const val OFFICIAL_SUPPORT_CHANNEL_URL = "https://www.youtube.com/channel/$OFFICIAL_SUPPORT_CHANNEL_ID"
@@ -201,7 +205,13 @@ class YouTubeRepository {
 
     private val httpClient: OkHttpClient by lazy {
         val logger = HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
-        OkHttpClient.Builder().addInterceptor(logger).build()
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .addInterceptor(logger)
+            .build()
     }
 
     private val service: YouTubeApiService by lazy {
@@ -377,6 +387,7 @@ class YouTubeRepository {
                 val request = Request.Builder()
                     .url(url)
                     .header("Accept", "application/atom+xml, application/xml, text/xml")
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36")
                     .build()
                 httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
@@ -393,13 +404,70 @@ class YouTubeRepository {
         loadedResult.map { videos ->
             val q = query.trim()
             val filtered = if (q.isBlank()) videos else videos.filter {
-                it.title.contains(q, ignoreCase = true) || it.description.contains(q, ignoreCase = true)
+                it.title.contains(q, ignoreCase = true) ||
+                    it.description.contains(q, ignoreCase = true) ||
+                    it.channelTitle.contains(q, ignoreCase = true)
             }
             YouTubeVideoPage(videos = filtered, nextPageToken = null)
         }
     }
 
-    private fun parseChannelAtomFeed(xml: String, fallbackChannelId: String): List<YouTubeVideoUi> {
+    fun loadCachedFeed(context: Context, channelId: String = OFFICIAL_SUPPORT_CHANNEL_ID): List<YouTubeVideoUi> {
+        val prefs = context.getSharedPreferences("yt_home_feed_cache", Context.MODE_PRIVATE)
+        val raw = prefs.getString("feed_$channelId", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val out = ArrayList<YouTubeVideoUi>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isBlank()) continue
+                out.add(
+                    YouTubeVideoUi(
+                        id = id,
+                        title = o.optString("title"),
+                        channelTitle = o.optString("channelTitle"),
+                        channelId = o.optString("channelId", channelId),
+                        thumbnailUrl = o.optString("thumbnailUrl"),
+                        description = o.optString("description"),
+                        publishedAt = o.optString("publishedAt"),
+                        durationLabel = o.optString("durationLabel"),
+                        viewCountLabel = o.optString("viewCountLabel"),
+                        isChannel = false
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveCachedFeed(context: Context, videos: List<YouTubeVideoUi>, channelId: String = OFFICIAL_SUPPORT_CHANNEL_ID) {
+        if (videos.isEmpty()) return
+        runCatching {
+            val arr = JSONArray()
+            videos.take(25).forEach { v ->
+                arr.put(
+                    JSONObject().apply {
+                        put("id", v.id)
+                        put("title", v.title)
+                        put("channelTitle", v.channelTitle)
+                        put("channelId", v.channelId)
+                        put("thumbnailUrl", v.thumbnailUrl)
+                        put("description", v.description)
+                        put("publishedAt", v.publishedAt)
+                        put("durationLabel", v.durationLabel)
+                        put("viewCountLabel", v.viewCountLabel)
+                    }
+                )
+            }
+            context.getSharedPreferences("yt_home_feed_cache", Context.MODE_PRIVATE)
+                .edit()
+                .putString("feed_$channelId", arr.toString())
+                .apply()
+        }
+    }
+
+    internal fun parseChannelAtomFeed(xml: String, fallbackChannelId: String): List<YouTubeVideoUi> {
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
         parser.setInput(StringReader(xml))
@@ -409,11 +477,11 @@ class YouTubeRepository {
         var currentTag = ""
         var feedAuthor = ""
         var videoId = ""
-        var title = ""
+        val titleBuf = StringBuilder()
+        val descBuf = StringBuilder()
         var channelTitle = ""
         var channelId = fallbackChannelId
         var published = ""
-        var description = ""
         var thumbUrl = ""
 
         var eventType = parser.eventType
@@ -425,11 +493,11 @@ class YouTubeRepository {
                     if (name == "entry") {
                         inEntry = true
                         videoId = ""
-                        title = ""
+                        titleBuf.setLength(0)
+                        descBuf.setLength(0)
                         channelTitle = feedAuthor
                         channelId = fallbackChannelId
                         published = ""
-                        description = ""
                         thumbUrl = ""
                     } else if (inEntry && name == "media:thumbnail") {
                         val u = parser.getAttributeValue(null, "url").orEmpty()
@@ -437,34 +505,35 @@ class YouTubeRepository {
                     }
                 }
                 XmlPullParser.TEXT -> {
-                    val text = parser.text?.trim().orEmpty()
+                    val text = parser.text.orEmpty()
                     if (text.isNotEmpty()) {
-                        if (!inEntry && currentTag == "name" && feedAuthor.isBlank()) {
-                            feedAuthor = text
+                        val trimmed = text.trim()
+                        if (!inEntry && currentTag == "name" && feedAuthor.isBlank() && trimmed.isNotEmpty()) {
+                            feedAuthor = trimmed
                         } else if (inEntry) {
                             when (currentTag) {
-                                "yt:videoId" -> videoId = text
-                                "yt:channelId" -> channelId = text
-                                "title" -> if (title.isBlank()) title = text
-                                "media:title" -> if (title.isBlank()) title = text
-                                "name" -> if (channelTitle.isBlank()) channelTitle = text
-                                "published" -> if (published.isBlank()) published = text.take(10)
-                                "media:description" -> description = text
+                                "yt:videoId" -> if (trimmed.isNotEmpty()) videoId += trimmed
+                                "yt:channelId" -> if (trimmed.isNotEmpty()) channelId = trimmed
+                                "title" -> titleBuf.append(text)
+                                "name" -> if (channelTitle.isBlank() && trimmed.isNotEmpty()) channelTitle = trimmed
+                                "published" -> if (published.isBlank() && trimmed.isNotEmpty()) published = trimmed.take(10)
+                                "media:description" -> descBuf.append(text)
                             }
                         }
                     }
                 }
                 XmlPullParser.END_TAG -> {
                     if (parser.name == "entry" && inEntry) {
-                        if (videoId.isNotBlank()) {
+                        val cleanId = videoId.trim()
+                        if (cleanId.isNotBlank()) {
                             items.add(
                                 YouTubeVideoUi(
-                                    id = videoId,
-                                    title = title.ifBlank { "Video YouTube" },
+                                    id = cleanId,
+                                    title = titleBuf.toString().trim().ifBlank { "Video YouTube" },
                                     channelTitle = channelTitle.ifBlank { feedAuthor.ifBlank { "Kanal Resmi" } },
                                     channelId = channelId,
-                                    thumbnailUrl = thumbUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
-                                    description = description,
+                                    thumbnailUrl = thumbUrl.ifBlank { "https://i.ytimg.com/vi/$cleanId/hqdefault.jpg" },
+                                    description = descBuf.toString().trim(),
                                     publishedAt = published,
                                     isChannel = false
                                 )

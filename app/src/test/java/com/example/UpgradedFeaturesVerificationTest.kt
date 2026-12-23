@@ -246,4 +246,345 @@ class UpgradedFeaturesVerificationTest {
             db.close()
         }
     }
+
+    // 5. HARMONY ACCURACY, KEY DETECTION, PER-NOTE ERASE & CODEC ROUND-TRIP
+    @Test
+    fun `detectBestPitchScale distinguishes C Major from relative A Minor`() {
+        val cMajorSegs = listOf(
+            PitchNoteSegment(0, 0L, 400L, 60f, 0.9f, 0.8f, true), // C4
+            PitchNoteSegment(1, 400L, 800L, 64f, 0.9f, 0.7f, true), // E4
+            PitchNoteSegment(2, 800L, 1200L, 67f, 0.9f, 0.8f, true), // G4
+            PitchNoteSegment(3, 1200L, 1600L, 65f, 0.9f, 0.6f, true), // F4
+            PitchNoteSegment(4, 1600L, 2100L, 60f, 0.9f, 0.9f, true) // C4 tonic cadence
+        )
+        assertEquals(PitchScalePreset.C_MAJOR, com.example.media.detectBestPitchScale(cMajorSegs))
+
+        val aMinorSegs = listOf(
+            PitchNoteSegment(0, 0L, 400L, 57f, 0.9f, 0.8f, true), // A3
+            PitchNoteSegment(1, 400L, 800L, 60f, 0.9f, 0.7f, true), // C4
+            PitchNoteSegment(2, 800L, 1200L, 64f, 0.9f, 0.8f, true), // E4
+            PitchNoteSegment(3, 1200L, 1600L, 62f, 0.9f, 0.6f, true), // D4
+            PitchNoteSegment(4, 1600L, 2100L, 57f, 0.9f, 0.9f, true) // A3 tonic cadence
+        )
+        assertEquals(PitchScalePreset.A_MINOR, com.example.media.detectBestPitchScale(aMinorSegs))
+    }
+
+    @Test
+    fun `diatonic harmony stays strictly inside song scale and muted notes render silent`() = runTest {
+        val segs = listOf(
+            PitchNoteSegment(0, 0L, 350L, 60f, 0.9f, 0.7f, true), // C4
+            PitchNoteSegment(1, 350L, 700L, 62f, 0.9f, 0.7f, true), // D4
+            PitchNoteSegment(2, 700L, 1050L, 64f, 0.9f, 0.7f, true), // E4
+            PitchNoteSegment(3, 1050L, 1400L, 67f, 0.9f, 0.7f, true) // G4
+        )
+        val scale = PitchScalePreset.G_MAJOR
+        val shifts = com.example.media.VocalHarmonyEngine.generateDiatonicNoteShifts(
+            segs,
+            scale,
+            com.example.media.HarmonyVoiceType.HIGH_THIRD
+        )
+        segs.forEach { s ->
+            val harmMidi = kotlin.math.round(s.detectedMidi + (shifts[s.id] ?: 0f)).toInt()
+            val pc = ((harmMidi % 12) + 12) % 12
+            assertTrue("Harmony note $harmMidi (pc=$pc) must be inside ${scale.label}", pc in scale.pitchClasses)
+        }
+
+        // Verify per-note erase/mute silences middle region completely in renderHarmonyLayerRaw
+        val sr = STUDIO_SAMPLE_RATE
+        val durFrames = (sr * 1.4).toInt()
+        val vocal = ShortArray(durFrames) { i ->
+            (sin(2.0 * PI * 440.0 * i / sr) * 16000.0).toInt().toShort()
+        }
+        val track = com.example.media.VocalHarmonyTrack(
+            id = "h_test",
+            name = "Harmony +3",
+            voiceType = com.example.media.HarmonyVoiceType.HIGH_THIRD,
+            noteShifts = shifts,
+            mutedNoteIds = setOf(1) // Erase note #1 (350..700 ms)
+        )
+        val rendered = com.example.media.VocalHarmonyEngine.renderHarmonyLayerRaw(
+            monoVocal = vocal,
+            leadSegments = segs,
+            harmonyTrack = track,
+            scale = scale,
+            sampleRate = sr
+        )
+        // Check center of muted note #1 (450..600 ms) is silent
+        val startCheck = (sr * 0.45).toInt()
+        val endCheck = (sr * 0.60).toInt()
+        var maxMutedAmp = 0.0
+        for (i in startCheck until endCheck) {
+            maxMutedAmp = maxOf(maxMutedAmp, abs(rendered[i]))
+        }
+        assertTrue("Erased harmony note should be silent, got max amp=$maxMutedAmp", maxMutedAmp < 0.001)
+
+        // Check active note #0 (100..250 ms) is audible
+        var maxActiveAmp = 0.0
+        for (i in (sr * 0.10).toInt() until (sr * 0.25).toInt()) {
+            maxActiveAmp = maxOf(maxActiveAmp, abs(rendered[i]))
+        }
+        assertTrue("Non-erased harmony note should remain audible, got max amp=$maxActiveAmp", maxActiveAmp > 0.05)
+
+        // Round-trip mutedNoteIds via StudioSessionCodec
+        val json = com.example.media.StudioSessionCodec.encodePitchSessionWithHarmonies(
+            PitchCorrectionSettings(scale = scale),
+            segs,
+            listOf(track)
+        )
+        val decoded = com.example.media.StudioSessionCodec.decodePitchSessionFull(json)
+        assertNotNull(decoded)
+        assertEquals(setOf(1), decoded!!.harmonies.first().mutedNoteIds)
+
+        // Verify split/merge remapping of mutedNoteIds
+        assertEquals(setOf(1, 2), com.example.media.VocalHarmonyEngine.remapMutedIdsOnSplit(setOf(1), 1))
+        assertEquals(setOf(2), com.example.media.VocalHarmonyEngine.remapMutedIdsOnSplit(setOf(1), 0))
+        assertEquals(setOf(1), com.example.media.VocalHarmonyEngine.remapMutedIdsOnMerge(setOf(1, 2), 1))
+        assertEquals(emptySet<Int>(), com.example.media.VocalHarmonyEngine.remapMutedIdsOnMerge(setOf(1), 1))
+        assertEquals(setOf(2), com.example.media.VocalHarmonyEngine.remapMutedIdsOnMerge(setOf(3), 1))
+    }
+
+    // 6. YOUTUBE ATOM FEED PARSER & INSTANT CACHE
+    @Test
+    fun `youtube repository parses Atom feed XML and caches videos locally`() {
+        val sampleXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+              <author><name>Felly Kamalera</name></author>
+              <entry>
+                <yt:videoId>oeCIQA5QT9I</yt:videoId>
+                <yt:channelId>UCBqI8BIKh6Q099XWNxSq_NA</yt:channelId>
+                <title>Kolam Susu &amp; Remix</title>
+                <published>2026-12-01T10:00:00+00:00</published>
+                <media:group>
+                  <media:thumbnail url="https://i.ytimg.com/vi/oeCIQA5QT9I/hqdefault.jpg" />
+                  <media:description>Deskripsi uji</media:description>
+                </media:group>
+              </entry>
+            </feed>
+        """.trimIndent()
+        val repo = com.example.core.data.YouTubeRepository()
+        val parsed = repo.parseChannelAtomFeed(sampleXml, "UCBqI8BIKh6Q099XWNxSq_NA")
+        assertEquals(1, parsed.size)
+        assertEquals("oeCIQA5QT9I", parsed[0].id)
+        assertEquals("Kolam Susu & Remix", parsed[0].title)
+        assertEquals("Felly Kamalera", parsed[0].channelTitle)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        repo.saveCachedFeed(context, parsed, "UCBqI8BIKh6Q099XWNxSq_NA")
+        val cached = repo.loadCachedFeed(context, "UCBqI8BIKh6Q099XWNxSq_NA")
+        assertEquals(1, cached.size)
+        assertEquals("oeCIQA5QT9I", cached[0].id)
+        assertEquals("Kolam Susu & Remix", cached[0].title)
+    }
+
+    // 7. AI MUSIC STUDIO DSP, ANALYZER, TUNER, LYRICS & PROJECT STORE
+    @Test
+    fun `ai music dsp pitch shift preserves length and time stretch changes duration`() {
+        val sr = STUDIO_SAMPLE_RATE
+        val frames = sr // 1 second
+        val pcm = ShortArray(frames * 2) { idx ->
+            val i = idx / 2
+            (sin(2.0 * PI * 440.0 * i / sr) * 18000.0).toInt().toShort()
+        }
+        val shifted = com.example.media.AiMusicDspEngine.pitchShiftPreserveTempo(pcm, frames, 4f, 0f, true, sr)
+        assertEquals(pcm.size, shifted.size)
+
+        val (faster, fastFrames) = com.example.media.AiMusicDspEngine.timeStretchPreservePitch(pcm, frames, 2.0f)
+        assertTrue("2x speed should halve frame count, got $fastFrames", fastFrames in (frames / 2 - 64)..(frames / 2 + 64))
+        assertEquals(fastFrames * 2, faster.size)
+
+        val (clickPcm, clickFrames) = com.example.media.AiMusicDspEngine.generateClickTrackPcm(120f, 4, 4, true, false)
+        assertEquals(4 * sr, clickFrames)
+        assertTrue("Click track should contain audible peaks", clickPcm.any { abs(it.toInt()) > 5000 })
+    }
+
+    @Test
+    fun `ai music dsp editor transforms and autocorrelation tuner detect A4 and E2`() {
+        val sr = STUDIO_SAMPLE_RATE
+        val frames = 4096
+        val a4 = ShortArray(frames) { i -> (sin(2.0 * PI * 440.0 * i / sr) * 18000.0).toInt().toShort() }
+        val rA4 = com.example.media.AiMusicDspEngine.detectPitchHz(a4, frames, sr, 70f, 1050f)
+        assertNotNull(rA4)
+        assertEquals("A", rA4!!.noteName)
+        assertEquals(4, rA4.octave)
+        assertTrue("Expected ~440 Hz, got ${rA4.frequencyHz}", abs(rA4.frequencyHz - 440f) < 6f)
+
+        val e2 = ShortArray(frames) { i -> (sin(2.0 * PI * 82.41 * i / sr) * 18000.0).toInt().toShort() }
+        val rE2 = com.example.media.AiMusicDspEngine.detectPitchHz(e2, frames, sr, 38f, 400f)
+        assertNotNull(rE2)
+        assertEquals("E", rE2!!.noteName)
+        assertTrue("Expected ~82.4 Hz, got ${rE2.frequencyHz}", abs(rE2.frequencyHz - 82.41f) < 3f)
+
+        val stereo = ShortArray(2000 * 2) { i -> (i / 2).toShort() }
+        val (rev, revFrames) = com.example.media.AiMusicDspEngine.applyAudioEdits(
+            stereo,
+            2000,
+            com.example.media.AudioEditState(trimStartFrac = 0.25f, trimEndFrac = 0.75f, reversed = true, normalized = true),
+            sr
+        )
+        assertEquals(1000, revFrames)
+        assertTrue("Reversed & normalized buffer should be non-empty", rev.size == 2000 && abs(rev[0].toInt()) > abs(rev[1998].toInt()))
+    }
+
+    @Test
+    fun `ai music analyzer detects C major chord progression and lyrics SRT round-trips`() {
+        val sr = 22050
+        val frames = sr * 2
+        val cMaj = ShortArray(frames * 2) { idx ->
+            val i = idx / 2
+            val s = sin(2.0 * PI * 261.63 * i / sr) + sin(2.0 * PI * 329.63 * i / sr) + sin(2.0 * PI * 392.0 * i / sr)
+            (s * 7000.0).toInt().toShort()
+        }
+        val (root, isMinor, conf) = com.example.media.AiMusicAnalyzerEngine.detectKeyFromPcm(cMaj, frames, sr)
+        assertEquals(0, root) // C
+        assertTrue(!isMinor)
+        assertTrue(conf > 0.5f)
+        val chords = com.example.media.AiMusicAnalyzerEngine.detectChordProgression(cMaj, frames, sr, root, isMinor)
+        assertTrue(chords.isNotEmpty())
+        assertEquals("C", chords.first().label)
+
+        val lyrics = listOf(
+            com.example.media.LyricLine(1L, 0L, 2500L, "Baris pertama", "Vokal 1"),
+            com.example.media.LyricLine(2L, 3000L, 6000L, "Baris kedua", "")
+        )
+        val srt = com.example.media.AiMusicExportHelper.buildSrtLyrics(lyrics)
+        assertTrue(srt.contains("00:00:00,000 --> 00:00:02,500"))
+        val reparsed = com.example.media.AiMusicExportHelper.parseImportedLyrics(srt)
+        assertEquals(2, reparsed.size)
+        assertEquals("[Vokal 1] Baris pertama", reparsed[0].text)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val proj = com.example.media.AiStudioProject(id = "p1", title = "Demo Lagu", sourceUri = "content://x", sourceTitle = "Demo.wav", bpm = 120f, keyLabel = "C Mayor")
+        com.example.media.AiMusicStudioStore.upsertProject(context, proj)
+        val duped = com.example.media.AiMusicStudioStore.duplicateProject(context, "p1")
+        assertEquals(2, duped.size)
+        val afterDel = com.example.media.AiMusicStudioStore.deleteProject(context, "p1")
+        assertEquals(1, afterDel.size)
+    }
+
+    // 8. VIDEO EDITOR STUDIO OVERHAUL, 1M WIND/NOISE REJECTION & CHORD-AWARE HARMONY
+    @Test
+    fun `video editor studio exposes all 9 sections and 10 template categories`() {
+        val sections = com.example.ui.screens.videoeditor.VideoStudioSection.entries
+        assertEquals(9, sections.size)
+        val templates = com.example.ui.screens.videoeditor.VideoEditorCatalogs.TEMPLATES
+        assertEquals(10, templates.size)
+        val categories = templates.map { it.category }.toSet()
+        assertEquals(10, categories.size)
+        assertTrue(com.example.ui.screens.videoeditor.VideoEditorCatalogs.EFFECT_GROUPS.size == 8)
+        assertEquals(com.example.media.VocalRecordMode.FAR_1M, com.example.media.VocalRecordMode.entries.first())
+    }
+
+    @Test
+    fun `pitch correction rejects quiet wind noise while detecting clean C4 vocal`() = runTest {
+        val sr = STUDIO_SAMPLE_RATE
+        // Simulate low-frequency wind rumble + faint hiss (no clear voiced vocal)
+        val windNoise = ShortArray(sr) { i ->
+            val rumble = sin(2.0 * PI * 65.0 * i / sr) * 900.0
+            val hiss = if (i % 3 == 0) 220.0 else -190.0
+            (rumble + hiss).toInt().toShort()
+        }
+        val noiseSegs = VocalPitchCorrectionEngine.analyzeVocalNotesSegmented(windNoise, sr, adaptiveSyllables = false)
+        assertTrue(
+            "Wind/hiss should not produce voiced pitch blobs, got ${noiseSegs.count { it.isVoiced }}",
+            noiseSegs.none { it.isVoiced }
+        )
+
+        // Clean voiced C4 (261.63 Hz) should still be detected accurately
+        val c4Vocal = ShortArray(sr) { i ->
+            (sin(2.0 * PI * 261.63 * i / sr) * 16000.0).toInt().toShort()
+        }
+        val vocalSegs = VocalPitchCorrectionEngine.analyzeVocalNotesSegmented(c4Vocal, sr, adaptiveSyllables = false)
+        assertTrue("Expected voiced C4 segment", vocalSegs.any { it.isVoiced })
+        val firstVoiced = vocalSegs.first { it.isVoiced }
+        assertTrue(
+            "Expected MIDI ~60.0 (C4), got ${firstVoiced.detectedMidi}",
+            abs(firstVoiced.detectedMidi - 60.0f) < 0.35f
+        )
+    }
+
+    @Test
+    fun `chord aware harmony stays consonant against C major backing`() = runTest {
+        val sr = STUDIO_SAMPLE_RATE
+        val frames = (sr * 1.5).toInt()
+        val cMajorStereo = ShortArray(frames * 2) { idx ->
+            val i = idx / 2
+            val wave = sin(2.0 * PI * 130.81 * i / sr) + // C3
+                sin(2.0 * PI * 164.81 * i / sr) + // E3
+                sin(2.0 * PI * 196.00 * i / sr)   // G3
+            (wave * 6000.0).toInt().toShort()
+        }
+        val leadSegs = listOf(
+            PitchNoteSegment(0, 100L, 600L, 60f, 0.95f, 0.8f, true), // C4
+            PitchNoteSegment(1, 650L, 1200L, 64f, 0.95f, 0.8f, true) // E4
+        )
+        val shifts = com.example.media.VocalHarmonyEngine.generateChordAwareHarmonyShifts(
+            leadSegments = leadSegs,
+            scale = PitchScalePreset.C_MAJOR,
+            voiceType = com.example.media.HarmonyVoiceType.HIGH_THIRD,
+            karaokeStereo = cMajorStereo,
+            karaokeStartFrame = 0,
+            offsetMs = 0,
+            sampleRate = sr
+        )
+        assertEquals(2, shifts.size)
+        leadSegs.forEach { seg ->
+            val shift = shifts[seg.id] ?: 0f
+            val harmMidi = kotlin.math.round(seg.detectedMidi + shift).toInt()
+            val leadMidi = kotlin.math.round(seg.detectedMidi).toInt()
+            val interval = abs(harmMidi - leadMidi) % 12
+            val pc = ((harmMidi % 12) + 12) % 12
+            assertTrue("Harmony pc=$pc must remain in C Major", pc in PitchScalePreset.C_MAJOR.pitchClasses)
+            assertTrue("Avoid harsh unison/second/tritone interval=$interval", interval !in setOf(1, 2, 6, 11))
+        }
+    }
+
+    @Test
+    fun `video editor color matrix produces finite 20 values and honors BW and warmth`() {
+        val identity = com.example.ui.screens.videoeditor.VideoEditorCatalogs.buildColorMatrixValues(0f, 1f, 1f, 0f, "Original")
+        assertEquals(20, identity.size)
+        assertTrue(identity.all { it.isFinite() })
+        assertEquals(1f, identity[0], 0.001f)
+        assertEquals(1f, identity[6], 0.001f)
+        assertEquals(1f, identity[12], 0.001f)
+
+        val bw = com.example.ui.screens.videoeditor.VideoEditorCatalogs.buildColorMatrixValues(0f, 1f, 1f, 0f, "B&W Contrast")
+        assertEquals(0.2126f, bw[0], 0.001f)
+        assertEquals(0.7152f, bw[1], 0.001f)
+        assertEquals(0.0722f, bw[2], 0.001f)
+
+        val warm = com.example.ui.screens.videoeditor.VideoEditorCatalogs.buildColorMatrixValues(0.2f, 1.1f, 1.0f, 0.8f, "Golden Hour")
+        assertTrue("Warmth + Golden Hour should boost red gain above blue gain", warm[0] > warm[12])
+    }
+
+    @Test
+    fun `ai music dsp and analyzer handle extreme trim, inverted SRT, and oversized frame counts safely`() {
+        val pcm = ShortArray(4000 * 2) { idx ->
+            val i = idx / 2
+            (sin(2.0 * PI * 440.0 * i / 44100.0) * 14000.0).toInt().toShort()
+        }
+        // Regression: trimStartFrac = 0.99f previously crashed with IllegalArgumentException
+        val (edited, editFrames) = com.example.media.AiMusicDspEngine.applyAudioEdits(
+            sourcePcm = pcm,
+            sourceFrames = 99_999, // intentionally oversized
+            state = com.example.media.AudioEditState(trimStartFrac = 0.99f, trimEndFrac = 1.0f),
+            sampleRate = 44100
+        )
+        assertTrue(editFrames > 0 && edited.size == editFrames * 2)
+
+        // Regression: negative keyRoot and oversized totalFrames in chord progression
+        val chords = com.example.media.AiMusicAnalyzerEngine.detectChordProgression(pcm, 99_999, 44100, -1, false)
+        assertTrue(chords.isNotEmpty())
+
+        // Regression: inverted SRT timestamps clamp endMs >= startMs + 500
+        val badSrt = "1\n00:00:05,000 --> 00:00:02,000\nBaris uji\n"
+        val parsed = com.example.media.AiMusicExportHelper.parseImportedLyrics(badSrt)
+        assertEquals(1, parsed.size)
+        assertTrue(parsed[0].endMs >= parsed[0].startMs + 500L)
+
+        // Regression: invalid sample rate in resampleStereo returns input safely
+        val (same, sameF) = com.example.media.AiMusicExportHelper.resampleStereo(pcm, 99_999, 0, 44100)
+        assertEquals(4000, sameF)
+        assertEquals(pcm.size, same.size)
+    }
 }

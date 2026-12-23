@@ -639,35 +639,303 @@ fun YouTubeCenterScreen(
     onPauseBackgroundMusic: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val ext = LocalLembataColors.current
     val homeUrl = "https://m.youtube.com/"
     var webTargetUrl by remember { mutableStateOf(homeUrl) }
     var webNavToken by remember { mutableIntStateOf(0) }
+    val ytRepo = remember(context) {
+        (context.applicationContext as? com.example.LembataPrimeApp)?.youtubeRepository
+            ?: com.example.core.data.YouTubeRepository()
+    }
+    // Always open directly on native Beranda Feed so the YouTube home screen appears immediately without WebView loading traps
+    var useNativeFeed by remember { mutableStateOf(true) }
+    var feedRepoVideos by remember {
+        mutableStateOf(ytRepo.loadCachedFeed(context, com.example.core.data.OFFICIAL_SUPPORT_CHANNEL_ID))
+    }
+    var feedLoading by remember { mutableStateOf(false) }
+    var feedError by remember { mutableStateOf<String?>(null) }
+    var feedRefreshToken by remember { mutableIntStateOf(0) }
+    var offlineDialogVideo by remember { mutableStateOf<YouTubeVideoUi?>(null) }
 
     LaunchedEffect(Unit) {
         onPauseBackgroundMusic()
     }
 
-    YouTubeCleanWebBrowser(
-        targetUrl = webTargetUrl,
-        navToken = webNavToken,
-        query = state.query,
-        onQueryChange = onQueryChange,
-        onSubmitSearch = { q ->
-            val clean = q.trim()
-            webTargetUrl = if (clean.isNotBlank()) {
-                "https://m.youtube.com/results?search_query=${Uri.encode(clean)}"
-            } else {
-                homeUrl
+    LaunchedEffect(useNativeFeed, isApiKeyConfigured, feedRefreshToken, state.query) {
+        if (!useNativeFeed) return@LaunchedEffect
+        if (isApiKeyConfigured) {
+            if (state.trending.isEmpty() && state.results.isEmpty() && !state.isLoading) {
+                onRefreshTrending()
             }
-            webNavToken++
-        },
-        onOpenSupportUs = onOpenSupportUs,
-        onOpenExternal = { url ->
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-        },
-        configureWebView = ::configureYouTubeWebView,
-        modifier = Modifier.fillMaxSize()
-    )
+        } else {
+            val isSilentRefresh = feedRepoVideos.isNotEmpty()
+            if (!isSilentRefresh) feedLoading = true
+            feedError = null
+            val res = ytRepo.getChannelVideosFromFeed(
+                channelId = com.example.core.data.OFFICIAL_SUPPORT_CHANNEL_ID,
+                query = state.query,
+                forceRefresh = feedRefreshToken > 0
+            )
+            res.onSuccess { page ->
+                feedRepoVideos = page.videos
+                if (state.query.isBlank() && page.videos.isNotEmpty()) {
+                    ytRepo.saveCachedFeed(context, page.videos, com.example.core.data.OFFICIAL_SUPPORT_CHANNEL_ID)
+                }
+            }.onFailure { err ->
+                if (feedRepoVideos.isEmpty()) {
+                    feedError = err.message ?: "Gagal memuat feed resmi YouTube."
+                }
+            }
+            feedLoading = false
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF060A28))) {
+        // Slim dual-mode switcher: Beranda Feed (Instant) <-> Web YouTube
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF050826))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = useNativeFeed,
+                onClick = { useNativeFeed = true },
+                label = { Text("Beranda Feed", fontWeight = FontWeight.Bold, maxLines = 1) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.OndemandVideo,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("yt_mode_native_feed")
+            )
+            FilterChip(
+                selected = !useNativeFeed,
+                onClick = { useNativeFeed = false },
+                label = { Text("Web YouTube", fontWeight = FontWeight.Bold, maxLines = 1) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.Language,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("yt_mode_webview")
+            )
+        }
+
+        if (!useNativeFeed) {
+            YouTubeCleanWebBrowser(
+                targetUrl = webTargetUrl,
+                navToken = webNavToken,
+                query = state.query,
+                onQueryChange = onQueryChange,
+                onSubmitSearch = { q ->
+                    val clean = q.trim()
+                    webTargetUrl = if (clean.isNotBlank()) {
+                        "https://m.youtube.com/results?search_query=${Uri.encode(clean)}"
+                    } else {
+                        homeUrl
+                    }
+                    webNavToken++
+                },
+                onOpenSupportUs = onOpenSupportUs,
+                onSwitchToFeed = { useNativeFeed = true },
+                onOpenExternal = { url ->
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                },
+                configureWebView = ::configureYouTubeWebView,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        } else {
+            val activeList = if (isApiKeyConfigured) {
+                if (state.results.isNotEmpty()) state.results else state.trending
+            } else feedRepoVideos
+            val isLoadingNow = if (isApiKeyConfigured) state.isLoading else feedLoading
+            val activeError = if (isApiKeyConfigured) state.error else feedError
+            val favIds = remember(favorites) { favorites.map { it.videoId }.toSet() }
+            val wlIds = remember(watchLater) { watchLater.map { it.videoId }.toSet() }
+
+            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = onQueryChange,
+                        placeholder = {
+                            Text(
+                                if (isApiKeyConfigured) "Cari video YouTube..." else "Filter video kanal resmi...",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).testTag("yt_feed_search_input")
+                    )
+                    Button(
+                        onClick = {
+                            if (isApiKeyConfigured) onSearch() else feedRefreshToken++
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.height(50.dp).testTag("yt_feed_search_btn")
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = "Cari")
+                    }
+                    IconButton(
+                        onClick = {
+                            if (isApiKeyConfigured) onRefreshTrending() else feedRefreshToken++
+                        },
+                        modifier = Modifier.testTag("yt_feed_refresh_btn")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Muat ulang feed", tint = ext.goldAccent)
+                    }
+                }
+
+                state.activeVideo?.let { sel ->
+                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        OfficialYouTubePlayerCard(
+                            video = sel,
+                            isFavorite = sel.id in favIds,
+                            isWatchLater = sel.id in wlIds,
+                            onToggleFavorite = { onToggleFavorite(sel) },
+                            onToggleWatchLater = { onToggleWatchLater(sel) },
+                            onOpenDownloadOptions = { offlineDialogVideo = sel },
+                            onClose = { onSelectVideo(null) }
+                        )
+                    }
+                }
+
+                if (!isApiKeyConfigured) {
+                    Surface(
+                        color = Color(0xFF0E1747),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .border(0.8.dp, ext.goldAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Menampilkan Feed Resmi YouTube tanpa WebView. Untuk pencarian seluruh YouTube, buka di aplikasi resmi.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://m.youtube.com/")))
+                                    }
+                                }
+                            ) {
+                                Text("Buka App", color = ext.goldAccent, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                when {
+                    isLoadingNow && activeList.isEmpty() -> {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(color = YouTubeRed)
+                                Text("Memuat Beranda Feed YouTube...", color = Color.White.copy(alpha = 0.8f))
+                            }
+                        }
+                    }
+                    activeError != null && activeList.isEmpty() -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Default.WifiOff, contentDescription = null, tint = YouTubeRed, modifier = Modifier.size(44.dp))
+                            Spacer(Modifier.height(10.dp))
+                            Text(activeError, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+                            Spacer(Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = {
+                                        if (isApiKeyConfigured) onRefreshTrending() else feedRefreshToken++
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White)
+                                ) {
+                                    Text("Coba Lagi")
+                                }
+                                OutlinedButton(onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/")))
+                                    }
+                                }) {
+                                    Text("Buka YouTube", color = ext.goldAccent)
+                                }
+                            }
+                        }
+                    }
+                    activeList.isEmpty() -> {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            LuxuryEmptyState(
+                                icon = Icons.Default.OndemandVideo,
+                                title = "Tidak ada video ditemukan",
+                                description = "Coba kata kunci lain atau ketuk muat ulang untuk menampilkan feed terbaru.",
+                                actionLabel = "Muat Ulang",
+                                onAction = {
+                                    if (isApiKeyConfigured) onRefreshTrending() else feedRefreshToken++
+                                }
+                            )
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth().testTag("yt_native_feed_list"),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(activeList, key = { it.id }) { video ->
+                                YouTubeVideoCard(
+                                    video = video,
+                                    isFavorite = video.id in favIds,
+                                    isWatchLater = video.id in wlIds,
+                                    onClick = { onSelectVideo(video) },
+                                    onToggleFavorite = { onToggleFavorite(video) },
+                                    onToggleWatchLater = { onToggleWatchLater(video) },
+                                    showShareButton = true
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    offlineDialogVideo?.let { video ->
+        YouTubeOfflineOptionsDialog(
+            video = video,
+            onSaveWatchLater = { onToggleWatchLater(video) },
+            onOpenDownloadManager = onOpenDownloadManager,
+            onRecordOffline = { audioOnly -> onRecordOfflineDownload(video, audioOnly) },
+            onDismiss = { offlineDialogVideo = null }
+        )
+    }
 }
 
 @Composable

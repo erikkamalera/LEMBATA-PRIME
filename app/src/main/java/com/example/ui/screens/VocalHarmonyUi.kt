@@ -947,12 +947,22 @@ private fun HarmonyMiniContourCanvas(
             if (!mutedLead) {
                 val hs = track.noteShifts[s.id] ?: (s.shiftSemitones + track.voiceType.chromaticFallback)
                 val hy = h - (((s.detectedMidi + hs) - minM) / span) * h
-                drawLine(
-                    color = if (track.isMuted) HmMuted.copy(alpha = 0.5f) else accentColor,
-                    start = Offset(x1, hy),
-                    end = Offset(x2, hy),
-                    strokeWidth = 3.5f
-                )
+                val erased = s.id in track.mutedNoteIds
+                if (erased) {
+                    drawLine(
+                        color = HmMuted.copy(alpha = 0.22f),
+                        start = Offset(x1, hy),
+                        end = Offset(x2, hy),
+                        strokeWidth = 1.5f
+                    )
+                } else {
+                    drawLine(
+                        color = if (track.isMuted) HmMuted.copy(alpha = 0.5f) else accentColor,
+                        start = Offset(x1, hy),
+                        end = Offset(x2, hy),
+                        strokeWidth = 3.5f
+                    )
+                }
             }
         }
     }

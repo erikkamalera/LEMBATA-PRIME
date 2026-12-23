@@ -21,9 +21,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,13 +50,13 @@ import androidx.compose.ui.unit.sp
 import com.example.core.database.MediaItemEntity
 import com.example.media.VocalTakeRecord
 import com.example.media.VocalTakeSessionStore
+import com.example.ui.screens.aimusic.AiMusicStudioScreen
 import com.example.ui.theme.LocalLembataColors
 import kotlinx.coroutines.launch
 
 enum class AudioStudioTool {
     HUB,
-    TEMPO_DETECTOR,
-    VOCAL_SEPARATOR,
+    AI_MUSIC_STUDIO,
     VOCAL_RECORDER,
     PITCH_CORRECTION,
     VOCAL_MIXING,
@@ -80,27 +80,16 @@ fun AudioStudioScreen(
     var recorderRefreshKey by remember { mutableIntStateOf(0) }
 
     when (activeTool) {
-        AudioStudioTool.TEMPO_DETECTOR -> TempoDetectorScreen(
+        AudioStudioTool.AI_MUSIC_STUDIO -> AiMusicStudioScreen(
             audioTracks = audioTracks,
             initialTrack = initialTrack,
             onBack = { activeTool = AudioStudioTool.HUB },
-            onSendBpmToStudio = { bpm ->
-                onShowMessage("BPM ${String.format("%.1f", bpm)} siap dipakai di metronom & Video Editor.")
+            onPauseMainPlayer = onPauseMainPlayer,
+            onOpenVoiceRecorder = {
+                onPauseMainPlayer()
+                activeTool = AudioStudioTool.VOCAL_RECORDER
             },
-            onShowMessage = onShowMessage
-        )
-
-        AudioStudioTool.VOCAL_SEPARATOR -> VocalSeparatorScreen(
-            audioTracks = audioTracks,
-            initialTrack = initialTrack,
-            onBack = { activeTool = AudioStudioTool.HUB },
-            onStemsExported = { vocName, instName ->
-                onMediaLibraryUpdated()
-                onShowMessage("Stem tersimpan: $vocName & $instName di Music/LEMBATA_STEMS/")
-            },
-            onPlayExportedFile = { uri, fileName ->
-                onPlayExportedAudio(uri, fileName, "LEMBATA STEMS")
-            },
+            onMediaLibraryUpdated = onMediaLibraryUpdated,
             onShowMessage = onShowMessage
         )
 
@@ -215,7 +204,7 @@ fun AudioStudioScreen(
                 initialTrackName = initialTrack?.displayName,
                 onBack = onBack,
                 onOpenTool = { tool ->
-                    if (tool == AudioStudioTool.VOCAL_RECORDER || tool == AudioStudioTool.VOCAL_SEPARATOR) {
+                    if (tool == AudioStudioTool.VOCAL_RECORDER || tool == AudioStudioTool.AI_MUSIC_STUDIO) {
                         onPauseMainPlayer()
                     }
                     activeTool = tool
@@ -375,33 +364,21 @@ private fun AudioStudioHubContent(
                 }
             }
 
-            // 1. Deteksi Tempo Musik
+            // 1. AI Music Studio (unified replacement for Tempo Detector & Vocal Separator)
             AudioStudioFeatureCard(
                 numberBadge = "01",
-                title = "Deteksi Tempo Musik",
-                subtitle = "Analisis BPM akurat (presisi 0.1 BPM) dengan comb-filter autocorrelation, peta transien, Tap Tempo, metronom klik & hitungan waktu delay/bar.",
-                badges = listOf("Akurasi Tinggi", "Metronom", "Tap Tempo"),
-                icon = Icons.Default.Speed,
-                accentColor = Color(0xFF22E6FF),
-                testTag = "audio_studio_tempo_card",
-                onClick = { onOpenTool(AudioStudioTool.TEMPO_DETECTOR) }
+                title = "AI Music Studio",
+                subtitle = "Studio musik lengkap: 4-Stem Separator (STFT+HPSS), BPM/Key/Chord Analyzer, Pitch & Tempo Changer, Smart Metronome, Karaoke Lirik, Audio Editor, Enhancement, Tuner, Backing Track & Live Mode.",
+                badges = listOf("4-Stem & Backing", "Analyzer & FX", "Live Mode"),
+                icon = Icons.Default.AutoAwesome,
+                accentColor = Color(0xFFD83AFF),
+                testTag = "audio_studio_ai_music_card",
+                onClick = { onOpenTool(AudioStudioTool.AI_MUSIC_STUDIO) }
             )
 
-            // 2. Pemisah Vokal dengan Musik
+            // 2. Rekam Vokal Jarak 1 m (Standalone + Karaoke)
             AudioStudioFeatureCard(
                 numberBadge = "02",
-                title = "Pemisah Vokal dengan Musik",
-                subtitle = "Pisahkan vokal & instrumen presisi studio (STFT Spectral FFT 2048-pt + phase coherence), pratinjau A/B real-time, lalu ekspor 2 file WAV 44.1 kHz.",
-                badges = listOf("Vokal + Karaoke", "A/B Mixer", "WAV 44.1kHz"),
-                icon = Icons.Default.GraphicEq,
-                accentColor = Color(0xFFD83AFF),
-                testTag = "audio_studio_vocal_card",
-                onClick = { onOpenTool(AudioStudioTool.VOCAL_SEPARATOR) }
-            )
-
-            // 3. Rekam Vokal Jarak 1 m (Standalone + Karaoke)
-            AudioStudioFeatureCard(
-                numberBadge = "03",
                 title = "Rekam Vokal Jarak 1 m",
                 subtitle = "Rekam vokal jarak ±1 meter dengan auto-gain & normalisasi pintar agar suara besar & jelas, plus karaoke anti-bocor.",
                 badges = listOf("Auto-Gain 1m", "Vokal + Mix", "WAV 44.1kHz"),

@@ -740,7 +740,7 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 },
                                 onShowMessage = vm::showMessage
                             )
-                            Routes.MEDIA_EDITOR -> MediaEditorScreen(
+                            Routes.MEDIA_EDITOR -> com.example.ui.screens.videoeditor.VideoEditorStudioScreen(
                                 videos = videos,
                                 audios = audioTracks,
                                 initialMode = editorInitialMode,

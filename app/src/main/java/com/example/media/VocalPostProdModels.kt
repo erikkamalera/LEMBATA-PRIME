@@ -195,25 +195,83 @@ enum class PitchScalePreset(val label: String, val pitchClasses: Set<Int>) {
 }
 
 /**
- * Finds the diatonic key/scale that best fits the sung vocal notes, weighted by energy and confidence.
+ * Finds the diatonic key/scale that best fits the sung vocal notes using
+ * Krumhansl-Schmuckler major/minor profile correlation weighted by note duration,
+ * energy, and pitch confidence (accurately distinguishing relative major/minor pairs
+ * such as C Major vs A Minor).
  */
 fun detectBestPitchScale(segments: List<PitchNoteSegment>): PitchScalePreset {
-    val voiced = segments.filter { it.isVoiced && it.confidence >= 0.45f }
+    val voiced = segments.filter { it.isVoiced && it.confidence >= 0.40f }
     if (voiced.size < 3) return PitchScalePreset.C_MAJOR
+
+    val majorProfile = doubleArrayOf(6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
+    val minorProfile = doubleArrayOf(6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
+    val candidates = listOf(
+        Triple(0, false, PitchScalePreset.C_MAJOR),
+        Triple(1, false, PitchScalePreset.D_FLAT_MAJOR),
+        Triple(2, false, PitchScalePreset.D_MAJOR),
+        Triple(3, false, PitchScalePreset.E_FLAT_MAJOR),
+        Triple(4, false, PitchScalePreset.E_MAJOR),
+        Triple(5, false, PitchScalePreset.F_MAJOR),
+        Triple(6, false, PitchScalePreset.F_SHARP_MAJOR),
+        Triple(7, false, PitchScalePreset.G_MAJOR),
+        Triple(8, false, PitchScalePreset.A_FLAT_MAJOR),
+        Triple(9, false, PitchScalePreset.A_MAJOR),
+        Triple(10, false, PitchScalePreset.B_FLAT_MAJOR),
+        Triple(11, false, PitchScalePreset.B_MAJOR),
+        Triple(0, true, PitchScalePreset.C_MINOR),
+        Triple(1, true, PitchScalePreset.C_SHARP_MINOR),
+        Triple(2, true, PitchScalePreset.D_MINOR),
+        Triple(3, true, PitchScalePreset.E_FLAT_MINOR),
+        Triple(4, true, PitchScalePreset.E_MINOR),
+        Triple(5, true, PitchScalePreset.F_MINOR),
+        Triple(6, true, PitchScalePreset.F_SHARP_MINOR),
+        Triple(7, true, PitchScalePreset.G_MINOR),
+        Triple(8, true, PitchScalePreset.G_SHARP_MINOR),
+        Triple(9, true, PitchScalePreset.A_MINOR),
+        Triple(10, true, PitchScalePreset.B_FLAT_MINOR),
+        Triple(11, true, PitchScalePreset.B_MINOR)
+    )
+
     val histogram = DoubleArray(12)
     voiced.forEach { seg ->
-        val pc = ((seg.detectedMidi.roundToInt() % 12) + 12) % 12
-        histogram[pc] += (seg.energy * (0.5f + seg.confidence)).toDouble()
+        val durSec = ((seg.endMs - seg.startMs).coerceAtLeast(40L)) / 1000.0
+        val weight = durSec * (0.4 + seg.energy.toDouble()) * (0.5 + seg.confidence.toDouble())
+        val pc = ((seg.targetMidi.roundToInt() % 12) + 12) % 12
+        histogram[pc] += weight
     }
-    val diatonic = PitchScalePreset.entries.filter { it != PitchScalePreset.CHROMATIC }
-    return diatonic.maxByOrNull { scale ->
-        var score = 0.0
+    val totalW = histogram.sum()
+    if (totalW <= 1e-6) return PitchScalePreset.C_MAJOR
+    for (i in 0 until 12) histogram[i] /= totalW
+
+    // Slight tonal cadence hint: ending note of a vocal phrase strongly biases tonic/dominant resolution
+    val lastPc = ((voiced.last().targetMidi.roundToInt() % 12) + 12) % 12
+    val histMean = histogram.average()
+
+    var bestScale = PitchScalePreset.C_MAJOR
+    var bestScore = -2.0
+    for ((rootPc, isMinor, scale) in candidates) {
+        val prof = if (isMinor) minorProfile else majorProfile
+        val pMean = prof.average()
+        var num = 0.0
+        var dA = 0.0
+        var dB = 0.0
         for (pc in 0 until 12) {
-            if (pc in scale.pitchClasses) score += histogram[pc]
-            else score -= histogram[pc] * 0.45
+            val a = histogram[(pc + rootPc) % 12] - histMean
+            val b = prof[pc] - pMean
+            num += a * b
+            dA += a * a
+            dB += b * b
         }
-        score
-    } ?: PitchScalePreset.C_MAJOR
+        val corr = if (dA > 1e-12 && dB > 1e-12) num / kotlin.math.sqrt(dA * dB) else 0.0
+        val cadenceBonus = if (lastPc == rootPc) 0.04 else 0.0
+        val score = corr + cadenceBonus
+        if (score > bestScore) {
+            bestScore = score
+            bestScale = scale
+        }
+    }
+    return bestScale
 }
 
 data class PitchNoteSegment(
@@ -354,7 +412,9 @@ data class VocalHarmonyTrack(
     /** Stereo space bloom so harmonies sit naturally behind Lead (0f dry .. 0.6f lush hall). */
     val reverbSend: Float = 0.18f,
     /** True when generated using karaoke chord-aware voice leading. */
-    val isChordAware: Boolean = false
+    val isChordAware: Boolean = false,
+    /** Segment IDs where harmony is explicitly erased/silenced on the Piano Roll. */
+    val mutedNoteIds: Set<Int> = emptySet()
 )
 
 data class MelodyneNoteMod(
@@ -698,6 +758,11 @@ object StudioSessionCodec {
                         if (kotlin.math.abs(sh) > 0.01f) hShifts.put(id.toString(), sh.toDouble())
                     }
                     put("noteShifts", hShifts)
+                    if (h.mutedNoteIds.isNotEmpty()) {
+                        val mArr = JSONArray()
+                        h.mutedNoteIds.sorted().forEach { mArr.put(it) }
+                        put("mutedNoteIds", mArr)
+                    }
                 }
                 hArr.put(ho)
             }
@@ -771,6 +836,13 @@ object StudioSessionCodec {
                             hMap[id] = hsObj.optDouble(k, 0.0).toFloat().coerceIn(-12f, 12f)
                         }
                     }
+                    val mutedIds = HashSet<Int>()
+                    val mArr = ho.optJSONArray("mutedNoteIds")
+                    if (mArr != null) {
+                        for (mi in 0 until mArr.length()) {
+                            mutedIds.add(mArr.optInt(mi))
+                        }
+                    }
                     harmonies.add(
                         VocalHarmonyTrack(
                             id = ho.optString("id", "harm_$i"),
@@ -786,7 +858,8 @@ object StudioSessionCodec {
                             humanize = ho.optDouble("humanize", 0.45).toFloat().coerceIn(0f, 1f),
                             warmth = ho.optDouble("warmth", 0.35).toFloat().coerceIn(0f, 1f),
                             reverbSend = ho.optDouble("reverbSend", 0.18).toFloat().coerceIn(0f, 0.6f),
-                            isChordAware = ho.optBoolean("isChordAware", false)
+                            isChordAware = ho.optBoolean("isChordAware", false),
+                            mutedNoteIds = mutedIds
                         )
                     )
                 }

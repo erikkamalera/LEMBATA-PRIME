@@ -134,18 +134,21 @@ object VocalPitchCorrectionEngine {
         val segFrames = ((sliceMs * sampleRate) / 1000L).toInt().coerceAtLeast(1024)
         val totalSegs = max(1, (monoVocal.size + segFrames - 1) / segFrames)
 
-        // Fast 70 Hz 1-pole HPF scratch buffer removes room rumble/plosives from 1 m captures
-        // ONLY for pitch analysis (original monoVocal PCM remains completely untouched).
-        val hpAlpha = (1.0 / (1.0 + (2.0 * PI * 70.0 / sampleRate))).coerceIn(0.90, 0.999)
+        // Band-limited scratch buffer (115 Hz HPF + 4.2 kHz LPF) strips wind rumble, room hum & hiss
+        // ONLY for YIN pitch detection (original monoVocal PCM remains completely untouched).
+        val hpAlpha = (1.0 / (1.0 + (2.0 * PI * 115.0 / sampleRate))).coerceIn(0.90, 0.999)
+        val lpAlpha = (2.0 * PI * 4200.0 / sampleRate).coerceIn(0.08, 0.85)
         val analysisPcm = ShortArray(monoVocal.size)
         var hpX = 0.0
         var hpY = 0.0
+        var lpY = 0.0
         for (i in monoVocal.indices) {
             val x = monoVocal[i].toDouble()
             val y = hpAlpha * (hpY + x - hpX)
             hpX = x
             hpY = y
-            analysisPcm[i] = y.toInt().coerceIn(-32767, 32767).toShort()
+            lpY += lpAlpha * (y - lpY)
+            analysisPcm[i] = lpY.toInt().coerceIn(-32767, 32767).toShort()
         }
 
         val rawSegments = ArrayList<PitchNoteSegment>(totalSegs)
@@ -158,12 +161,16 @@ object VocalPitchCorrectionEngine {
             if (len < 512) continue
 
             var sumSq = 0.0
+            var zeroCrossings = 0
             for (i in start until end) {
                 val s = analysisPcm[i] / 32768.0
                 sumSq += s * s
+                if (i > start && ((analysisPcm[i] >= 0) != (analysisPcm[i - 1] >= 0))) zeroCrossings++
             }
             val rms = sqrt(sumSq / len).toFloat()
-            val voicedEnergy = rms > 0.016f
+            val zcr = zeroCrossings.toFloat() / len.coerceAtLeast(1)
+            // Reject faint room noise, breaths & unvoiced wind/sibilance (high ZCR)
+            val voicedEnergy = rms > 0.021f && zcr < 0.24f
 
             val winLen = min(2200, len)
             val winStart = start + max(0, (len - winLen) / 2)
@@ -174,7 +181,7 @@ object VocalPitchCorrectionEngine {
                 -1.0 to 0f
             }
 
-            val isVoiced = voicedEnergy && tauEstimate > 0.0 && confidence >= 0.42f
+            val isVoiced = voicedEnergy && tauEstimate > 0.0 && confidence >= 0.48f
             val detectedMidi = if (isVoiced) {
                 val hz = sampleRate.toDouble() / tauEstimate
                 val m = (69.0 + 12.0 * ln(hz / 440.0) / ln(2.0)).toFloat().coerceIn(36f, 84f)
