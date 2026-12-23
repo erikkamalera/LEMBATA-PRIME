@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -233,16 +234,14 @@ private fun VocalRecorderScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF060B32), Color(0xFF0B1752), Color(0xFF040720))
-                )
-            )
+            .background(Color(0xFF0B0C10))
+            .statusBarsPadding()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .background(Color(0xFF0F1117))
+                .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("vocal_recorder_back")) {
@@ -251,14 +250,14 @@ private fun VocalRecorderScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "Rekam Vokal 1 m",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
                 Text(
-                    "Karaoke • Pitch Correction • Mixing • Mastering",
+                    "Panduan 3 Langkah: Persiapan • Rekam • Simpan",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ext.goldAccent
+                    color = Color(0xFF00E5B0)
                 )
             }
             Box(
@@ -302,9 +301,10 @@ private fun AudioStudioHubContent(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF060B32), Color(0xFF0B1752), Color(0xFF040720))
+                    listOf(Color(0xFF0F1117), Color(0xFF0B0C10), Color(0xFF08090C))
                 )
             )
+            .statusBarsPadding()
     ) {
         // Header
         Row(
@@ -324,19 +324,19 @@ private fun AudioStudioHubContent(
                     color = Color.White
                 )
                 Text(
-                    "Alat Audio Profesional • $tracksCount Audio Siap",
+                    "Mixer Stem & Booth Vokal • $tracksCount Audio Siap",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ext.goldAccent
+                    color = Color(0xFF00E5B0)
                 )
             }
             Box(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(ext.goldAccent.copy(alpha = 0.16f)),
+                    .background(Color(0xFF00E5B0).copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.GraphicEq, contentDescription = null, tint = ext.goldAccent)
+                Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color(0xFF00E5B0))
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -350,13 +350,15 @@ private fun AudioStudioHubContent(
         ) {
             if (!initialTrackName.isNullOrBlank()) {
                 Surface(
-                    color = ext.goldAccent.copy(alpha = 0.14f),
+                    color = Color(0xFF171922),
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, Color(0xFF00E5B0).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                 ) {
                     Text(
-                        "Lagu terpilih siap diproses: $initialTrackName",
-                        color = ext.goldAccent,
+                        "Lagu aktif siap diproses: $initialTrackName",
+                        color = Color(0xFF00E5B0),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -364,14 +366,14 @@ private fun AudioStudioHubContent(
                 }
             }
 
-            // 1. AI Music Studio (unified replacement for Tempo Detector & Vocal Separator)
+            // 1. AI Music Studio (unified stem mixer & audio lab)
             AudioStudioFeatureCard(
                 numberBadge = "01",
                 title = "AI Music Studio",
-                subtitle = "Studio musik lengkap: 4-Stem Separator (STFT+HPSS), BPM/Key/Chord Analyzer, Pitch & Tempo Changer, Smart Metronome, Karaoke Lirik, Audio Editor, Enhancement, Tuner, Backing Track & Live Mode.",
-                badges = listOf("4-Stem & Backing", "Analyzer & FX", "Live Mode"),
+                subtitle = "Pisahkan 4 stem (Vokal, Drum, Bass, Lainnya) dengan mixer & waveform real-time, deteksi BPM/Key/Chord, Pitch & Tempo, Metronom, Lirik & Mode Panggung.",
+                badges = listOf("4-Stem Mixer", "Chord & Tempo", "Backing Track"),
                 icon = Icons.Default.AutoAwesome,
-                accentColor = Color(0xFFD83AFF),
+                accentColor = Color(0xFFC084FC),
                 testTag = "audio_studio_ai_music_card",
                 onClick = { onOpenTool(AudioStudioTool.AI_MUSIC_STUDIO) }
             )
@@ -380,10 +382,10 @@ private fun AudioStudioHubContent(
             AudioStudioFeatureCard(
                 numberBadge = "02",
                 title = "Rekam Vokal Jarak 1 m",
-                subtitle = "Rekam vokal jarak ±1 meter dengan auto-gain & normalisasi pintar agar suara besar & jelas, plus karaoke anti-bocor.",
-                badges = listOf("Auto-Gain 1m", "Vokal + Mix", "WAV 44.1kHz"),
+                subtitle = "Panduan 3 langkah mudah: pilih mode jarak & karaoke, pantau level suara real-time dengan auto-gain besar, lalu simpan & olah (Pitch, Mix, Master).",
+                badges = listOf("Panduan 3 Langkah", "Auto-Gain 1 m", "Anti-Bocor"),
                 icon = Icons.Default.Mic,
-                accentColor = Color(0xFF1DB8FF),
+                accentColor = Color(0xFF00E5B0),
                 testTag = "audio_studio_recorder_card",
                 onClick = { onOpenTool(AudioStudioTool.VOCAL_RECORDER) }
             )
@@ -406,14 +408,14 @@ private fun AudioStudioFeatureCard(
 ) {
     Surface(
         onClick = onClick,
-        color = Color(0xDD0D1750),
-        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFF161922),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .border(
                 1.dp,
-                Brush.linearGradient(listOf(accentColor.copy(alpha = 0.65f), Color(0xFF283E99).copy(alpha = 0.5f))),
-                RoundedCornerShape(22.dp)
+                Brush.linearGradient(listOf(accentColor.copy(alpha = 0.6f), Color(0xFF282C3A))),
+                RoundedCornerShape(20.dp)
             )
             .testTag(testTag)
     ) {
@@ -422,7 +424,7 @@ private fun AudioStudioFeatureCard(
                 .fillMaxWidth()
                 .background(
                     Brush.horizontalGradient(
-                        listOf(accentColor.copy(alpha = 0.22f), Color(0xFF0A1448).copy(alpha = 0.35f), Color.Transparent)
+                        listOf(accentColor.copy(alpha = 0.14f), Color.Transparent)
                     )
                 )
                 .padding(18.dp)

@@ -24,9 +24,11 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +49,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ai.AiTranslateUiState
+import com.example.ai.AiVideoPlan
+import com.example.ai.VideoAiParsers
+import com.example.ai.VideoAiViewModel
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import com.example.media.EditorAspectRatio
 import com.example.media.EditorSfxPreset
 import com.example.media.formatStudioTimecode
@@ -244,23 +253,40 @@ fun VideoTimelineTab(
 @Composable
 fun VideoAiAutomationTab(
     state: VideoEditorStudioState,
+    aiViewModel: VideoAiViewModel,
     onRunAutoCutBeat: () -> Unit,
     onAutoReframe: (EditorAspectRatio) -> Unit,
-    onGenerateShortClipCut: () -> Unit
+    onGenerateShortClipCut: () -> Unit,
+    onApplyPlanCaptions: (AiVideoPlan) -> Unit,
+    onSpeakHook: (String) -> Unit,
+    onAddImageClipToTimeline: (uri: String, label: String, durationSec: Int) -> Unit,
+    onMediaSaved: (uri: String, fileName: String, isVideo: Boolean) -> Unit,
+    onPlayVideo: (uri: String, fileName: String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioInfoBanner(
-            text = "Fitur berbasis analisis lokal (AutoCut irama, Auto Reframe kanvas, dan pemotong klip pendek) langsung aktif. Fitur AI generatif/cloud berat (AI Video/Image Gen, BG Removal tanpa green screen, Object Tracking/Removal, Face Retouch/Relight) memerlukan server AI eksternal yang belum terhubung di aplikasi ini.",
-            accent = AiStudioColors.Amber
+            text = "Tahap 1 aktif lewat Firebase AI Logic (Storyboard/Hook/Skrip/Terjemahan Subtitle, Gambar AI Nano Banana [memerlukan Blaze plan], dan Rakit Video MP4 lokal H.264). Tahap 2 menyediakan klien proxy HTTPS untuk video AI gerak penuh (Veo, Runway, Kling, Replicate).",
+            accent = AiStudioColors.Cyan
+        )
+
+        // Stage 1 & Stage 2 AI Video Creation Studio
+        VideoAiStudioSection(
+            viewModel = aiViewModel,
+            activeRatio = state.ratio,
+            onApplyPlanCaptions = onApplyPlanCaptions,
+            onSpeakHook = onSpeakHook,
+            onAddImageClipToTimeline = onAddImageClipToTimeline,
+            onMediaSaved = onMediaSaved,
+            onPlayVideo = onPlayVideo
         )
 
         StudioCard(accent = AiStudioColors.Cyan) {
-            StudioSectionHeader("AutoCut, Auto Reframe & Clip Generator", subtitle = "Otomatisasi lokal di perangkat", accent = AiStudioColors.Cyan, badge = "AKTIF")
+            StudioSectionHeader("AutoCut, Auto Reframe & Clip Generator", subtitle = "Otomatisasi lokal di perangkat", accent = AiStudioColors.Cyan, badge = "LOKAL")
             Button(
                 onClick = onRunAutoCutBeat,
                 enabled = state.clips.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                modifier = Modifier.fillMaxWidth().testTag("ve_autocut_btn")
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_autocut_btn")
             ) {
                 Text("AutoCut Sinkron Musik (${if (state.detectedBpm > 0) "${state.detectedBpm.roundToInt()} BPM" else "4 ketukan/klip"})", fontWeight = FontWeight.Bold)
             }
@@ -270,18 +296,16 @@ fun VideoAiAutomationTab(
                     StudioPillButton("Reframe ${r.label}", state.ratio == r, AiStudioColors.Gold) { onAutoReframe(r) }
                 }
             }
-            OutlinedButton(onClick = onGenerateShortClipCut, enabled = state.clips.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onGenerateShortClipCut, enabled = state.clips.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Buat Highlight Klip Pendek (≤15 detik)", color = Color.White)
             }
         }
 
         StudioCard(accent = AiStudioColors.Magenta) {
-            StudioSectionHeader("Daftar Fitur AI Cloud (Memerlukan Backend Server)", accent = AiStudioColors.Magenta, badge = "CLOUD")
+            StudioSectionHeader("Fitur Visi AI Berat (Server Eksternal)", accent = AiStudioColors.Magenta, badge = "PROXY")
             listOf(
                 "AI Background Removal" to "Hapus latar subjek tanpa green screen (server segmentation).",
                 "AI Video Enhancement" to "Upscaling & denoise neural frame-by-frame.",
-                "AI Image to Video" to "Animasi gambar statis menjadi video AI.",
-                "AI Video Generator" to "Buat video baru dari prompt teks.",
                 "AI Object Tracking" to "Lacak objek bergerak lintas frame.",
                 "AI Face Retouch & Relight" to "Perbaikan kulit, wajah & pencahayaan subjek AI.",
                 "AI Object Removal" to "Inpainting penghapus objek pada klip."
@@ -414,9 +438,11 @@ fun VideoAudioMusicTab(
 @Composable
 fun VideoTextLyricsTab(
     state: VideoEditorStudioState,
+    aiViewModel: VideoAiViewModel,
     onAddText: (text: String, template: String, anim: String, effect: String, karaoke: Boolean) -> Unit,
     onDeleteText: (String) -> Unit,
     onAutoCaptionFromScript: (String) -> Unit,
+    onApplyTranslatedSubtitles: (List<String>) -> Unit,
     onImportFont: () -> Unit,
     onImportSrt: () -> Unit,
     onSpeakTts: (String) -> Unit
@@ -426,6 +452,9 @@ fun VideoTextLyricsTab(
     var selectedAnim by remember { mutableStateOf(VideoEditorCatalogs.TEXT_ANIMATIONS[2]) }
     var selectedEffect by remember { mutableStateOf(VideoEditorCatalogs.TEXT_EFFECTS[1]) }
     var karaokeMode by remember { mutableStateOf(false) }
+    val langs = remember { VideoAiParsers.buildTranslationLanguages() }
+    var targetLang by remember { mutableStateOf(langs.first()) }
+    val translateState by aiViewModel.translateState.collectAsStateWithLifecycle()
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Magenta) {
@@ -517,8 +546,74 @@ fun VideoTextLyricsTab(
             }
         }
 
+        // Stage 1: Real AI Subtitle Translation via Firebase AI Logic
+        StudioCard(accent = AiStudioColors.Cyan) {
+            StudioSectionHeader(
+                title = "Terjemahan Subtitle AI (Aktif)",
+                subtitle = "Terjemahkan seluruh layer subtitle via Firebase AI Logic",
+                accent = AiStudioColors.Cyan,
+                badge = "AI"
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                langs.forEach { lang ->
+                    StudioPillButton(lang, targetLang == lang, AiStudioColors.Cyan) { targetLang = lang }
+                }
+            }
+            Button(
+                onClick = {
+                    val lines = state.texts.map { it.text }.filter { it.isNotBlank() }
+                    aiViewModel.translateSubtitleLines(lines, targetLang)
+                },
+                enabled = state.texts.isNotEmpty() && translateState !is AiTranslateUiState.Loading,
+                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_ai_translate_btn")
+            ) {
+                if (translateState is AiTranslateUiState.Loading) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color(0xFF040720), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Menerjemahkan...", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(Icons.Default.Translate, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Terjemahkan ${state.texts.size} Baris ke $targetLang", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            when (val tr = translateState) {
+                is AiTranslateUiState.Error -> Text(tr.message, color = AiStudioColors.Red, fontSize = 12.sp)
+                is AiTranslateUiState.Success -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Hasil (${tr.targetLanguage}):", color = AiStudioColors.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        tr.lines.forEach { line ->
+                            Text("• $line", color = Color.White, fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                onApplyTranslatedSubtitles(tr.lines)
+                                aiViewModel.clearTranslateState()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Green, contentColor = Color(0xFF040720)),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_ai_apply_translate_btn")
+                        ) {
+                            Text("Ganti Subtitle di Timeline", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+
         StudioInfoBanner(
-            text = "Subtitle Translation otomatis & Auto Lyrics Speech-to-Text berbasis AI memerlukan layanan cloud eksternal; Anda dapat mengimpor file .SRT/.LRC atau memakai fitur Auto Caption dari skrip teks.",
+            text = "Auto Lyrics Speech-to-Text otomatis dari audio lagu memerlukan layanan transkripsi cloud eksternal; Anda dapat mengimpor file .SRT/.LRC atau memakai fitur Auto Caption & Terjemahan AI di atas.",
             accent = AiStudioColors.Amber
         )
     }

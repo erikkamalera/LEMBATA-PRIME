@@ -1,28 +1,46 @@
 package com.example.ui.screens.aimusic
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,9 +48,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.media.BackingTrackPreset
@@ -78,150 +100,159 @@ fun AiMusicSeparatorTab(
     onExportCustomMix: () -> Unit
 ) {
     var presetName by remember { mutableStateOf("") }
+    var showIsolationSettings by remember { mutableStateOf(quadResult == null) }
+    var showMasterCard by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StudioInfoBanner(
-            text = "Mode on-device memisahkan 4 stem nyata (Vokal, Drum, Bass, Instrumen Lain) dengan STFT + HPSS. Stem lanjutan seperti Lead/Backing Vocal, Electric/Acoustic Guitar & Strings memerlukan model AI cloud (Demucs/ONNX server).",
-            accent = AiStudioColors.Cyan
-        )
-
-        StudioCard(accent = AiStudioColors.Magenta) {
-            StudioSectionHeader(
-                title = "AI Vocal & Instrument Separator",
-                subtitle = if (hasActiveTrack) "Sumber: $activeTrackTitle" else "Pilih atau impor lagu terlebih dahulu",
-                accent = AiStudioColors.Magenta,
-                badge = "4-Stem DSP"
-            )
-
-            StudioLabeledSlider("Kekuatan Isolasi Vokal", "${(isolationStrength * 100).toInt()}%", isolationStrength, 0.4f..1f, AiStudioColors.Magenta, onIsolationChange)
-            StudioLabeledSlider("Vocal Cleaner / Gate", "${(vocalCleaner * 100).toInt()}%", vocalCleaner, 0f..1f, AiStudioColors.Cyan, onCleanerChange)
-            StudioLabeledSlider("De-Reverb Vokal", "${(vocalDeReverb * 100).toInt()}%", vocalDeReverb, 0f..1f, AiStudioColors.Blue, onDeReverbChange)
-            StudioLabeledSlider("Kejernihan Vokal", "${(vocalEnhance * 100).toInt()}%", vocalEnhance, 0f..1f, AiStudioColors.Green, onEnhanceChange)
-
-            if (isSeparating) {
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(8.dp),
-                    color = AiStudioColors.Magenta,
-                    trackColor = Color.White.copy(alpha = 0.12f)
-                )
-                Text(progressMessage, color = AiStudioColors.Cyan, fontSize = 12.sp)
-            }
-
-            if (!errorMessage.isNullOrBlank()) {
-                StudioInfoBanner(text = "Pemrosesan gagal: $errorMessage", accent = AiStudioColors.Red)
-            }
-
-            Button(
-                onClick = onStartSeparate,
-                enabled = hasActiveTrack && !isSeparating,
-                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Magenta),
-                modifier = Modifier.fillMaxWidth().testTag("ai_studio_separate_btn")
-            ) {
-                Icon(Icons.Default.GraphicEq, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (quadResult == null) "Pisahkan 4 Stem Sekarang" else "Proses Ulang 4 Stem")
-            }
-        }
-
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Moises-style Stacked 4-Stem Mixer Console (front & center once separated!)
         if (quadResult != null) {
-            StudioCard(accent = AiStudioColors.Cyan) {
-                StudioSectionHeader(
-                    title = "Mixer Stem & Pratinjau A/B",
-                    subtitle = "${quadResult.engineLabel} • ${quadResult.processingTimeMs / 1000.0}d",
-                    accent = AiStudioColors.Cyan
-                )
-
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("MIX" to "Custom Mix", "ORIG" to "Asli", "vocals" to "Vokal", "drums" to "Drum", "bass" to "Bass", "other" to "Lainnya").forEach { (id, lbl) ->
+                    listOf(
+                        "MIX" to "Mix",
+                        "ORIG" to "Asli",
+                        "vocals" to "Vokal",
+                        "drums" to "Drum",
+                        "bass" to "Bass",
+                        "other" to "Lainnya"
+                    ).forEach { (id, lbl) ->
                         StudioPillButton(
                             text = lbl,
                             selected = auditionMode == id,
-                            accent = AiStudioColors.Cyan,
+                            accent = MoisesPalette.Master,
                             testTag = "ai_stem_mode_$id",
                             onClick = { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, stereoWidth, id) }
                         )
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    onClick = onTogglePlay,
+                    color = MoisesPalette.Master,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("ai_stem_play_btn")
                 ) {
-                    Button(
-                        onClick = onTogglePlay,
-                        colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                        modifier = Modifier.testTag("ai_stem_play_btn")
-                    ) {
-                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (isPlaying) "Stop" else "Putar", fontWeight = FontWeight.Bold)
-                    }
-                    StudioWaveformCanvas(
-                        waveform = when (auditionMode) {
-                            "vocals" -> quadResult.vocalsWave
-                            "drums" -> quadResult.drumsWave
-                            "bass" -> quadResult.bassWave
-                            else -> quadResult.otherWave
-                        },
-                        playheadFraction = playheadFraction,
-                        accent = AiStudioColors.Cyan,
-                        modifier = Modifier.weight(1f).height(52.dp)
-                    )
-                }
-
-                StemChannelRow("Vokal", AiStudioColors.Magenta, vocalsMix, quadResult.vocalsWave,
-                    onChange = { onUpdateMix(it, drumsMix, bassMix, otherMix, masterGain, stereoWidth, auditionMode) },
-                    onExport = { onExportStem("vocals", "Vocal") }
-                )
-                StemChannelRow("Drum / Perkusi", AiStudioColors.Gold, drumsMix, quadResult.drumsWave,
-                    onChange = { onUpdateMix(vocalsMix, it, bassMix, otherMix, masterGain, stereoWidth, auditionMode) },
-                    onExport = { onExportStem("drums", "Drums") }
-                )
-                StemChannelRow("Bass", AiStudioColors.Blue, bassMix, quadResult.bassWave,
-                    onChange = { onUpdateMix(vocalsMix, drumsMix, it, otherMix, masterGain, stereoWidth, auditionMode) },
-                    onExport = { onExportStem("bass", "Bass") }
-                )
-                StemChannelRow("Gitar / Keys / Lainnya", AiStudioColors.Green, otherMix, quadResult.otherWave,
-                    onChange = { onUpdateMix(vocalsMix, drumsMix, bassMix, it, masterGain, stereoWidth, auditionMode) },
-                    onExport = { onExportStem("other", "Other") }
-                )
-
-                StudioLabeledSlider("Master Volume", "${(masterGain * 100).toInt()}%", masterGain, 0f..1.5f, AiStudioColors.Cyan,
-                    { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, it, stereoWidth, auditionMode) })
-                StudioLabeledSlider("Stereo Width", "${(stereoWidth * 100).toInt()}%", stereoWidth, 0f..1.5f, AiStudioColors.Gold,
-                    { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, it, auditionMode) })
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onExportCustomMix,
-                        colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Green, contentColor = Color(0xFF040720)),
-                        modifier = Modifier.weight(1f).testTag("ai_export_custom_mix_btn")
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Ekspor Mix", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = onExportAllStems,
-                        modifier = Modifier.weight(1f).testTag("ai_export_all_stems_btn")
-                    ) {
-                        Text("Ekspor 4 Stem", fontSize = 12.sp, color = Color.White)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "Berhenti stem" else "Putar stem",
+                            tint = Color(0xFF041510),
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }
 
-            StudioCard(accent = AiStudioColors.Gold) {
-                StudioSectionHeader(
-                    title = "Backing Track Creator",
-                    subtitle = "1-tap karaoke, tanpa drum/bass, acapella & simpan preset komposisi",
-                    accent = AiStudioColors.Gold
-                )
+            // Stacked dark instrument track strips (iconic Moises Android layout)
+            MoisesStemTrackRow(
+                name = "Vokal",
+                icon = Icons.Default.Mic,
+                accent = MoisesPalette.Vocals,
+                mix = vocalsMix,
+                wave = quadResult.vocalsWave,
+                playheadFraction = playheadFraction,
+                onChange = { onUpdateMix(it, drumsMix, bassMix, otherMix, masterGain, stereoWidth, auditionMode) },
+                onExport = { onExportStem("vocals", "Vocal") }
+            )
+            MoisesStemTrackRow(
+                name = "Drum",
+                icon = Icons.Default.MusicNote,
+                accent = MoisesPalette.Drums,
+                mix = drumsMix,
+                wave = quadResult.drumsWave,
+                playheadFraction = playheadFraction,
+                onChange = { onUpdateMix(vocalsMix, it, bassMix, otherMix, masterGain, stereoWidth, auditionMode) },
+                onExport = { onExportStem("drums", "Drums") }
+            )
+            MoisesStemTrackRow(
+                name = "Bass",
+                icon = Icons.Default.GraphicEq,
+                accent = MoisesPalette.Bass,
+                mix = bassMix,
+                wave = quadResult.bassWave,
+                playheadFraction = playheadFraction,
+                onChange = { onUpdateMix(vocalsMix, drumsMix, it, otherMix, masterGain, stereoWidth, auditionMode) },
+                onExport = { onExportStem("bass", "Bass") }
+            )
+            MoisesStemTrackRow(
+                name = "Lainnya",
+                icon = Icons.Default.Tune,
+                accent = MoisesPalette.Other,
+                mix = otherMix,
+                wave = quadResult.otherWave,
+                playheadFraction = playheadFraction,
+                onChange = { onUpdateMix(vocalsMix, drumsMix, bassMix, it, masterGain, stereoWidth, auditionMode) },
+                onExport = { onExportStem("other", "Other") }
+            )
 
+            // Quick Master / Export row
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onExportCustomMix,
+                    colors = ButtonDefaults.buttonColors(containerColor = MoisesPalette.Master, contentColor = Color(0xFF041510)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("ai_export_custom_mix_btn")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Ekspor Mix", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onExportAllStems,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("ai_export_all_stems_btn")
+                ) {
+                    Text("Ekspor 4 Stem", fontSize = 12.sp, color = Color.White)
+                }
+                Surface(
+                    onClick = { showMasterCard = !showMasterCard },
+                    color = MoisesPalette.RowBg,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .border(1.dp, MoisesPalette.Hairline, RoundedCornerShape(12.dp))
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            if (showMasterCard) Icons.Default.ExpandLess else Icons.Default.Tune,
+                            contentDescription = "Master & Stereo",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = showMasterCard) {
+                StudioCard(accent = MoisesPalette.Master) {
+                    StudioLabeledSlider(
+                        "Master Volume", "${(masterGain * 100).toInt()}%", masterGain, 0f..1.5f, MoisesPalette.Master,
+                        { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, it, stereoWidth, auditionMode) }
+                    )
+                    StudioLabeledSlider(
+                        "Stereo Width", "${(stereoWidth * 100).toInt()}%", stereoWidth, 0f..1.5f, MoisesPalette.Gold,
+                        { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, it, auditionMode) }
+                    )
+                }
+            }
+
+            // Backing Track Preset Chips
+            StudioCard(accent = MoisesPalette.Gold) {
+                StudioSectionHeader(
+                    title = "Preset Backing Track",
+                    subtitle = "1-tap karaoke, acapella, tanpa drum atau bass",
+                    accent = MoisesPalette.Gold
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -230,14 +261,12 @@ fun AiMusicSeparatorTab(
                         StudioPillButton(
                             text = preset.label,
                             selected = false,
-                            accent = AiStudioColors.Gold,
+                            accent = MoisesPalette.Gold,
                             onClick = { onApplyPreset(preset) }
                         )
                     }
                 }
-
                 if (customPresets.isNotEmpty()) {
-                    Text("Preset Tersimpan:", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -246,13 +275,12 @@ fun AiMusicSeparatorTab(
                             StudioPillButton(
                                 text = cp.name,
                                 selected = false,
-                                accent = AiStudioColors.Green,
+                                accent = MoisesPalette.Other,
                                 onClick = { onApplyCustomPreset(cp) }
                             )
                         }
                     }
                 }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -261,7 +289,7 @@ fun AiMusicSeparatorTab(
                     OutlinedTextField(
                         value = presetName,
                         onValueChange = { presetName = it },
-                        label = { Text("Nama preset baru", fontSize = 12.sp) },
+                        label = { Text("Simpan preset baru", fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -272,10 +300,99 @@ fun AiMusicSeparatorTab(
                                 presetName = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Gold, contentColor = Color(0xFF040720))
+                        colors = ButtonDefaults.buttonColors(containerColor = MoisesPalette.Gold, contentColor = Color(0xFF1A1202)),
+                        modifier = Modifier.height(48.dp)
                     ) {
                         Icon(Icons.Default.Save, contentDescription = "Simpan Preset")
                     }
+                }
+            }
+        }
+
+        // Clean Separation Launcher / Collapsible DSP Settings Card
+        Surface(
+            color = MoisesPalette.Surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, if (quadResult == null) MoisesPalette.Vocals.copy(alpha = 0.5f) else MoisesPalette.Hairline, RoundedCornerShape(16.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showIsolationSettings = !showIsolationSettings },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (quadResult == null) "Pisahkan Vokal & Instrumen" else "Pengaturan Isolasi 4-Stem",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (hasActiveTrack) activeTrackTitle else "Pilih atau impor lagu dari bar atas",
+                            color = MoisesPalette.Muted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        if (showIsolationSettings) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = "Tampilkan pengaturan",
+                        tint = MoisesPalette.Muted
+                    )
+                }
+
+                AnimatedVisibility(visible = showIsolationSettings || quadResult == null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StudioLabeledSlider("Kekuatan Isolasi Vokal", "${(isolationStrength * 100).toInt()}%", isolationStrength, 0.4f..1f, MoisesPalette.Vocals, onIsolationChange)
+                        StudioLabeledSlider("Vocal Cleaner / Gate", "${(vocalCleaner * 100).toInt()}%", vocalCleaner, 0f..1f, MoisesPalette.Bass, onCleanerChange)
+                        StudioLabeledSlider("De-Reverb Vokal", "${(vocalDeReverb * 100).toInt()}%", vocalDeReverb, 0f..1f, MoisesPalette.Master, onDeReverbChange)
+                        StudioLabeledSlider("Kejernihan Vokal", "${(vocalEnhance * 100).toInt()}%", vocalEnhance, 0f..1f, MoisesPalette.Other, onEnhanceChange)
+                        StudioInfoBanner(
+                            text = "On-device STFT + HPSS memisahkan Vokal, Drum, Bass & Instrumen Lain. Stem lanjutan (Lead/Backing, Guitar, Strings) memerlukan server AI cloud.",
+                            accent = MoisesPalette.Bass
+                        )
+                    }
+                }
+
+                if (isSeparating) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
+                        color = MoisesPalette.Master,
+                        trackColor = Color.White.copy(alpha = 0.1f)
+                    )
+                    Text(progressMessage, color = MoisesPalette.Master, fontSize = 11.5.sp)
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    StudioInfoBanner(text = "Pemrosesan gagal: $errorMessage", accent = AiStudioColors.Red)
+                }
+
+                Button(
+                    onClick = onStartSeparate,
+                    enabled = hasActiveTrack && !isSeparating,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (quadResult == null) MoisesPalette.Vocals else MoisesPalette.RowBg,
+                        contentColor = if (quadResult == null) Color(0xFF140624) else Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("ai_studio_separate_btn")
+                ) {
+                    Icon(Icons.Default.GraphicEq, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (quadResult == null) "Pisahkan 4 Stem Sekarang" else "Proses Ulang 4 Stem",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -283,39 +400,164 @@ fun AiMusicSeparatorTab(
 }
 
 @Composable
-private fun StemChannelRow(
+private fun MoisesStemTrackRow(
     name: String,
+    icon: ImageVector,
     accent: Color,
     mix: QuadStemChannelMix,
     wave: FloatArray,
+    playheadFraction: Float,
     onChange: (QuadStemChannelMix) -> Unit,
     onExport: () -> Unit
 ) {
-    Column(
+    var showPan by remember { mutableStateOf(false) }
+
+    Surface(
+        color = MoisesPalette.RowBg,
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .border(
+                width = 1.dp,
+                color = if (mix.solo) accent.copy(alpha = 0.85f) else if (mix.muted) MoisesPalette.Hairline else accent.copy(alpha = 0.25f),
+                shape = RoundedCornerShape(14.dp)
+            )
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(name, color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            StudioPillButton("M", mix.muted, AiStudioColors.Red) { onChange(mix.copy(muted = !mix.muted)) }
-            StudioPillButton("S", mix.solo, AiStudioColors.Gold) { onChange(mix.copy(solo = !mix.solo)) }
-            StudioPillButton("WAV", false, accent) { onExport() }
-        }
-        StudioWaveformCanvas(waveform = wave, accent = accent, modifier = Modifier.fillMaxWidth().height(26.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StudioLabeledSlider("Vol ${(mix.gain * 100).toInt()}%", "", mix.gain, 0f..1.4f, accent, { onChange(mix.copy(gain = it)) }, Modifier.weight(1f))
-            val panLabel = when {
-                mix.pan < -0.1f -> "L${(-mix.pan * 100).toInt()}"
-                mix.pan > 0.1f -> "R${(mix.pan * 100).toInt()}"
-                else -> "C"
+        Row(modifier = Modifier.fillMaxWidth()) {
+            // Signature colored left instrument edge
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(if (showPan) 128.dp else 88.dp)
+                    .background(if (mix.muted) Color.White.copy(alpha = 0.14f) else accent)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(accent.copy(alpha = if (mix.muted) 0.08f else 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = name,
+                            tint = if (mix.muted) MoisesPalette.Muted else accent,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Column(modifier = Modifier.weight(1f).clickable { showPan = !showPan }) {
+                        Text(
+                            text = name,
+                            color = if (mix.muted) MoisesPalette.Muted else Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${(mix.gain * 100).toInt()}%" + when {
+                                mix.pan < -0.1f -> " • L${(-mix.pan * 100).toInt()}"
+                                mix.pan > 0.1f -> " • R${(mix.pan * 100).toInt()}"
+                                else -> ""
+                            },
+                            color = accent.copy(alpha = if (mix.muted) 0.45f else 0.9f),
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    // M (Mute) circular button with 48.dp touch target
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(if (mix.muted) AiStudioColors.Red else Color.White.copy(alpha = 0.08f))
+                            .clickable { onChange(mix.copy(muted = !mix.muted)) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "M",
+                            color = if (mix.muted) Color.White else MoisesPalette.Muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                    // S (Solo) circular button with 48.dp touch target
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(if (mix.solo) MoisesPalette.Drums else Color.White.copy(alpha = 0.08f))
+                            .clickable { onChange(mix.copy(solo = !mix.solo)) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "S",
+                            color = if (mix.solo) Color(0xFF1A1202) else MoisesPalette.Muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                    IconButton(onClick = onExport) {
+                        Icon(
+                            Icons.Default.Download,
+                            contentDescription = "Unduh stem $name",
+                            tint = accent.copy(alpha = 0.9f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                // Integrated waveform backdrop + smooth horizontal volume fader
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    StudioWaveformCanvas(
+                        waveform = wave,
+                        playheadFraction = playheadFraction,
+                        accent = if (mix.muted) Color.White.copy(alpha = 0.16f) else accent.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth().height(28.dp)
+                    )
+                    Slider(
+                        value = mix.gain.coerceIn(0f, 1.4f),
+                        onValueChange = { onChange(mix.copy(gain = it)) },
+                        valueRange = 0f..1.4f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (mix.muted) MoisesPalette.Muted else accent,
+                            activeTrackColor = if (mix.muted) MoisesPalette.Muted else accent.copy(alpha = 0.85f),
+                            inactiveTrackColor = Color.Transparent
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                AnimatedVisibility(visible = showPan) {
+                    val panLabel = when {
+                        mix.pan < -0.1f -> "L${(-mix.pan * 100).toInt()}"
+                        mix.pan > 0.1f -> "R${(mix.pan * 100).toInt()}"
+                        else -> "Tengah (C)"
+                    }
+                    StudioLabeledSlider(
+                        "Pan Stereo", panLabel, mix.pan, -1f..1f, Color.White.copy(alpha = 0.82f),
+                        { onChange(mix.copy(pan = it)) }
+                    )
+                }
             }
-            StudioLabeledSlider("Pan $panLabel", "", mix.pan, -1f..1f, Color.White.copy(alpha = 0.8f), { onChange(mix.copy(pan = it)) }, Modifier.weight(1f))
         }
     }
 }

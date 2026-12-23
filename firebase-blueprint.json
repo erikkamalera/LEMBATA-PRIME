@@ -1,0 +1,88 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile scoped strictly to the authenticated Google user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google Sign-In (1-80 chars)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address (optional PII, readable only by owner)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional avatar URL (<= 500 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp() on create."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp() on create/update."
+        }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "CloudStudioProject": {
+      "title": "CloudStudioProject",
+      "description": "Saved studio project metadata synced across devices under the owner's account.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Project title (1-100 chars)."
+        },
+        "projectType": {
+          "type": "string",
+          "enum": ["VIDEO_EDITOR", "AI_MUSIC"],
+          "description": "Studio module that created this project."
+        },
+        "aspectRatio": {
+          "type": "string",
+          "description": "Canvas aspect ratio label (e.g. 9:16, 16:9)."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Optional notes, AI hook, or script summary (<= 2000 chars)."
+        },
+        "clipCount": {
+          "type": "integer",
+          "description": "Number of clips or stems in the project (0-500)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp() on create."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp() on create/update."
+        }
+      },
+      "required": ["title", "projectType", "aspectRatio", "clipCount", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile document keyed by authenticated UID."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/CloudStudioProject" },
+      "description": "User-owned Video Editor and AI Music Studio cloud project records."
+    }
+  }
+}

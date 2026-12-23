@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,13 +37,12 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -78,6 +79,8 @@ import com.example.media.MediaEditorEngine
 import com.example.media.StudioEditorProjectStore
 import com.example.media.StudioProjectState
 import com.example.media.TempoDetectorEngine
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.VideoAiViewModel
 import com.example.ui.screens.MediaEditorScreen
 import com.example.ui.screens.aimusic.AiStudioColors
 import com.example.ui.screens.aimusic.StudioPillButton
@@ -112,6 +115,7 @@ fun VideoEditorStudioScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val deviceReport = remember(context) { DevicePerformanceEngine.inspect(context) }
+    val aiViewModel: VideoAiViewModel = viewModel()
 
     var showFullRenderEngine by remember { mutableStateOf(false) }
     var fullEngineMode by remember { mutableStateOf(initialMode) }
@@ -372,88 +376,61 @@ fun VideoEditorStudioScreen(
 
     BackHandler(onBack = onBack)
 
+    val totalTimelineMs = remember(state.clips) {
+        state.clips.sumOf { it.activeDurationMs }.coerceAtLeast(5000L)
+    }
+    val previewRatio = (state.ratio.ratio ?: (16f / 9f)).coerceIn(0.6f, 2.35f)
+    val previewColorFilter = remember(
+        state.photoBrightness, state.photoContrast, state.photoSaturation, state.photoWarmth, state.activeFilter
+    ) {
+        ColorFilter.colorMatrix(
+            ColorMatrix(
+                VideoEditorCatalogs.buildColorMatrixValues(
+                    state.photoBrightness, state.photoContrast, state.photoSaturation, state.photoWarmth, state.activeFilter
+                )
+            )
+        )
+    }
+    val activeMaskShape = when (state.activeClip?.maskShape ?: MaskShape.NONE) {
+        MaskShape.CIRCLE -> CircleShape
+        MaskShape.RECT -> RoundedCornerShape(2.dp)
+        MaskShape.HEART -> CutCornerShape(24.dp)
+        MaskShape.SPLIT -> RoundedCornerShape(topStart = 28.dp, bottomEnd = 28.dp)
+        MaskShape.NONE -> RoundedCornerShape(8.dp)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(AiStudioColors.BgTop, AiStudioColors.BgMid, AiStudioColors.BgBottom)))
+            .background(CapCutPalette.Bg)
+            .statusBarsPadding()
     ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("ve_studio_back")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Video Editor Studio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
-                Text("${state.projectName} • 9 Modul Kreatif", fontSize = 11.sp, color = AiStudioColors.Gold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            IconButton(
-                onClick = {
-                    if (undoStack.isNotEmpty()) {
-                        redoStack.add(state)
-                        state = undoStack.removeAt(undoStack.lastIndex)
-                    }
-                },
-                enabled = undoStack.isNotEmpty()
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", tint = if (undoStack.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.25f))
-            }
-            IconButton(
-                onClick = {
-                    if (redoStack.isNotEmpty()) {
-                        undoStack.add(state)
-                        state = redoStack.removeAt(redoStack.lastIndex)
-                    }
-                },
-                enabled = redoStack.isNotEmpty()
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo", tint = if (redoStack.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.25f))
-            }
-        }
+        // CapCut-style Compact Top Bar
+        CapCutTopBar(
+            projectName = state.projectName,
+            resolutionLabel = "${state.exportResolution} • ${state.exportFps}fps",
+            ratioLabel = state.ratio.label,
+            onBack = onBack,
+            onExportClick = { activeSection = VideoStudioSection.EXPORT }
+        )
 
-        // Live Preview Monitor with real thumbnail frame, ColorMatrix adjustments, MaskShape, transforms & custom font
-        val previewRatio = (state.ratio.ratio ?: (16f / 9f)).coerceIn(0.6f, 2.35f)
-        val previewColorFilter = remember(
-            state.photoBrightness, state.photoContrast, state.photoSaturation, state.photoWarmth, state.activeFilter
-        ) {
-            ColorFilter.colorMatrix(
-                ColorMatrix(
-                    VideoEditorCatalogs.buildColorMatrixValues(
-                        state.photoBrightness, state.photoContrast, state.photoSaturation, state.photoWarmth, state.activeFilter
-                    )
-                )
-            )
-        }
-        val activeMaskShape = when (state.activeClip?.maskShape ?: MaskShape.NONE) {
-            MaskShape.CIRCLE -> CircleShape
-            MaskShape.RECT -> RoundedCornerShape(2.dp)
-            MaskShape.HEART -> CutCornerShape(24.dp)
-            MaskShape.SPLIT -> RoundedCornerShape(topStart = 28.dp, bottomEnd = 28.dp)
-            MaskShape.NONE -> RoundedCornerShape(10.dp)
-        }
+        // Full-bleed Pure Black Preview Monitor
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(156.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF030519))
-                .border(1.dp, AiStudioColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+                .height(172.dp)
+                .background(CapCutPalette.CanvasBg),
             contentAlignment = Alignment.Center
         ) {
             val active = state.activeClip
             Box(
                 modifier = Modifier
-                    .height(136.dp)
+                    .height(156.dp)
                     .aspectRatio(previewRatio)
                     .clip(activeMaskShape)
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFF0F1C5E), Color(0xFF1E1348), Color(0xFF0A1448))
+                            listOf(Color(0xFF1A1D26), Color(0xFF11131A), Color(0xFF0A0B0F))
                         )
                     )
                     .graphicsLayer {
@@ -475,104 +452,194 @@ fun VideoEditorStudioScreen(
                         colorFilter = previewColorFilter,
                         modifier = Modifier.fillMaxSize()
                     )
-                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF040720).copy(alpha = 0.32f)))
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
                 }
                 Box(modifier = Modifier.fillMaxSize().background(VideoEditorCatalogs.filterTint(state.activeFilter)))
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
                     if (thumb == null) {
-                        Icon(Icons.Default.Movie, contentDescription = null, tint = AiStudioColors.Cyan)
-                    }
-                    Text(
-                        active?.name ?: "Belum ada media",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "${state.ratio.label} • ${state.activeFilter} • ${state.activeTransition}" +
-                            if (state.activeEffect != "Tanpa Efek") " • ${state.activeEffect}" else "",
-                        color = AiStudioColors.Gold,
-                        fontSize = 9.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
-                    state.texts.lastOrNull()?.let { latestText ->
+                        Icon(Icons.Default.Movie, contentDescription = null, tint = CapCutPalette.Accent)
                         Text(
-                            latestText.text,
-                            color = if (latestText.karaokeHighlight) AiStudioColors.Gold else Color.White,
-                            fontFamily = customTypeface?.let { FontFamily(it) } ?: FontFamily.Default,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
+                            active?.name ?: "Belum ada media",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    state.texts.lastOrNull()?.let { latestText ->
+                        Text(
+                            latestText.text,
+                            color = if (latestText.karaokeHighlight) CapCutPalette.TextTrack else Color.White,
+                            fontFamily = customTypeface?.let { FontFamily(it) } ?: FontFamily.Default,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
                 if (active?.chromaKeyEnabled == true) {
-                    Text(
-                        "CHROMA KEY",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        color = AiStudioColors.Green,
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(4.dp),
                         modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
-                    )
+                    ) {
+                        Text(
+                            "CHROMA",
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Black,
+                            color = AiStudioColors.Green,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
                 }
                 if (state.showWatermark) {
                     Text(
                         "LEMBATA",
                         fontSize = 8.sp,
                         fontWeight = FontWeight.Black,
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = Color.White.copy(alpha = 0.72f),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
                     )
                 }
             }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // 9-Section Navigation Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            VideoStudioSection.entries.forEach { sec ->
-                StudioPillButton(
-                    text = "${sec.number} ${sec.shortLabel}",
-                    selected = activeSection == sec,
-                    accent = when (sec) {
-                        VideoStudioSection.TIMELINE -> AiStudioColors.Cyan
-                        VideoStudioSection.AI_VIDEO -> AiStudioColors.Magenta
-                        VideoStudioSection.AUDIO -> AiStudioColors.Green
-                        VideoStudioSection.TEXT_LYRICS -> AiStudioColors.Gold
-                        VideoStudioSection.EFFECTS -> AiStudioColors.Magenta
-                        VideoStudioSection.ANIMATION -> AiStudioColors.Blue
-                        VideoStudioSection.PHOTO -> AiStudioColors.Green
-                        VideoStudioSection.TEMPLATES -> AiStudioColors.Gold
-                        VideoStudioSection.EXPORT -> AiStudioColors.Cyan
-                    },
-                    testTag = "ve_tab_${sec.name.lowercase()}",
-                    onClick = { activeSection = sec }
+            // Subtle floating filter/transition status badge
+            Surface(
+                color = Color.Black.copy(alpha = 0.58f),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "${state.activeFilter} • ${state.activeTransition}" +
+                        if (state.activeEffect != "Tanpa Efek") " • ${state.activeEffect}" else "",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
+            IconButton(
+                onClick = {
+                    onPauseMainPlayer()
+                    fullEngineMode = "TRIM_VIDEO"
+                    showFullRenderEngine = true
+                },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp)
+            ) {
+                Icon(
+                    Icons.Default.Fullscreen,
+                    contentDescription = "Buka mesin render penuh",
+                    tint = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        // CapCut Transport Row (Timecode | Play | Undo/Redo/Fullscreen)
+        CapCutTransportRow(
+            totalDurationMs = totalTimelineMs,
+            canUndo = undoStack.isNotEmpty(),
+            canRedo = redoStack.isNotEmpty(),
+            onPlayPreview = {
+                onPauseMainPlayer()
+                fullEngineMode = "TRIM_VIDEO"
+                showFullRenderEngine = true
+            },
+            onUndo = {
+                if (undoStack.isNotEmpty()) {
+                    redoStack.add(state)
+                    state = undoStack.removeAt(undoStack.lastIndex)
+                }
+            },
+            onRedo = {
+                if (redoStack.isNotEmpty()) {
+                    undoStack.add(state)
+                    state = redoStack.removeAt(redoStack.lastIndex)
+                }
+            },
+            onFullscreen = {
+                onPauseMainPlayer()
+                fullEngineMode = "TRIM_VIDEO"
+                showFullRenderEngine = true
+            }
+        )
 
+        // CapCut Multi-Track Timeline Strip with Fixed Vertical White Playhead
+        CapCutMultiTrackTimeline(
+            state = state,
+            previewThumb = previewThumb,
+            onSelectClip = { idx -> state = state.copy(selectedClipIdx = idx) },
+            onToggleMute = {
+                val c = state.activeClip ?: return@CapCutMultiTrackTimeline
+                val nextVol = if (c.volume <= 0.05f) 1f else 0f
+                pushState { st ->
+                    val list = st.clips.toMutableList()
+                    if (st.selectedClipIdx in list.indices) {
+                        list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(volume = nextVol)
+                    }
+                    st.copy(clips = list)
+                }
+                onShowMessage(if (nextVol == 0f) "Audio klip dibisukan." else "Audio klip diaktifkan.")
+            },
+            onAddClip = { addMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+            onJumpToAudio = { activeSection = VideoStudioSection.AUDIO },
+            onJumpToText = { activeSection = VideoStudioSection.TEXT_LYRICS }
+        )
+
+        // Contextual Rounded Tool Drawer
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .background(CapCutPalette.Surface)
+                .border(
+                    width = 0.8.dp,
+                    color = CapCutPalette.Hairline,
+                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                )
         ) {
-            when (activeSection) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = activeSection.fullTitle,
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Box(
+                    modifier = Modifier
+                        .width(34.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.22f))
+                )
+                Text(
+                    text = "${activeSection.number}/09",
+                    color = CapCutPalette.Accent,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            HorizontalDivider(color = CapCutPalette.Hairline.copy(alpha = 0.65f), thickness = 0.6.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (activeSection) {
                 VideoStudioSection.TIMELINE -> VideoTimelineTab(
                     state = state,
                     onNewProject = {
@@ -646,6 +713,7 @@ fun VideoEditorStudioScreen(
 
                 VideoStudioSection.AI_VIDEO -> VideoAiAutomationTab(
                     state = state,
+                    aiViewModel = aiViewModel,
                     onRunAutoCutBeat = {
                         val beatMs = if (state.detectedBpm > 30f) (60_000.0 / state.detectedBpm * 4.0).toLong().coerceIn(800L, 4500L) else 2000L
                         pushState { st ->
@@ -677,7 +745,47 @@ fun VideoEditorStudioScreen(
                             st.copy(clips = kept, selectedClipIdx = 0)
                         }
                         onShowMessage("Highlight klip pendek ≤15 detik selesai disusun!")
-                    }
+                    },
+                    onApplyPlanCaptions = { plan ->
+                        pushState { st ->
+                            var cursor = 0L
+                            val newTexts = plan.scenes.mapNotNull { sc ->
+                                val textVal = sc.overlayText.ifBlank { sc.narration }.trim()
+                                if (textVal.isEmpty()) return@mapNotNull null
+                                val start = cursor
+                                val end = start + sc.durationSec * 1000L
+                                cursor = end
+                                VideoStudioTextItem(
+                                    text = textVal,
+                                    template = "Subtitle Film",
+                                    animation = "Fade In",
+                                    startMs = start,
+                                    endMs = end,
+                                    karaokeHighlight = true
+                                )
+                            }
+                            st.copy(projectName = plan.title.take(24), texts = newTexts)
+                        }
+                        onShowMessage("Subtitle storyboard AI (${plan.scenes.size} adegan) dipasang ke timeline.")
+                    },
+                    onSpeakHook = { speakTts(it) },
+                    onAddImageClipToTimeline = { uriStr, label, durationSec ->
+                        val durMs = (durationSec.coerceIn(2, 10) * 1000L)
+                        pushState { st ->
+                            val clip = VideoStudioClip(
+                                uri = uriStr,
+                                name = label,
+                                isVideo = false,
+                                durationMs = durMs,
+                                trimStartMs = 0L,
+                                trimEndMs = durMs
+                            )
+                            st.copy(clips = st.clips + clip, selectedClipIdx = st.clips.size)
+                        }
+                        onShowMessage("Gambar AI ditambahkan ke timeline ($label).")
+                    },
+                    onMediaSaved = onMediaSaved,
+                    onPlayVideo = { uriStr, fileName -> onPlayResult(uriStr, fileName, true) }
                 )
 
                 VideoStudioSection.AUDIO -> VideoAudioMusicTab(
@@ -723,6 +831,7 @@ fun VideoEditorStudioScreen(
 
                 VideoStudioSection.TEXT_LYRICS -> VideoTextLyricsTab(
                     state = state,
+                    aiViewModel = aiViewModel,
                     onAddText = { txt, tpl, anim, eff, kar ->
                         pushState { it.copy(texts = it.texts + VideoStudioTextItem(text = txt, template = tpl, animation = anim, effect = eff, karaokeHighlight = kar)) }
                         onShowMessage("Teks ditambahkan ke layer.")
@@ -737,6 +846,16 @@ fun VideoEditorStudioScreen(
                             st.copy(texts = st.texts + newItems)
                         }
                         onShowMessage("${lines.size} baris Auto Caption dibuat.")
+                    },
+                    onApplyTranslatedSubtitles = { translated ->
+                        pushState { st ->
+                            val updated = st.texts.mapIndexed { idx, item ->
+                                val repl = translated.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: item.text
+                                item.copy(text = repl)
+                            }
+                            st.copy(texts = updated)
+                        }
+                        onShowMessage("Subtitle di timeline diperbarui dengan hasil terjemahan AI.")
                     },
                     onImportFont = { fontPickerLauncher.launch(arrayOf("*/*")) },
                     onImportSrt = { srtPickerLauncher.launch(arrayOf("text/*", "application/x-subrip", "*/*")) },
@@ -810,9 +929,16 @@ fun VideoEditorStudioScreen(
                             .onFailure { onShowMessage("Tidak ada aplikasi berbagi yang tersedia.") }
                     }
                 )
+                }
+                Spacer(Modifier.height(18.dp))
             }
-            Spacer(Modifier.height(28.dp))
         }
+
+        // Sticky CapCut Bottom Icon + Label Toolbar
+        CapCutBottomToolbar(
+            activeSection = activeSection,
+            onSelectSection = { activeSection = it }
+        )
     }
 }
 

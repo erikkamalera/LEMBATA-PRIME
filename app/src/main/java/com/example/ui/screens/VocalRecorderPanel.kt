@@ -99,14 +99,15 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.math.roundToInt
 
-private val VrPanel = Color(0xFF232A34)
-private val VrCard = Color(0xFF1B212A)
+private val VrPanel = Color(0xFF161922)
+private val VrCard = Color(0xFF11131B)
+private val VrHairline = Color(0xFF252938)
 private val VrAccent = Color(0xFFFF7A2F)
-private val VrGreen = Color(0xFF47D16C)
+private val VrGreen = Color(0xFF00E5B0)
 private val VrRed = Color(0xFFFF4F5E)
-private val VrCyan = Color(0xFF56D4DD)
-private val VrPurple = Color(0xFFA97BFF)
-private val VrGold = Color(0xFFFFC857)
+private val VrCyan = Color(0xFF38BDF8)
+private val VrPurple = Color(0xFFC084FC)
+private val VrGold = Color(0xFFF5B942)
 
 @Composable
 internal fun VocalRecorderPanel(
@@ -326,60 +327,96 @@ internal fun VocalRecorderPanel(
         }
     }
 
+    val activeStep = when {
+        telemetry.isRecording -> 2
+        hasPendingTake -> 3
+        else -> 1
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header badge
+        // Clear 3-Step Visual Guide Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(VrPanel)
+                .border(1.dp, VrHairline, RoundedCornerShape(14.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VocalBoothStepChip("1. Persiapan", activeStep == 1, activeStep > 1, Modifier.weight(1f))
+            VocalBoothStepChip("2. Rekam", activeStep == 2, activeStep > 2, Modifier.weight(1f))
+            VocalBoothStepChip("3. Simpan", activeStep == 3, takeRecords.isNotEmpty() && !hasPendingTake, Modifier.weight(1f))
+        }
+
+        // LANGKAH 1 — Persiapan: Mode Jarak + Karaoke Iringan
+        VocalBoothSectionHeader(
+            stepNumber = "1",
+            title = "Persiapan",
+            subtitle = "Pilih jarak mic ke mulut & tambah musik karaoke bila perlu",
+            accent = VrGreen
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column {
-                Text(
-                    "REKAM VOKAL & KARAOKE",
-                    color = VrAccent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp
-                )
-                Text(
-                    "44.1 kHz • Anti bising jarak jauh & peredam musik",
-                    color = Color.White.copy(alpha = 0.65f),
-                    fontSize = 11.sp
-                )
-            }
-            Surface(
-                color = if (selectedMode == VocalRecordMode.FAR_1M) VrGreen.copy(alpha = 0.18f) else VrPanel,
-                shape = RoundedCornerShape(10.dp),
-                onClick = { if (!telemetry.isRecording) showModeDialog = true }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            VocalRecordMode.entries.forEach { mode ->
+                val isSelected = selectedMode == mode
+                val modeAccent = if (mode == VocalRecordMode.FAR_1M) VrGreen else VrCyan
+                Surface(
+                    onClick = { if (!telemetry.isRecording) selectedMode = mode },
+                    color = if (isSelected) modeAccent.copy(alpha = 0.14f) else VrPanel,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(
+                            width = if (isSelected) 1.6.dp else 1.dp,
+                            color = if (isSelected) modeAccent else VrHairline,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .testTag("vocal_quick_mode_${mode.name.lowercase()}")
                 ) {
-                    Icon(
-                        Icons.Default.Shield,
-                        contentDescription = "Mode jarak",
-                        tint = if (selectedMode == VocalRecordMode.FAR_1M) VrGreen else Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        selectedMode.shortLabel,
-                        color = if (selectedMode == VocalRecordMode.FAR_1M) VrGreen else Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                if (isSelected) Icons.Default.CheckCircle else Icons.Default.Mic,
+                                contentDescription = null,
+                                tint = if (isSelected) modeAccent else Color.White.copy(alpha = 0.55f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (mode == VocalRecordMode.FAR_1M) "Jarak 1 m" else "Dekat",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            text = if (mode == VocalRecordMode.FAR_1M) "Auto-gain besar & anti bising ruangan." else "Mic dekat, cocok di tempat ramai.",
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp
+                        )
+                    }
                 }
             }
         }
 
-        // Karaoke Selector & Anti-Bleed Routing Card
         KaraokeSelectorCard(
             karaokeTrack = karaokeTrack,
             isDecoding = isDecodingKaraoke,
@@ -400,13 +437,20 @@ internal fun VocalRecorderPanel(
             }
         )
 
-        // Live Proximity & Waveform Monitor Card
+        // LANGKAH 2 — Rekam & Pantau Suara
+        VocalBoothSectionHeader(
+            stepNumber = "2",
+            title = "Rekam & Pantau Suara",
+            subtitle = "Pastikan indikator berwarna hijau saat bernyanyi atau berbicara",
+            accent = VrAccent
+        )
+
         val statusColor by animateColorAsState(
             targetValue = when (telemetry.status) {
                 VocalProximityStatus.IDEAL_1M -> VrGreen
                 VocalProximityStatus.TOO_CLOSE -> VrRed
                 VocalProximityStatus.TOO_FAR -> VrCyan
-                VocalProximityStatus.STANDBY -> Color.White.copy(alpha = 0.7f)
+                VocalProximityStatus.STANDBY -> Color.White.copy(alpha = 0.72f)
             },
             label = "prox_color"
         )
@@ -415,7 +459,11 @@ internal fun VocalRecorderPanel(
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, if (telemetry.isRecording) statusColor.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                .border(
+                    width = if (telemetry.isRecording) 1.5.dp else 1.dp,
+                    color = if (telemetry.isRecording) statusColor.copy(alpha = 0.85f) else VrHairline,
+                    shape = RoundedCornerShape(18.dp)
+                )
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -427,28 +475,31 @@ internal fun VocalRecorderPanel(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
                             modifier = Modifier
                                 .size(10.dp)
                                 .clip(CircleShape)
-                                .background(if (telemetry.isRecording) VrRed else Color.Gray)
+                                .background(if (telemetry.isRecording) VrRed else Color.White.copy(alpha = 0.35f))
                         )
                         Text(
                             formatRecordDuration(telemetry.durationMs),
                             color = Color.White,
-                            fontSize = 20.sp,
+                            fontSize = 24.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Black
                         )
                     }
-                    Text(
-                        "${telemetry.rmsDb.roundToInt()} dBFS",
-                        color = statusColor,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Surface(color = statusColor.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            "${telemetry.rmsDb.roundToInt()} dBFS",
+                            color = statusColor,
+                            fontSize = 11.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
 
                 // Live Karaoke Progress Bar when recording with karaoke
@@ -477,19 +528,19 @@ internal fun VocalRecorderPanel(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(82.dp)
+                        .height(84.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(VrCard)
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (telemetry.waveform.isEmpty() && !telemetry.isRecording) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color.White.copy(alpha = 0.3f))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = VrGreen.copy(alpha = 0.6f))
                             Text(
-                                if (karaokeTrack != null) "Siap rekam karaoke (musik tidak ikut terekam)"
-                                else "Siap rekam jarak ±1 m (auto-gain vokal besar & jelas)",
-                                color = Color.White.copy(alpha = 0.48f),
+                                if (karaokeTrack != null) "Siap rekam karaoke (anti-bocor aktif)"
+                                else "Ketuk tombol Mulai Rekam di bawah",
+                                color = Color.White.copy(alpha = 0.58f),
                                 fontSize = 11.5.sp
                             )
                         }
@@ -515,7 +566,23 @@ internal fun VocalRecorderPanel(
                     }
                 }
 
-                // Proximity & Gate indicator pill
+                // Peak meter bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(telemetry.peakLevel.coerceIn(0f, 1f))
+                            .height(7.dp)
+                            .background(statusColor)
+                    )
+                }
+
+                // Friendly Status Guidance Pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -535,13 +602,13 @@ internal fun VocalRecorderPanel(
                         }
                         val badgeCol = if (telemetry.gateOpen) VrGreen else VrCyan
                         Surface(
-                            color = badgeCol.copy(alpha = 0.2f),
+                            color = badgeCol.copy(alpha = 0.18f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 badgeText,
                                 color = badgeCol,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Black,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
@@ -549,40 +616,85 @@ internal fun VocalRecorderPanel(
                     }
                 }
 
-                // Peak meter bar
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.5f))
+                // Primary Record / Stop Button inside booth monitor card
+                Button(
+                    onClick = if (telemetry.isRecording) onStopClicked else onStartClicked,
+                    enabled = !isDecodingKaraoke,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (telemetry.isRecording) VrRed else VrAccent,
+                        contentColor = if (telemetry.isRecording) Color.White else Color(0xFF140A02)
+                    ),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(54.dp).testTag("vocal_record_toggle_btn")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(telemetry.peakLevel.coerceIn(0f, 1f))
-                            .height(8.dp)
-                            .background(statusColor)
+                    Icon(
+                        if (telemetry.isRecording) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = null
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when {
+                            telemetry.isRecording -> "Berhenti Merekam"
+                            karaokeTrack != null -> "Mulai Rekam Karaoke"
+                            else -> "Mulai Rekam (${selectedMode.shortLabel})"
+                        },
+                        fontWeight = FontWeight.Black,
+                        fontSize = 14.sp
                     )
                 }
             }
         }
 
-        // Sensitivity slider for 1 m mode
+        // Easy Preset Sensitivity Card for 1 m mode
         if (selectedMode == VocalRecordMode.FAR_1M) {
-            Surface(color = VrPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Filter Jarak 1 m (Auto-Gain Besar & Jelas)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                color = VrPanel,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, VrHairline, RoundedCornerShape(16.dp))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Filter Ruangan Jarak 1 m", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         Text(
                             when {
-                                gateSensitivity >= 0.72f -> "Ketat"
-                                gateSensitivity >= 0.40f -> "Ideal 1 m"
+                                gateSensitivity >= 0.72f -> "Ruangan Ramai"
+                                gateSensitivity >= 0.38f -> "Ideal 1 m"
                                 else -> "Ekstra Peka"
                             },
                             color = VrGreen,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Peka" to 0.25f, "Ideal 1 m" to 0.48f, "Ramai" to 0.78f).forEach { (label, preset) ->
+                            val active = kotlin.math.abs(gateSensitivity - preset) < 0.14f
+                            Surface(
+                                onClick = {
+                                    gateSensitivity = preset
+                                    recorder.setGateSensitivity(preset)
+                                },
+                                color = if (active) VrGreen.copy(alpha = 0.2f) else VrCard,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(1.dp, if (active) VrGreen else VrHairline, RoundedCornerShape(10.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (active) VrGreen else Color.White.copy(alpha = 0.72f),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
                     }
                     Slider(
                         value = gateSensitivity,
@@ -594,91 +706,89 @@ internal fun VocalRecorderPanel(
                         colors = SliderDefaults.colors(thumbColor = VrGreen, activeTrackColor = VrGreen)
                     )
                     Text(
-                        "Geser ke kiri untuk menangkap vokal pelan dari 1 m lebih besar, atau ke kanan saat suasana ramai.",
-                        color = Color.White.copy(alpha = 0.58f),
+                        "Pilih Peka untuk suara pelan, atau Ramai agar bising sekitar lebih terblokir.",
+                        color = Color.White.copy(alpha = 0.56f),
                         fontSize = 10.5.sp
                     )
                 }
             }
         }
 
-        // Primary Record / Stop / Save Buttons
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = if (telemetry.isRecording) onStopClicked else onStartClicked,
-                enabled = !isDecodingKaraoke,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (telemetry.isRecording) VrRed else VrAccent,
-                    contentColor = Color(0xFF140A02)
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).height(52.dp).testTag("vocal_record_toggle_btn")
+        // LANGKAH 3 — Simpan & Olah Hasil
+        VocalBoothSectionHeader(
+            stepNumber = "3",
+            title = "Simpan & Olah Hasil",
+            subtitle = "Putar hasil rekaman atau ketuk menu ⋮ untuk Pitch, Mixing & Mastering",
+            accent = VrGold
+        )
+
+        if (hasPendingTake && !telemetry.isRecording) {
+            Surface(
+                color = VrGreen.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.2.dp, VrGreen.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
             ) {
-                Icon(
-                    if (telemetry.isRecording) Icons.Default.Stop else Icons.Default.Mic,
-                    contentDescription = null
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    when {
-                        telemetry.isRecording -> "Berhenti"
-                        karaokeTrack != null -> "Mulai Rekam Karaoke"
-                        else -> "Mulai Rekam Vokal"
-                    },
-                    fontWeight = FontWeight.Black,
-                    fontSize = 13.sp
-                )
-            }
-            if (hasPendingTake && !telemetry.isRecording) {
-                Button(
-                    onClick = { showSaveDialog = true },
-                    enabled = !isSaving,
-                    colors = ButtonDefaults.buttonColors(containerColor = VrGreen, contentColor = Color(0xFF041410)),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(52.dp).testTag("vocal_save_wav_btn")
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Default.Save, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (recorder.hasKaraokeInTake) "Simpan 2 File" else "Simpan WAV", fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Rekaman selesai!", color = VrGreen, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                        Text(
+                            if (recorder.hasKaraokeInTake) "Simpan vokal terpisah & hasil mix karaoke."
+                            else "Simpan sebagai file WAV jernih 44.1 kHz.",
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 11.sp
+                        )
+                    }
+                    Button(
+                        onClick = { showSaveDialog = true },
+                        enabled = !isSaving,
+                        colors = ButtonDefaults.buttonColors(containerColor = VrGreen, contentColor = Color(0xFF041410)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(48.dp).testTag("vocal_save_wav_btn")
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(if (recorder.hasKaraokeInTake) "Simpan 2" else "Simpan WAV", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
                 }
             }
         }
 
-        // Saved Vocal Sessions (persisted) — each take has a 3-dot menu for Pitch Correction, Mixing & Mastering
+        // Saved Vocal Sessions header + Import button
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "HASIL REKAMAN (Music/LEMBATA_VOCALS/)",
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "Tap ⋮ untuk Pitch Correction, Mixing & Mastering",
-                    color = VrGold,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            Text(
+                "Daftar Rekaman (${takeRecords.size.coerceAtLeast(savedTakes.size)})",
+                color = Color.White.copy(alpha = 0.88f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
             Surface(
                 onClick = { importSessionLauncher.launch(arrayOf("audio/*")) },
-                color = VrCyan.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.testTag("vocal_import_session_btn")
+                color = VrCyan.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .border(1.dp, VrCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .testTag("vocal_import_session_btn")
             ) {
                 Text(
                     "+ Impor Audio",
                     color = VrCyan,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
         }
+
         if (takeRecords.isNotEmpty()) {
             takeRecords.forEach { record ->
                 VocalTakeRecordCard(
@@ -694,6 +804,19 @@ internal fun VocalRecorderPanel(
                             onShowMessage("Dihapus dari daftar sesi (file WAV tetap aman di Music/LEMBATA_VOCALS/).")
                         }
                     }
+                )
+            }
+        } else if (savedTakes.isEmpty() && !hasPendingTake) {
+            Surface(
+                color = VrPanel,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, VrHairline, RoundedCornerShape(14.dp))
+            ) {
+                Text(
+                    "Belum ada rekaman tersimpan. Mulai di Langkah 2 atau impor audio untuk langsung diolah.",
+                    color = Color.White.copy(alpha = 0.56f),
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.padding(14.dp)
                 )
             }
         } else if (savedTakes.isNotEmpty()) {
@@ -1261,5 +1384,85 @@ private fun StepPill(
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
         )
+    }
+}
+
+@Composable
+private fun VocalBoothStepChip(
+    label: String,
+    active: Boolean,
+    done: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = when {
+            active -> VrGreen.copy(alpha = 0.2f)
+            done -> Color.White.copy(alpha = 0.08f)
+            else -> Color.Transparent
+        },
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (done && !active) "$label ✓" else label,
+                color = when {
+                    active -> VrGreen
+                    done -> Color.White.copy(alpha = 0.85f)
+                    else -> Color.White.copy(alpha = 0.48f)
+                },
+                fontSize = 11.sp,
+                fontWeight = if (active) FontWeight.Black else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun VocalBoothSectionHeader(
+    stepNumber: String,
+    title: String,
+    subtitle: String,
+    accent: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.2f))
+                .border(1.dp, accent.copy(alpha = 0.65f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stepNumber,
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Black
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = subtitle,
+                color = Color.White.copy(alpha = 0.58f),
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp
+            )
+        }
     }
 }

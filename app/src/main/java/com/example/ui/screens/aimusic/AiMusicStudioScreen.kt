@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,18 +28,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -395,116 +387,47 @@ fun AiMusicStudioScreen(
 
     BackHandler(onBack = onBack)
 
+    val activeWave = remember(quadResult, decodedTrack, analysisResult) {
+        decodedTrack?.waveform
+            ?: analysisResult?.waveform
+            ?: quadResult?.otherWave
+            ?: FloatArray(0)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(AiStudioColors.BgTop, AiStudioColors.BgMid, AiStudioColors.BgBottom)))
+            .background(MoisesPalette.Bg)
+            .statusBarsPadding()
     ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("ai_music_studio_back")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("AI Music Studio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
-                Text("Hybrid On-Device DSP • Mode ${perfTier.label}", fontSize = 11.sp, color = AiStudioColors.Gold)
-            }
-            IconButton(onClick = { showLiveMode = true }, modifier = Modifier.testTag("ai_open_live_mode_icon")) {
-                Icon(Icons.Default.LiveTv, contentDescription = "Live Performance Mode", tint = AiStudioColors.Cyan)
-            }
-        }
+        // Moises-style Compact Top Bar with Key & BPM pills
+        MoisesTopBar(
+            activeTitle = activeTitle,
+            keyLabel = detectedKey,
+            bpm = if (analysisResult != null) analysisResult!!.tempoResult.bpm else metronomeBpm,
+            onBack = onBack,
+            onPickTrack = { showTrackPicker = true },
+            onImportAudio = { audioImportLauncher.launch(arrayOf("audio/*", "video/mp4", "video/quicktime")) },
+            onOpenLiveMode = { showLiveMode = true }
+        )
 
-        // Active track bar + Import / Pick buttons
-        Surface(
-            color = Color(0xFF0A1448),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp)
-                .border(1.dp, AiStudioColors.Cyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                IconButton(onClick = { toggleMainTransport() }, modifier = Modifier.testTag("ai_mini_play_btn")) {
-                    Box(
-                        modifier = Modifier.size(40.dp).clip(CircleShape).background(AiStudioColors.Cyan),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(if (isTransportPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = Color(0xFF040720))
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        activeTitle.ifBlank { "Belum ada lagu dipilih" },
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "${formatStudioTimecode(currentPosMs)} / ${formatStudioTimecode(activeDurationMs)} • ${detectedKey}",
-                        color = AiStudioColors.Cyan,
-                        fontSize = 11.sp
-                    )
-                }
-                IconButton(onClick = { showTrackPicker = true }, modifier = Modifier.testTag("ai_pick_track_btn")) {
-                    Icon(Icons.Default.LibraryMusic, contentDescription = "Pilih dari Koleksi", tint = AiStudioColors.Gold)
-                }
-                IconButton(
-                    onClick = { audioImportLauncher.launch(arrayOf("audio/*", "video/mp4", "video/quicktime")) },
-                    modifier = Modifier.testTag("ai_import_audio_btn")
-                ) {
-                    Icon(Icons.Default.UploadFile, contentDescription = "Impor Audio/Video", tint = AiStudioColors.Green)
-                }
-            }
-        }
+        // Sleek Live Waveform Scrubber Strip
+        MoisesWaveformStrip(
+            waveform = activeWave,
+            playheadFraction = if (quadResult != null && isStemPlaying) stemPlayhead else playheadFrac,
+            currentPosMs = if (quadResult != null && isStemPlaying) (stemPlayhead * activeDurationMs).toLong() else currentPosMs,
+            durationMs = activeDurationMs,
+            metronomeRunning = metronomeRunning,
+            hasStems = quadResult != null
+        )
 
-        Spacer(Modifier.height(10.dp))
-
-        // Scrollable Module Tabs
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AiMusicTab.entries.forEach { tab ->
-                StudioPillButton(
-                    text = tab.shortTitle,
-                    selected = activeTab == tab,
-                    accent = when (tab) {
-                        AiMusicTab.SEPARATOR -> AiStudioColors.Magenta
-                        AiMusicTab.ANALYZER -> AiStudioColors.Cyan
-                        AiMusicTab.PITCH_TEMPO -> AiStudioColors.Gold
-                        AiMusicTab.LYRICS -> AiStudioColors.Green
-                        AiMusicTab.EDITOR_FX -> AiStudioColors.Blue
-                        AiMusicTab.PRACTICE -> AiStudioColors.Amber
-                        AiMusicTab.PROJECTS -> AiStudioColors.Cyan
-                    },
-                    testTag = "ai_tab_${tab.name.lowercase()}",
-                    onClick = { activeTab = tab }
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Tab Body
+        // Main Scrollable Studio Workspace
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (activeTab) {
@@ -1006,14 +929,46 @@ fun AiMusicStudioScreen(
                     onPerfTierChange = { perfTier = it; onShowMessage("Mode performa diubah ke ${it.label}") }
                 )
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(16.dp))
         }
+
+        // Sticky Moises-style Bottom Transport & Tool Deck
+        MoisesBottomDeck(
+            activeTab = activeTab,
+            isPlaying = if (quadResult != null) isStemPlaying else isTransportPlaying,
+            metronomeBpm = metronomeBpm,
+            metronomeRunning = metronomeRunning,
+            semitoneShift = semitoneShift,
+            speedPercent = speedPercent,
+            onTogglePlay = {
+                val qr = quadResult
+                if (qr != null) {
+                    if (isStemPlaying) {
+                        stemPlayer.stop(); isStemPlaying = false
+                    } else {
+                        auditionPlayer.stop(); isTransportPlaying = false
+                        onPauseMainPlayer()
+                        stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, auditionMode)
+                        stemPlayer.start(scope, qr) { f, p -> stemPlayhead = f; isStemPlaying = p }
+                        isStemPlaying = true
+                    }
+                } else toggleMainTransport()
+            },
+            onToggleMetronome = { toggleMetronome() },
+            onShiftSemitone = { delta ->
+                semitoneShift = (semitoneShift + delta).coerceIn(-12, 12)
+                onShowMessage("Key digeser ke ${if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift"} semitone (ketuk Tempo untuk render)")
+            },
+            onJumpTempo = { activeTab = AiMusicTab.PITCH_TEMPO },
+            onOpenLiveMode = { showLiveMode = true },
+            onSelectTab = { activeTab = it }
+        )
     }
 
     if (showTrackPicker) {
         AlertDialog(
             onDismissRequest = { showTrackPicker = false },
-            containerColor = Color(0xFF0A1448),
+            containerColor = MoisesPalette.Surface,
             title = { Text("Pilih Audio dari Koleksi", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 if (audioTracks.isEmpty()) {

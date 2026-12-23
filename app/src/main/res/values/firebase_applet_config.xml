@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-lembatap-c2072a88-90d3-4f5f-8359-ed3f65b4cf15</string>
+    <string name="recaptcha_site_key" translatable="false">6LfFF08uAAAAANETlQ6mx7QMplq7COW3UcwpFGuo</string>
+</resources>

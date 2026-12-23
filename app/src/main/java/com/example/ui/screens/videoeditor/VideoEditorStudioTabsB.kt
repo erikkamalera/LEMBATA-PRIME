@@ -357,9 +357,12 @@ fun VideoExportShareTab(
             }
         }
 
-        StudioInfoBanner(
-            text = "Cloud Storage lintas perangkat belum aktif (tidak ada backend cloud terkonfigurasi di proyek ini). Proyek disimpan secara aman di penyimpanan lokal perangkat.",
-            accent = AiStudioColors.Amber
+        com.example.cloud.CloudSyncCard(
+            currentTitle = state.projectName,
+            projectType = "VIDEO_EDITOR",
+            aspectRatio = state.ratio.label,
+            clipCount = state.clips.size,
+            summary = "Filter: ${state.activeFilter} • Teks: ${state.texts.size} layer • Durasi: ${state.totalDurationMs / 1000}d"
         )
     }
 }

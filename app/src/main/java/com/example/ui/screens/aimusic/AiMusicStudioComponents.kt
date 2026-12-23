@@ -40,18 +40,18 @@ import com.example.media.GuitarChordDiagram
 import kotlin.math.max
 
 object AiStudioColors {
-    val BgTop = Color(0xFF060B32)
-    val BgMid = Color(0xFF0B1752)
-    val BgBottom = Color(0xFF040720)
-    val CardBg = Color(0xDD0D1750)
-    val CardBorder = Color(0x66283E99)
-    val Cyan = Color(0xFF22E6FF)
-    val Magenta = Color(0xFFD83AFF)
-    val Gold = Color(0xFFFFC857)
-    val Green = Color(0xFF28E09B)
+    val BgTop = Color(0xFF0E1015)
+    val BgMid = Color(0xFF0B0C10)
+    val BgBottom = Color(0xFF08090C)
+    val CardBg = Color(0xFF171922)
+    val CardBorder = Color(0xFF282C3A)
+    val Cyan = Color(0xFF00E5D4)
+    val Magenta = Color(0xFFC084FC)
+    val Gold = Color(0xFFF5B942)
+    val Green = Color(0xFF1FD18A)
     val Amber = Color(0xFFF59E42)
-    val Red = Color(0xFFFF5C77)
-    val Blue = Color(0xFF1DB8FF)
+    val Red = Color(0xFFFF5566)
+    val Blue = Color(0xFF38BDF8)
 }
 
 @Composable

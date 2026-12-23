@@ -138,6 +138,7 @@ private data class NavTab(val route: String, val labelId: String, val labelEn: S
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.ai.configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             val vm: MainViewModel = viewModel()
