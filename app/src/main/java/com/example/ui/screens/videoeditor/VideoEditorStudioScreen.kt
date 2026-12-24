@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,15 +40,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +70,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -74,8 +81,10 @@ import androidx.compose.ui.unit.sp
 import com.example.core.database.MediaItemEntity
 import com.example.media.AiMusicExportHelper
 import com.example.media.DevicePerformanceEngine
+import com.example.media.EditorAspectRatio
 import com.example.media.EditorClip
 import com.example.media.MediaEditorEngine
+import com.example.media.StudioDraftSummary
 import com.example.media.StudioEditorProjectStore
 import com.example.media.StudioProjectState
 import com.example.media.TempoDetectorEngine
@@ -85,6 +94,7 @@ import com.example.ui.screens.MediaEditorScreen
 import com.example.ui.screens.aimusic.AiStudioColors
 import com.example.ui.screens.aimusic.StudioPillButton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -118,12 +128,26 @@ fun VideoEditorStudioScreen(
     val aiViewModel: VideoAiViewModel = viewModel()
 
     var showFullRenderEngine by remember { mutableStateOf(false) }
+    var showProjectHub by remember { mutableStateOf(initialMedia == null) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var timelineZoomLevel by remember { mutableStateOf(1.0f) }
+    var transitionPulse by remember { mutableStateOf(0f) }
+    var isClipSelectedMode by remember { mutableStateOf(false) }
+    var isDrawerExpanded by remember { mutableStateOf(true) }
+    var savedDrafts by remember { mutableStateOf<List<StudioDraftSummary>>(emptyList()) }
     var fullEngineMode by remember { mutableStateOf(initialMode) }
     var activeSection by remember { mutableStateOf(VideoStudioSection.TIMELINE) }
     var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var customTypeface by remember { mutableStateOf<Typeface?>(null) }
     var previewThumb by remember { mutableStateOf<Bitmap?>(null) }
     var isDetectingBeat by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showProjectHub) {
+        if (showProjectHub) {
+            savedDrafts = StudioEditorProjectStore.listDrafts(context)
+        }
+    }
 
     var state by remember {
         val seedClips = when {
@@ -374,10 +398,248 @@ fun VideoEditorStudioScreen(
         return
     }
 
-    BackHandler(onBack = onBack)
-
     val totalTimelineMs = remember(state.clips) {
         state.clips.sumOf { it.activeDurationMs }.coerceAtLeast(5000L)
+    }
+    val timelineScrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val effectiveDpPerSec = TIMELINE_DP_PER_SEC * timelineZoomLevel
+    val pxPerSec = remember(density, effectiveDpPerSec) { with(density) { effectiveDpPerSec.dp.toPx() }.coerceAtLeast(1f) }
+    val playheadMs by remember(totalTimelineMs, pxPerSec) {
+        derivedStateOf {
+            ((timelineScrollState.value / pxPerSec) * 1000f).toLong().coerceIn(0L, totalTimelineMs)
+        }
+    }
+
+    fun splitActiveClipAtPlayhead() {
+        val c = state.activeClip ?: return
+        var clipStartOnTimeline = 0L
+        for (i in 0 until state.selectedClipIdx) {
+            clipStartOnTimeline += state.clips.getOrNull(i)?.activeDurationMs ?: 0L
+        }
+        val offsetInClip = playheadMs - clipStartOnTimeline
+        val splitPoint = if (offsetInClip in 350L..(c.activeDurationMs - 350L)) {
+            c.trimStartMs + offsetInClip
+        } else {
+            (c.trimStartMs + c.trimEndMs) / 2L
+        }
+        if (splitPoint - c.trimStartMs < 350L || c.trimEndMs - splitPoint < 350L) {
+            onShowMessage("Klip terlalu pendek untuk dibagi.")
+            return
+        }
+        pushState { st ->
+            val list = st.clips.toMutableList()
+            list[st.selectedClipIdx] = c.copy(trimEndMs = splitPoint)
+            list.add(st.selectedClipIdx + 1, c.copy(id = UUID.randomUUID().toString(), trimStartMs = splitPoint))
+            st.copy(clips = list, selectedClipIdx = st.selectedClipIdx + 1)
+        }
+        onShowMessage("Klip dibagi menjadi 2 bagian.")
+    }
+
+    fun duplicateActiveClip() {
+        val c = state.activeClip ?: return
+        pushState { st ->
+            val list = st.clips.toMutableList()
+            list.add(st.selectedClipIdx + 1, c.copy(id = UUID.randomUUID().toString()))
+            st.copy(clips = list, selectedClipIdx = st.selectedClipIdx + 1)
+        }
+        onShowMessage("Klip disalin.")
+    }
+
+    fun deleteActiveClip() {
+        if (state.activeClip == null) return
+        val willBeEmpty = state.clips.size <= 1
+        pushState { st ->
+            val list = st.clips.toMutableList()
+            list.removeAt(st.selectedClipIdx)
+            st.copy(clips = list, selectedClipIdx = st.selectedClipIdx.coerceAtMost((list.size - 1).coerceAtLeast(0)))
+        }
+        if (willBeEmpty) isClipSelectedMode = false
+        onShowMessage("Klip dihapus dari timeline.")
+    }
+
+    // Real inline timeline playback advancing playhead, auto-scrolling & syncing active clip
+    LaunchedEffect(isPlaying, totalTimelineMs, pxPerSec) {
+        if (!isPlaying) return@LaunchedEffect
+        val maxScrollPx = ((totalTimelineMs / 1000f) * pxPerSec).toInt().coerceAtLeast(1)
+        if (timelineScrollState.value >= maxScrollPx - 2) {
+            timelineScrollState.scrollTo(0)
+        }
+        var lastTickMs = System.currentTimeMillis()
+        while (isPlaying) {
+            delay(32L)
+            val now = System.currentTimeMillis()
+            val dtSec = ((now - lastTickMs).coerceIn(1L, 120L)) / 1000f
+            lastTickMs = now
+            val nextPx = (timelineScrollState.value + (dtSec * pxPerSec)).toInt()
+            if (nextPx >= maxScrollPx) {
+                timelineScrollState.scrollTo(maxScrollPx)
+                isPlaying = false
+                break
+            }
+            timelineScrollState.scrollTo(nextPx)
+            val curMs = ((nextPx / pxPerSec) * 1000f).toLong()
+            var acc = 0L
+            for (i in state.clips.indices) {
+                acc += state.clips[i].activeDurationMs
+                if (curMs < acc) {
+                    if (state.selectedClipIdx != i) {
+                        state = state.copy(selectedClipIdx = i)
+                        if (state.activeTransition != "Cut") transitionPulse = 0.72f
+                    }
+                    break
+                }
+            }
+            if (transitionPulse > 0.01f) {
+                transitionPulse = (transitionPulse - 0.12f).coerceAtLeast(0f)
+            }
+        }
+    }
+
+    fun freezeActiveClip() {
+        val c = state.activeClip ?: return
+        pushState { st ->
+            val frz = c.copy(
+                id = UUID.randomUUID().toString(),
+                name = "Freeze_${c.name.take(10)}",
+                isVideo = false,
+                isFreeze = true,
+                trimStartMs = 0L,
+                trimEndMs = 3000L,
+                durationMs = 3000L
+            )
+            val list = st.clips.toMutableList()
+            list.add(st.selectedClipIdx + 1, frz)
+            st.copy(clips = list, selectedClipIdx = st.selectedClipIdx + 1)
+        }
+        onShowMessage("Freeze frame 3.0d disisipkan.")
+    }
+
+    fun saveCurrentDraft() {
+        scope.launch {
+            val draft = StudioProjectState(
+                title = state.projectName,
+                clips = state.clips.map { c ->
+                    EditorClip(
+                        id = c.id, uri = c.uri, name = c.name, isVideo = c.isVideo,
+                        originalDurationMs = c.durationMs, trimStartMs = c.trimStartMs, trimEndMs = c.trimEndMs
+                    )
+                }
+            )
+            val ok = StudioEditorProjectStore.saveDraft(context, draft)
+            if (ok) {
+                savedDrafts = StudioEditorProjectStore.listDrafts(context)
+            }
+            onShowMessage(if (ok) "Draft '${state.projectName}' tersimpan di perangkat." else "Gagal menyimpan draft.")
+        }
+    }
+
+    fun shareCurrentProject() {
+        val shareUri = state.activeClip?.uri
+        val parsed = shareUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val canStream = parsed != null && (parsed.scheme == "content" || parsed.scheme == "file")
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            if (canStream) {
+                type = if (state.activeClip?.isVideo == false) "image/*" else "video/*"
+                putExtra(Intent.EXTRA_STREAM, parsed)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } else {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "Proyek ${state.projectName} dibuat dengan LEMBATA PRIME Video Editor Studio.")
+            }
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Bagikan Proyek")) }
+            .onFailure { onShowMessage("Tidak ada aplikasi berbagi yang tersedia.") }
+    }
+
+    if (showProjectHub) {
+        VideoEditorProjectHubScreen(
+            activeState = state,
+            drafts = savedDrafts,
+            onBack = onBack,
+            onCreateNewProject = {
+                pushState { VideoEditorStudioState(projectName = "Proyek ${System.currentTimeMillis() % 1000}") }
+                isClipSelectedMode = false
+                showProjectHub = false
+                activeSection = VideoStudioSection.TIMELINE
+                addMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            },
+            onResumeActiveEditor = { showProjectHub = false },
+            onOpenSection = { sec ->
+                activeSection = sec
+                isDrawerExpanded = true
+                showProjectHub = false
+            },
+            onOpenFullRenderEngine = {
+                onPauseMainPlayer()
+                fullEngineMode = "TRIM_VIDEO"
+                showProjectHub = false
+                showFullRenderEngine = true
+            },
+            onLoadDraft = { draftId ->
+                scope.launch {
+                    val loaded = StudioEditorProjectStore.loadDraft(context, draftId)
+                    if (loaded != null) {
+                        pushState {
+                            VideoEditorStudioState(
+                                projectName = loaded.title.ifBlank { "Draft" },
+                                clips = loaded.clips.map { c ->
+                                    VideoStudioClip(
+                                        id = c.id,
+                                        uri = c.uri,
+                                        name = c.name,
+                                        isVideo = c.isVideo,
+                                        durationMs = c.originalDurationMs.coerceAtLeast(1000L),
+                                        trimStartMs = c.trimStartMs,
+                                        trimEndMs = c.trimEndMs.coerceAtLeast(c.trimStartMs + 300L)
+                                    )
+                                }
+                            )
+                        }
+                        showProjectHub = false
+                        activeSection = VideoStudioSection.TIMELINE
+                        onShowMessage("Draft '${loaded.title}' berhasil dimuat.")
+                    } else {
+                        onShowMessage("Gagal memuat draft.")
+                    }
+                }
+            },
+            onDeleteDraft = { draftId ->
+                scope.launch {
+                    StudioEditorProjectStore.deleteDraft(context, draftId)
+                    savedDrafts = StudioEditorProjectStore.listDrafts(context)
+                    onShowMessage("Draft dihapus.")
+                }
+            },
+            onApplyTemplate = { tpl ->
+                pushState { st ->
+                    st.copy(
+                        ratio = tpl.ratio,
+                        activeFilter = tpl.filterName,
+                        activeTransition = tpl.transitionName,
+                        speedCurve = tpl.speedCurve,
+                        beatSyncEnabled = tpl.beatSync,
+                        texts = st.texts + VideoStudioTextItem(
+                            text = tpl.sampleText,
+                            template = tpl.category,
+                            karaokeHighlight = tpl.category == "Lyric Video"
+                        )
+                    )
+                }
+                showProjectHub = false
+                activeSection = VideoStudioSection.TIMELINE
+                onShowMessage("Template '${tpl.title}' diterapkan!")
+            }
+        )
+        return
+    }
+
+    BackHandler {
+        when {
+            showExportSheet -> showExportSheet = false
+            isClipSelectedMode -> isClipSelectedMode = false
+            else -> onBack()
+        }
     }
     val previewRatio = (state.ratio.ratio ?: (16f / 9f)).coerceIn(0.6f, 2.35f)
     val previewColorFilter = remember(
@@ -411,22 +673,42 @@ fun VideoEditorStudioScreen(
             resolutionLabel = "${state.exportResolution} • ${state.exportFps}fps",
             ratioLabel = state.ratio.label,
             onBack = onBack,
-            onExportClick = { activeSection = VideoStudioSection.EXPORT }
+            onOpenHome = {
+                isPlaying = false
+                showProjectHub = true
+            },
+            onResolutionClick = {
+                isPlaying = false
+                showExportSheet = true
+            },
+            onExportClick = {
+                isPlaying = false
+                showExportSheet = true
+            }
         )
 
-        // Full-bleed Pure Black Preview Monitor
+        // Full-bleed Pure Black Preview Monitor (tap background to exit clip edit mode like CapCut)
+        val playProgress = (playheadMs.toFloat() / totalTimelineMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        val keyframeZoom = if (state.keyframeZoomEnd > 1.01f) {
+            state.keyframeZoomStart + (state.keyframeZoomEnd - state.keyframeZoomStart) * playProgress
+        } else 1f
+        val activeOverlayText = remember(state.texts, playheadMs) {
+            state.texts.firstOrNull { playheadMs in it.startMs..it.endMs } ?: state.texts.lastOrNull()
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(172.dp)
-                .background(CapCutPalette.CanvasBg),
+                .then(if (isDrawerExpanded) Modifier.height(166.dp) else Modifier.weight(1f))
+                .background(CapCutPalette.CanvasBg)
+                .clickable(enabled = isClipSelectedMode) { isClipSelectedMode = false },
             contentAlignment = Alignment.Center
         ) {
             val active = state.activeClip
             Box(
                 modifier = Modifier
-                    .height(156.dp)
-                    .aspectRatio(previewRatio)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .fillMaxHeight(if (isDrawerExpanded) 0.94f else 0.92f)
+                    .aspectRatio(previewRatio, matchHeightConstraintsFirst = true)
                     .clip(activeMaskShape)
                     .background(
                         Brush.linearGradient(
@@ -437,8 +719,9 @@ fun VideoEditorStudioScreen(
                         if (active != null) {
                             alpha = active.opacity.coerceIn(0.15f, 1f)
                             rotationZ = active.rotationDeg.toFloat()
-                            scaleX = active.cropZoom * (if (active.flipH) -1f else 1f)
-                            scaleY = active.cropZoom * (if (active.flipV) -1f else 1f)
+                            val combinedZoom = active.cropZoom * keyframeZoom
+                            scaleX = combinedZoom * (if (active.flipH) -1f else 1f)
+                            scaleY = combinedZoom * (if (active.flipV) -1f else 1f)
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -455,6 +738,14 @@ fun VideoEditorStudioScreen(
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
                 }
                 Box(modifier = Modifier.fillMaxSize().background(VideoEditorCatalogs.filterTint(state.activeFilter)))
+                if (transitionPulse > 0.01f) {
+                    val pulseColor = when (state.activeTransition) {
+                        "Flash White" -> Color.White
+                        "Black Dip" -> Color.Black
+                        else -> CapCutPalette.Accent
+                    }
+                    Box(modifier = Modifier.fillMaxSize().background(pulseColor.copy(alpha = transitionPulse * 0.65f)))
+                }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
                     if (thumb == null) {
                         Icon(Icons.Default.Movie, contentDescription = null, tint = CapCutPalette.Accent)
@@ -467,7 +758,7 @@ fun VideoEditorStudioScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    state.texts.lastOrNull()?.let { latestText ->
+                    activeOverlayText?.let { latestText ->
                         Text(
                             latestText.text,
                             color = if (latestText.karaokeHighlight) CapCutPalette.TextTrack else Color.White,
@@ -505,6 +796,30 @@ fun VideoEditorStudioScreen(
                     )
                 }
             }
+            // Subtle floating clickable ratio chip in top-left of preview monitor
+            Surface(
+                onClick = {
+                    val ratios = EditorAspectRatio.entries
+                    val next = ratios[(ratios.indexOf(state.ratio) + 1) % ratios.size]
+                    pushState { it.copy(ratio = next) }
+                    onShowMessage("Rasio kanvas: ${next.label}")
+                },
+                color = Color.Black.copy(alpha = 0.58f),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .minimumInteractiveComponentSize()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("ve_preview_ratio_chip")
+            ) {
+                Text(
+                    text = state.ratio.label,
+                    color = CapCutPalette.Accent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
             // Subtle floating filter/transition status badge
             Surface(
                 color = Color.Black.copy(alpha = 0.58f),
@@ -523,6 +838,7 @@ fun VideoEditorStudioScreen(
             }
             IconButton(
                 onClick = {
+                    isPlaying = false
                     onPauseMainPlayer()
                     fullEngineMode = "TRIM_VIDEO"
                     showFullRenderEngine = true
@@ -538,40 +854,95 @@ fun VideoEditorStudioScreen(
             }
         }
 
-        // CapCut Transport Row (Timecode | Play | Undo/Redo/Fullscreen)
+        // CapCut Transport Row (Live Timecode | Inline Play/Pause | Keyframe/Undo/Redo/Fullscreen)
         CapCutTransportRow(
+            playheadMs = playheadMs,
             totalDurationMs = totalTimelineMs,
+            isPlaying = isPlaying,
+            keyframeActive = state.keyframeZoomEnd > 1.01f,
             canUndo = undoStack.isNotEmpty(),
             canRedo = redoStack.isNotEmpty(),
-            onPlayPreview = {
-                onPauseMainPlayer()
-                fullEngineMode = "TRIM_VIDEO"
-                showFullRenderEngine = true
+            onPlayPause = {
+                if (state.clips.isEmpty()) {
+                    onShowMessage("Tambahkan klip media terlebih dahulu.")
+                } else {
+                    isPlaying = !isPlaying
+                }
+            },
+            onToggleKeyframe = {
+                val activeKf = state.keyframeZoomEnd > 1.01f
+                pushState { it.copy(keyframeZoomStart = 1f, keyframeZoomEnd = if (activeKf) 1f else 1.22f) }
+                onShowMessage(if (activeKf) "Keyframe zoom dinonaktifkan." else "Keyframe zoom 1.0× → 1.22× ditambahkan!")
             },
             onUndo = {
                 if (undoStack.isNotEmpty()) {
+                    isPlaying = false
                     redoStack.add(state)
                     state = undoStack.removeAt(undoStack.lastIndex)
                 }
             },
             onRedo = {
                 if (redoStack.isNotEmpty()) {
+                    isPlaying = false
                     undoStack.add(state)
                     state = redoStack.removeAt(redoStack.lastIndex)
                 }
             },
             onFullscreen = {
+                isPlaying = false
                 onPauseMainPlayer()
                 fullEngineMode = "TRIM_VIDEO"
                 showFullRenderEngine = true
             }
         )
 
-        // CapCut Multi-Track Timeline Strip with Fixed Vertical White Playhead
+        // CapCut Scrubbable Multi-Track Timeline Strip with Ruler, Drag-Trim Handles & Transition Diamonds
         CapCutMultiTrackTimeline(
             state = state,
             previewThumb = previewThumb,
-            onSelectClip = { idx -> state = state.copy(selectedClipIdx = idx) },
+            isClipSelectedMode = isClipSelectedMode,
+            timelineScrollState = timelineScrollState,
+            dpPerSec = effectiveDpPerSec,
+            zoomLabel = if (timelineZoomLevel == 1.0f) "1×" else "${timelineZoomLevel}×",
+            onCycleZoom = {
+                val levels = listOf(0.7f, 1.0f, 1.5f, 2.0f)
+                val next = levels[(levels.indexOfFirst { kotlin.math.abs(it - timelineZoomLevel) < 0.08f } + 1) % levels.size]
+                timelineZoomLevel = next
+                onShowMessage("Zoom timeline: ${next}×")
+            },
+            onSelectClip = { idx ->
+                isPlaying = false
+                state = state.copy(selectedClipIdx = idx)
+                isClipSelectedMode = true
+            },
+            onTrimClipEdge = { deltaStartMs, deltaEndMs ->
+                isPlaying = false
+                val idx = state.selectedClipIdx
+                val c = state.clips.getOrNull(idx) ?: return@CapCutMultiTrackTimeline
+                val maxDur = c.durationMs.coerceAtLeast(1000L)
+                val nextStart = (c.trimStartMs + deltaStartMs).coerceIn(0L, (c.trimEndMs - 400L).coerceAtLeast(0L))
+                val nextEnd = (c.trimEndMs + deltaEndMs).coerceIn((nextStart + 400L).coerceAtMost(maxDur), maxDur)
+                if (nextStart != c.trimStartMs || nextEnd != c.trimEndMs) {
+                    val list = state.clips.toMutableList()
+                    list[idx] = c.copy(trimStartMs = nextStart, trimEndMs = nextEnd)
+                    state = state.copy(clips = list)
+                }
+            },
+            onTransitionClick = { idx ->
+                isPlaying = false
+                state = state.copy(selectedClipIdx = idx)
+                isClipSelectedMode = false
+                activeSection = VideoStudioSection.EFFECTS
+                isDrawerExpanded = true
+                onShowMessage("Pilih efek transisi antar klip.")
+            },
+            onCoverClick = {
+                isPlaying = false
+                isClipSelectedMode = false
+                activeSection = VideoStudioSection.PHOTO
+                isDrawerExpanded = true
+                onShowMessage("Atur Sampul / Thumbnail di tab Foto.")
+            },
             onToggleMute = {
                 val c = state.activeClip ?: return@CapCutMultiTrackTimeline
                 val nextVol = if (c.volume <= 0.05f) 1f else 0f
@@ -585,14 +956,26 @@ fun VideoEditorStudioScreen(
                 onShowMessage(if (nextVol == 0f) "Audio klip dibisukan." else "Audio klip diaktifkan.")
             },
             onAddClip = { addMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-            onJumpToAudio = { activeSection = VideoStudioSection.AUDIO },
-            onJumpToText = { activeSection = VideoStudioSection.TEXT_LYRICS }
+            onAddOverlay = {
+                pushState { it.copy(overlayCount = it.overlayCount + 1) }
+                onShowMessage("Layer overlay ditambahkan (${state.overlayCount + 1}).")
+            },
+            onJumpToAudio = {
+                isClipSelectedMode = false
+                activeSection = VideoStudioSection.AUDIO
+                isDrawerExpanded = true
+            },
+            onJumpToText = {
+                isClipSelectedMode = false
+                activeSection = VideoStudioSection.TEXT_LYRICS
+                isDrawerExpanded = true
+            }
         )
 
-        // Contextual Rounded Tool Drawer
+        // Contextual Rounded Tool Drawer (collapsible for wide canvas editing)
         Column(
             modifier = Modifier
-                .weight(1f)
+                .then(if (isDrawerExpanded) Modifier.weight(1f) else Modifier.height(44.dp))
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                 .background(CapCutPalette.Surface)
@@ -605,31 +988,50 @@ fun VideoEditorStudioScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .minimumInteractiveComponentSize()
+                    .clickable { isDrawerExpanded = !isDrawerExpanded }
+                    .padding(horizontal = 14.dp, vertical = 5.dp)
+                    .testTag("ve_drawer_toggle_btn"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = activeSection.fullTitle,
+                    text = if (isClipSelectedMode && state.activeClip != null) "Edit Klip • ${state.activeClip?.name}" else activeSection.fullTitle,
                     color = Color.White,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Box(
                     modifier = Modifier
                         .width(34.dp)
                         .height(3.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White.copy(alpha = 0.22f))
+                        .background(Color.White.copy(alpha = 0.25f))
                 )
-                Text(
-                    text = "${activeSection.number}/09",
-                    color = CapCutPalette.Accent,
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.weight(0.55f),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${activeSection.number}/09",
+                        color = CapCutPalette.Accent,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Icon(
+                        if (isDrawerExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                        contentDescription = if (isDrawerExpanded) "Tutup panel alat" else "Buka panel alat",
+                        tint = CapCutPalette.Muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
+            if (isDrawerExpanded) {
             HorizontalDivider(color = CapCutPalette.Hairline.copy(alpha = 0.65f), thickness = 0.6.dp)
 
             Column(
@@ -651,49 +1053,15 @@ fun VideoEditorStudioScreen(
                         pushState { it.copy(overlayCount = it.overlayCount + 1) }
                         onShowMessage("Layer overlay ditambahkan (${state.overlayCount + 1}).")
                     },
-                    onSelectClip = { idx -> state = state.copy(selectedClipIdx = idx) },
-                    onSplitClip = {
-                        val c = state.activeClip ?: return@VideoTimelineTab
-                        val mid = (c.trimStartMs + c.trimEndMs) / 2L
-                        if (mid - c.trimStartMs < 350L) {
-                            onShowMessage("Klip terlalu pendek untuk dibagi.")
-                            return@VideoTimelineTab
-                        }
-                        pushState { st ->
-                            val list = st.clips.toMutableList()
-                            list[st.selectedClipIdx] = c.copy(trimEndMs = mid)
-                            list.add(st.selectedClipIdx + 1, c.copy(id = UUID.randomUUID().toString(), trimStartMs = mid))
-                            st.copy(clips = list, selectedClipIdx = st.selectedClipIdx + 1)
-                        }
-                        onShowMessage("Klip dibagi menjadi 2 bagian.")
+                    onSelectClip = { idx ->
+                        state = state.copy(selectedClipIdx = idx)
+                        isClipSelectedMode = true
                     },
-                    onDuplicateClip = {
-                        val c = state.activeClip ?: return@VideoTimelineTab
-                        pushState { st ->
-                            val list = st.clips.toMutableList()
-                            list.add(st.selectedClipIdx + 1, c.copy(id = UUID.randomUUID().toString()))
-                            st.copy(clips = list, selectedClipIdx = st.selectedClipIdx + 1)
-                        }
-                    },
-                    onDeleteClip = {
-                        if (state.activeClip == null) return@VideoTimelineTab
-                        pushState { st ->
-                            val list = st.clips.toMutableList()
-                            list.removeAt(st.selectedClipIdx)
-                            st.copy(clips = list, selectedClipIdx = st.selectedClipIdx.coerceAtMost((list.size - 1).coerceAtLeast(0)))
-                        }
-                    },
+                    onSplitClip = { splitActiveClipAtPlayhead() },
+                    onDuplicateClip = { duplicateActiveClip() },
+                    onDeleteClip = { deleteActiveClip() },
                     onReplaceClip = { replaceMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                    onFreezeClip = {
-                        val c = state.activeClip ?: return@VideoTimelineTab
-                        pushState { st ->
-                            val frz = c.copy(id = UUID.randomUUID().toString(), name = "Freeze_${c.name.take(10)}", isVideo = false, isFreeze = true, trimStartMs = 0L, trimEndMs = 3000L, durationMs = 3000L)
-                            val list = st.clips.toMutableList()
-                            list.add(st.selectedClipIdx + 1, frz)
-                            st.copy(clips = list, selectedClipIdx = st.selectedClipIdx + 1)
-                        }
-                        onShowMessage("Freeze frame 3.0d disisipkan.")
-                    },
+                    onFreezeClip = { freezeActiveClip() },
                     onUpdateClip = { fn ->
                         pushState { st ->
                             val list = st.clips.toMutableList()
@@ -891,53 +1259,178 @@ fun VideoEditorStudioScreen(
                     state = state,
                     deviceReport = deviceReport,
                     onUpdateState = { pushState(it) },
-                    onSaveDraft = {
-                        scope.launch {
-                            val draft = StudioProjectState(
-                                title = state.projectName,
-                                clips = state.clips.map { c ->
-                                    EditorClip(
-                                        id = c.id, uri = c.uri, name = c.name, isVideo = c.isVideo,
-                                        originalDurationMs = c.durationMs, trimStartMs = c.trimStartMs, trimEndMs = c.trimEndMs
-                                    )
-                                }
-                            )
-                            val ok = StudioEditorProjectStore.saveDraft(context, draft)
-                            onShowMessage(if (ok) "Draft '${state.projectName}' tersimpan di perangkat." else "Gagal menyimpan draft.")
-                        }
-                    },
+                    onSaveDraft = { saveCurrentDraft() },
                     onOpenRenderExport = {
                         onPauseMainPlayer()
                         fullEngineMode = "TRIM_VIDEO"
                         showFullRenderEngine = true
                     },
-                    onDirectShare = {
-                        val shareUri = state.activeClip?.uri
-                        val parsed = shareUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                        val canStream = parsed != null && (parsed.scheme == "content" || parsed.scheme == "file")
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            if (canStream) {
-                                type = if (state.activeClip?.isVideo == false) "image/*" else "video/*"
-                                putExtra(Intent.EXTRA_STREAM, parsed)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            } else {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "Proyek ${state.projectName} dibuat dengan LEMBATA PRIME Video Editor Studio.")
-                            }
-                        }
-                        runCatching { context.startActivity(Intent.createChooser(intent, "Bagikan Proyek")) }
-                            .onFailure { onShowMessage("Tidak ada aplikasi berbagi yang tersedia.") }
-                    }
+                    onDirectShare = { shareCurrentProject() }
                 )
                 }
                 Spacer(Modifier.height(18.dp))
             }
+            }
         }
 
-        // Sticky CapCut Bottom Icon + Label Toolbar
+        // Dual-mode Sticky CapCut Bottom Toolbar (Top-level <-> Contextual Clip Actions)
         CapCutBottomToolbar(
             activeSection = activeSection,
-            onSelectSection = { activeSection = it }
+            isClipSelectedMode = isClipSelectedMode,
+            hasActiveClip = state.activeClip != null,
+            onSelectSection = { sec ->
+                activeSection = sec
+                isDrawerExpanded = true
+            },
+            onExitClipMode = { isClipSelectedMode = false },
+            onClipAction = { action ->
+                when (action) {
+                    CapCutClipAction.SPLIT -> splitActiveClipAtPlayhead()
+                    CapCutClipAction.SPEED -> {
+                        val speeds = listOf(0.5f, 1.0f, 1.5f, 2.0f)
+                        val cur = state.activeClip?.speed ?: 1f
+                        val next = speeds[(speeds.indexOfFirst { kotlin.math.abs(it - cur) < 0.05f } + 1) % speeds.size]
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(speed = next)
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Kecepatan klip: ${next}×")
+                    }
+                    CapCutClipAction.VOLUME -> {
+                        val cur = state.activeClip?.volume ?: 1f
+                        val next = when {
+                            cur <= 0.05f -> 0.5f
+                            cur <= 0.6f -> 1.0f
+                            else -> 0f
+                        }
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(volume = next)
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Volume klip: ${(next * 100).toInt()}%")
+                    }
+                    CapCutClipAction.ANIMATION -> {
+                        isClipSelectedMode = false
+                        activeSection = VideoStudioSection.ANIMATION
+                        isDrawerExpanded = true
+                    }
+                    CapCutClipAction.DELETE -> deleteActiveClip()
+                    CapCutClipAction.DUPLICATE -> duplicateActiveClip()
+                    CapCutClipAction.REPLACE -> replaceMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    CapCutClipAction.ROTATE -> {
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) {
+                                val c = list[st.selectedClipIdx]
+                                list[st.selectedClipIdx] = c.copy(rotationDeg = (c.rotationDeg + 90) % 360)
+                            }
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Klip diputar 90°.")
+                    }
+                    CapCutClipAction.FLIP -> {
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) {
+                                val c = list[st.selectedClipIdx]
+                                list[st.selectedClipIdx] = c.copy(flipH = !c.flipH)
+                            }
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Flip horizontal diperbarui.")
+                    }
+                    CapCutClipAction.CROP -> {
+                        val zooms = listOf(1.0f, 1.25f, 1.5f)
+                        val cur = state.activeClip?.cropZoom ?: 1f
+                        val next = zooms[(zooms.indexOfFirst { kotlin.math.abs(it - cur) < 0.08f } + 1) % zooms.size]
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(cropZoom = next)
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Crop zoom: ${next}×")
+                    }
+                    CapCutClipAction.MASK -> {
+                        val masks = MaskShape.entries
+                        val cur = state.activeClip?.maskShape ?: MaskShape.NONE
+                        val next = masks[(masks.indexOf(cur) + 1) % masks.size]
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(maskShape = next)
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Mask klip: ${next.label}")
+                    }
+                    CapCutClipAction.CHROMA -> {
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) {
+                                val c = list[st.selectedClipIdx]
+                                list[st.selectedClipIdx] = c.copy(chromaKeyEnabled = !c.chromaKeyEnabled)
+                            }
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Chroma Key diperbarui.")
+                    }
+                    CapCutClipAction.FREEZE -> freezeActiveClip()
+                    CapCutClipAction.REVERSE -> {
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) {
+                                val c = list[st.selectedClipIdx]
+                                list[st.selectedClipIdx] = c.copy(reversed = !c.reversed)
+                            }
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Mode putar mundur diperbarui.")
+                    }
+                    CapCutClipAction.STABILIZE -> {
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) {
+                                val c = list[st.selectedClipIdx]
+                                list[st.selectedClipIdx] = c.copy(stabilized = !c.stabilized)
+                            }
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Stabilisasi klip diperbarui.")
+                    }
+                    CapCutClipAction.BLEND -> {
+                        val blends = BlendModePreset.entries
+                        val cur = state.activeClip?.blendMode ?: BlendModePreset.NORMAL
+                        val next = blends[(blends.indexOf(cur) + 1) % blends.size]
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(blendMode = next)
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Blend mode: ${next.label}")
+                    }
+                }
+            }
+        )
+    }
+
+    if (showExportSheet) {
+        VideoEditorCapCutExportSheet(
+            state = state,
+            deviceReport = deviceReport,
+            onDismiss = { showExportSheet = false },
+            onUpdateState = { pushState(it) },
+            onSaveDraft = { saveCurrentDraft() },
+            onOpenCloudSyncTab = {
+                isClipSelectedMode = false
+                activeSection = VideoStudioSection.EXPORT
+                isDrawerExpanded = true
+            },
+            onDirectShare = { shareCurrentProject() },
+            onRenderMp4 = {
+                onPauseMainPlayer()
+                fullEngineMode = "TRIM_VIDEO"
+                showFullRenderEngine = true
+            }
         )
     }
 }

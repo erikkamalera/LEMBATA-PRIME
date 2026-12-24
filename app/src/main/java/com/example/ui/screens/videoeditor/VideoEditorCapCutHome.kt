@@ -1,0 +1,578 @@
+package com.example.ui.screens.videoeditor
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Title
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.media.StudioDraftSummary
+import com.example.media.formatStudioTimecode
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private data class HomeQuickTool(
+    val label: String,
+    val icon: ImageVector,
+    val accent: Color,
+    val section: VideoStudioSection? = null,
+    val openRenderEngine: Boolean = false
+)
+
+/**
+ * CapCut-inspired mobile Project Hub screen for LEMBATA PRIME Video Editor Studio.
+ * Provides a prominent "+ Proyek Baru" card, quick tools, active project resume card,
+ * real saved drafts loaded from StudioEditorProjectStore, and 1-tap template launcher.
+ */
+@Composable
+internal fun VideoEditorProjectHubScreen(
+    activeState: VideoEditorStudioState,
+    drafts: List<StudioDraftSummary>,
+    onBack: () -> Unit,
+    onCreateNewProject: () -> Unit,
+    onResumeActiveEditor: () -> Unit,
+    onOpenSection: (VideoStudioSection) -> Unit,
+    onOpenFullRenderEngine: () -> Unit,
+    onLoadDraft: (String) -> Unit,
+    onDeleteDraft: (String) -> Unit,
+    onApplyTemplate: (VideoTemplateItem) -> Unit
+) {
+    BackHandler(onBack = onResumeActiveEditor)
+
+    val quickTools = listOf(
+        HomeQuickTool("AutoCut", Icons.Default.ContentCut, CapCutPalette.Accent, VideoStudioSection.AI_VIDEO),
+        HomeQuickTool("AI Video", Icons.Default.AutoAwesome, Color(0xFFD83AFF), VideoStudioSection.AI_VIDEO),
+        HomeQuickTool("Teks", Icons.Default.Title, CapCutPalette.TextTrack, VideoStudioSection.TEXT_LYRICS),
+        HomeQuickTool("Audio", Icons.Default.MusicNote, CapCutPalette.AudioTrack, VideoStudioSection.AUDIO),
+        HomeQuickTool("Efek", Icons.Default.AutoFixHigh, Color(0xFFFF6B8A), VideoStudioSection.EFFECTS),
+        HomeQuickTool("Kolase", Icons.Default.PhotoLibrary, Color(0xFF4C9BFF), VideoStudioSection.PHOTO),
+        HomeQuickTool("Template", Icons.Default.GridView, Color(0xFFF5B942), VideoStudioSection.TEMPLATES),
+        HomeQuickTool("Render MP4", Icons.Default.PlayArrow, Color(0xFF28E09B), openRenderEngine = true)
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CapCutPalette.Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        // Top Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("ve_home_back_btn")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Studio Video",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Black
+                )
+                Text(
+                    text = "LEMBATA PRIME • Multi-Track Editor",
+                    color = CapCutPalette.Muted,
+                    fontSize = 10.5.sp
+                )
+            }
+            Surface(
+                onClick = onResumeActiveEditor,
+                color = CapCutPalette.TrackBg,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .padding(end = 6.dp)
+                    .testTag("ve_home_open_editor_btn")
+            ) {
+                Text(
+                    text = "Editor",
+                    color = CapCutPalette.Accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            // Signature Hero "+ Proyek Baru" Banner
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(132.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFF00F2EA), Color(0xFF4BE6F7), Color(0xFFE9FFFF))
+                        )
+                    )
+                    .clickable(onClick = onCreateNewProject)
+                    .testTag("ve_home_new_project_btn"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(CapCutPalette.AccentInk),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Buat proyek baru",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Text(
+                        text = "Proyek Baru",
+                        color = CapCutPalette.AccentInk,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = "Pilih video atau foto untuk mulai mengedit",
+                        color = CapCutPalette.AccentInk.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            // Quick Tools Strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                quickTools.forEach { tool ->
+                    Column(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .width(66.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                if (tool.openRenderEngine) onOpenFullRenderEngine()
+                                else tool.section?.let(onOpenSection)
+                            }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(CapCutPalette.Surface)
+                                .border(0.8.dp, tool.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                tool.icon,
+                                contentDescription = tool.label,
+                                tint = tool.accent,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Text(
+                            text = tool.label,
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+
+            // Active Session Card
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Proyek Aktif",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Surface(
+                    onClick = onResumeActiveEditor,
+                    color = CapCutPalette.Surface,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, CapCutPalette.Accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .testTag("ve_home_resume_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CapCutPalette.TrackBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Movie, contentDescription = null, tint = CapCutPalette.Accent, modifier = Modifier.size(26.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = activeState.projectName,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${activeState.clips.size} klip • ${activeState.ratio.label} • ${formatStudioTimecode(activeState.totalDurationMs)}",
+                                color = CapCutPalette.Muted,
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                text = "Filter: ${activeState.activeFilter} • ${activeState.texts.size} teks",
+                                color = CapCutPalette.Accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Surface(
+                            color = CapCutPalette.Accent,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "Lanjut",
+                                color = CapCutPalette.AccentInk,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Saved Drafts Section
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Draft Tersimpan (${drafts.size})",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Lokal Perangkat",
+                        color = CapCutPalette.Muted,
+                        fontSize = 10.5.sp
+                    )
+                }
+
+                if (drafts.isEmpty()) {
+                    Surface(
+                        color = CapCutPalette.Surface,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, tint = CapCutPalette.Muted)
+                            Text(
+                                text = "Belum ada draft tersimpan. Gunakan tombol 'Simpan Draft' di menu Ekspor untuk menyimpan progres.",
+                                color = CapCutPalette.Muted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    }
+                } else {
+                    drafts.forEach { draft ->
+                        Surface(
+                            onClick = { onLoadDraft(draft.id) },
+                            color = CapCutPalette.Surface,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(0.8.dp, CapCutPalette.Hairline, RoundedCornerShape(14.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(CapCutPalette.TrackBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.Movie, contentDescription = null, tint = Color.White.copy(alpha = 0.78f))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = draft.title.ifBlank { "Draft Tanpa Judul" },
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${draft.clipCount} klip • ${formatStudioTimecode(draft.durationMs)} • ${formatDraftDate(draft.updatedAtMs)}",
+                                        color = CapCutPalette.Muted,
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteDraft(draft.id) }) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Hapus draft",
+                                        tint = Color(0xFFFF5E73),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Template Strip
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Template Cepat",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Lihat semua",
+                        color = CapCutPalette.Accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { onOpenSection(VideoStudioSection.TEMPLATES) }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    VideoEditorCatalogs.TEMPLATES.take(6).forEach { tpl ->
+                        val accent = Color(tpl.accentHex)
+                        Surface(
+                            onClick = { onApplyTemplate(tpl) },
+                            color = CapCutPalette.Surface,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .widthIn(min = 146.dp, max = 166.dp)
+                                .border(0.8.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .testTag("ve_home_tpl_${tpl.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(11.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    color = accent.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = tpl.category,
+                                        color = accent,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = tpl.title,
+                                    color = Color.White,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = tpl.subtitle,
+                                    color = CapCutPalette.Muted,
+                                    fontSize = 10.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+        }
+
+        HorizontalDivider(color = CapCutPalette.Hairline, thickness = 0.7.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(CapCutPalette.Bg)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            HubNavTab(
+                label = "Edit",
+                icon = Icons.Default.ContentCut,
+                selected = true,
+                onClick = onResumeActiveEditor
+            )
+            HubNavTab(
+                label = "Template",
+                icon = Icons.Default.GridView,
+                selected = false,
+                onClick = { onOpenSection(VideoStudioSection.TEMPLATES) }
+            )
+            HubNavTab(
+                label = "AI Video",
+                icon = Icons.Default.AutoAwesome,
+                selected = false,
+                onClick = { onOpenSection(VideoStudioSection.AI_VIDEO) }
+            )
+            HubNavTab(
+                label = "Render",
+                icon = Icons.Default.PlayArrow,
+                selected = false,
+                onClick = onOpenFullRenderEngine
+            )
+        }
+    }
+}
+
+@Composable
+private fun HubNavTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .widthIn(min = 68.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) Color.White else CapCutPalette.Muted,
+            modifier = Modifier.size(21.dp)
+        )
+        Text(
+            text = label,
+            color = if (selected) Color.White else CapCutPalette.Muted,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+private fun formatDraftDate(epochMs: Long): String = runCatching {
+    SimpleDateFormat("dd MMM", Locale.forLanguageTag("id-ID")).format(Date(epochMs))
+}.getOrDefault("-")
