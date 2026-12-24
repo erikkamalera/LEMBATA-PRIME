@@ -36,6 +36,7 @@ jobs:
           SDKMANAGER=""
           for CANDIDATE in \
             "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_ROOT/cmdline-tools/latest-2/bin/sdkmanager" \
             "$SDK_ROOT/tools/bin/sdkmanager" \
             "$(command -v sdkmanager 2>/dev/null || true)"; do
             if [ -n "$CANDIDATE" ] && [ -x "$CANDIDATE" ]; then
@@ -44,29 +45,33 @@ jobs:
             fi
           done
 
-          if [ -n "$SDKMANAGER" ]; then
-            echo "Using sdkmanager: $SDKMANAGER"
-            set +o pipefail
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            set -o pipefail
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager tidak ditemukan di $SDK_ROOT"
+            exit 1
+          fi
 
-            # Update cmdline-tools so API 37.0 packages are visible on older runner images
-            "$SDKMANAGER" --install "cmdline-tools;latest" > /dev/null 2>&1 || true
-            if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-              SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-            fi
+          echo "Initial sdkmanager: $SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
 
-            set +o pipefail
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            set -o pipefail
+          # Update cmdline-tools so major.minor API 37.0 packages parse cleanly on older runner images
+          "$SDKMANAGER" --install "cmdline-tools;latest" || echo "::warning::Update cmdline-tools;latest gagal, lanjut dengan versi bawaan."
+          if [ -x "$SDK_ROOT/cmdline-tools/latest-2/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest-2/bin/sdkmanager"
+          elif [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "Active sdkmanager: $SDKMANAGER"
 
-            "$SDKMANAGER" --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" || \
-              "$SDKMANAGER" --install "platform-tools" "platforms;android-37.0" || true
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
 
-            # Write accepted license hashes explicitly if missing
-            mkdir -p "$SDK_ROOT/licenses"
+          if [ ! -f "$SDK_ROOT/platforms/android-37.0/android.jar" ]; then
+            "$SDKMANAGER" --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0"
           else
-            echo "::warning::sdkmanager not found; relying on preinstalled SDK / AGP auto-download."
+            "$SDKMANAGER" --install "platform-tools" "build-tools;37.0.0" || true
           fi
 
           echo "Installed platforms:"
@@ -74,8 +79,14 @@ jobs:
           echo "Installed build-tools:"
           ls -la "$SDK_ROOT/build-tools" || true
 
+          if [ ! -f "$SDK_ROOT/platforms/android-37.0/android.jar" ]; then
+            echo "::error::android-37.0/android.jar tidak ditemukan setelah instalasi!"
+            "$SDKMANAGER" --list | grep -E "platforms;android-37|build-tools;37" || true
+            exit 1
+          fi
+
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.3.1"
 
@@ -119,10 +130,8 @@ jobs:
 
       - name: Verify project config
         run: |
-          echo "Java version:"
           java -version
-          echo "Gradle version:"
-          gradle --version || true
+          gradle --version
           if [ -f app/google-services.json ]; then
             echo "app/google-services.json: present"
           else
@@ -131,6 +140,7 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          set -o pipefail
           GRADLE_ARGS=(
             :app:assembleDebug
             --no-daemon
@@ -139,15 +149,22 @@ jobs:
             "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
           )
           if command -v gradle > /dev/null 2>&1; then
-            echo "Running system Gradle (from setup-gradle)..."
-            gradle "${GRADLE_ARGS[@]}"
+            gradle "${GRADLE_ARGS[@]}" 2>&1 | tee build-debug.log
           else
             chmod +x gradlew || true
-            ./gradlew "${GRADLE_ARGS[@]}"
+            ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee build-debug.log
           fi
           ls -lh app/build/outputs/apk/debug/app-debug.apk
           cp app/build/outputs/apk/debug/app-debug.apk LEMBATA-PRIME-v1.0.0.apk
           ls -lh LEMBATA-PRIME-v1.0.0.apk
+
+      - name: Upload build log on failure
+        if: failure() && hashFiles('build-debug.log') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-debug-log
+          path: build-debug.log
+          retention-days: 7
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -177,7 +194,7 @@ jobs:
             if [ -f LEMBATA-PRIME-v1.0.0.apk ]; then
               echo "- **APK berhasil dibuat!** Unduh artefak **\`LEMBATA-PRIME-debug-apk\`** di halaman workflow ini."
             else
-              echo "- **APK gagal dibuat.** Buka step **\`Build Debug APK\`** (atau step yang bertanda merah) lalu salin pesan error terakhirnya."
+              echo "- **APK gagal dibuat.** Unduh artefak **\`build-debug-log\`** (jika ada) atau salin error dari step yang bertanda merah."
             fi
             if [ "${{ steps.release.outcome }}" != "success" ]; then
               echo "- **Catatan Releases:** Publikasi ke GitHub Releases dilewati/gagal. Aktifkan *Settings → Actions → General → Workflow permissions → Read and write permissions* bila ingin auto-release."
