@@ -7,10 +7,6 @@ on:
       - main
       - master
 
-concurrency:
-  group: build-apk-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
@@ -27,11 +23,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Free disk space (optional safety)
-        run: |
-          df -h
-
-      - name: Accept Android SDK licenses and install SDK 37
+      - name: Set up Android SDK & install API 37.0
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
@@ -39,6 +31,7 @@ jobs:
           fi
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "Using ANDROID_HOME=$SDK_ROOT"
 
           SDKMANAGER=""
           for CANDIDATE in \
@@ -57,14 +50,21 @@ jobs:
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
             set -o pipefail
 
-            "$SDKMANAGER" --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" || \
-              "$SDKMANAGER" --install "platform-tools" "platforms;android-37.0" || \
-              "$SDKMANAGER" --install "platform-tools" "platforms;android-37" || true
-
-            # Compatibility symlink if AGP looks for android-37 while SDK installs android-37.0
-            if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
-              ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37" || true
+            # Update cmdline-tools so API 37.0 packages are visible on older runner images
+            "$SDKMANAGER" --install "cmdline-tools;latest" > /dev/null 2>&1 || true
+            if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+              SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
             fi
+
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            set -o pipefail
+
+            "$SDKMANAGER" --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" || \
+              "$SDKMANAGER" --install "platform-tools" "platforms;android-37.0" || true
+
+            # Write accepted license hashes explicitly if missing
+            mkdir -p "$SDK_ROOT/licenses"
           else
             echo "::warning::sdkmanager not found; relying on preinstalled SDK / AGP auto-download."
           fi
@@ -117,17 +117,20 @@ jobs:
             echo "YOUTUBE_API_KEY status: not set (app will use built-in official YouTube web explorer)"
           fi
 
-      - name: Verify google-services config
+      - name: Verify project config
         run: |
+          echo "Java version:"
+          java -version
+          echo "Gradle version:"
+          gradle --version || true
           if [ -f app/google-services.json ]; then
-            echo "app/google-services.json found"
+            echo "app/google-services.json: present"
           else
             echo "::warning::app/google-services.json missing; Google Services passthrough is enabled."
           fi
 
       - name: Build Debug APK
         run: |
-          chmod +x gradlew || true
           GRADLE_ARGS=(
             :app:assembleDebug
             --no-daemon
@@ -135,10 +138,12 @@ jobs:
             --stacktrace
             "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
           )
-          if [ -x ./gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            ./gradlew "${GRADLE_ARGS[@]}"
-          else
+          if command -v gradle > /dev/null 2>&1; then
+            echo "Running system Gradle (from setup-gradle)..."
             gradle "${GRADLE_ARGS[@]}"
+          else
+            chmod +x gradlew || true
+            ./gradlew "${GRADLE_ARGS[@]}"
           fi
           ls -lh app/build/outputs/apk/debug/app-debug.apk
           cp app/build/outputs/apk/debug/app-debug.apk LEMBATA-PRIME-v1.0.0.apk
@@ -172,9 +177,9 @@ jobs:
             if [ -f LEMBATA-PRIME-v1.0.0.apk ]; then
               echo "- **APK berhasil dibuat!** Unduh artefak **\`LEMBATA-PRIME-debug-apk\`** di halaman workflow ini."
             else
-              echo "- **APK gagal dibuat.** Silakan cek log pada step \`Build Debug APK\` di atas."
+              echo "- **APK gagal dibuat.** Buka step **\`Build Debug APK\`** (atau step yang bertanda merah) lalu salin pesan error terakhirnya."
             fi
             if [ "${{ steps.release.outcome }}" != "success" ]; then
-              echo "- **Catatan Releases:** Publikasi otomatis ke GitHub Releases dilewati/gagal. Jika ingin rilis otomatis, aktifkan **Read and write permissions** di *Settings → Actions → General → Workflow permissions*. Artefak APK tetap bisa diunduh di atas."
+              echo "- **Catatan Releases:** Publikasi ke GitHub Releases dilewati/gagal. Aktifkan *Settings → Actions → General → Workflow permissions → Read and write permissions* bila ingin auto-release."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
