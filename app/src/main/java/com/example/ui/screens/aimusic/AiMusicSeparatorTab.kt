@@ -27,7 +27,10 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -97,7 +100,21 @@ fun AiMusicSeparatorTab(
     onTogglePlay: () -> Unit,
     onExportStem: (stemId: String, label: String) -> Unit,
     onExportAllStems: () -> Unit,
-    onExportCustomMix: () -> Unit
+    onExportCustomMix: () -> Unit,
+    metronomeBpm: Float = 120f,
+    beatsPerBar: Int = 4,
+    metronomeRunning: Boolean = false,
+    countInEnabled: Boolean = false,
+    metronomeVolume: Float = 0.8f,
+    currentBeatIndex: Int = 0,
+    onToggleMetronome: () -> Unit = {},
+    onToggleCountIn: () -> Unit = {},
+    onMetronomeVolumeChange: (Float) -> Unit = {},
+    onExportClickTrack: () -> Unit = {},
+    onResetMixer: () -> Unit = {},
+    hasExportedAudio: Boolean = false,
+    exportedAudioLabel: String? = null,
+    onShareLastExport: () -> Unit = {}
 ) {
     var presetName by remember { mutableStateOf("") }
     var showIsolationSettings by remember { mutableStateOf(quadResult == null) }
@@ -196,7 +213,21 @@ fun AiMusicSeparatorTab(
                 onExport = { onExportStem("other", "Other") }
             )
 
-            // Quick Master / Export row
+            // Signature 5th channel strip: Smart Metronome Click Track
+            SmartMetronomeMixerRow(
+                bpm = metronomeBpm,
+                beatsPerBar = beatsPerBar,
+                isRunning = metronomeRunning,
+                countInEnabled = countInEnabled,
+                volume = metronomeVolume,
+                currentBeatIndex = currentBeatIndex,
+                onToggle = onToggleMetronome,
+                onToggleCountIn = onToggleCountIn,
+                onVolumeChange = onMetronomeVolumeChange,
+                onExportClick = onExportClickTrack
+            )
+
+            // Quick Master / Reset / Export row
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onExportCustomMix,
@@ -216,6 +247,19 @@ fun AiMusicSeparatorTab(
                     Text("Ekspor 4 Stem", fontSize = 12.sp, color = Color.White)
                 }
                 Surface(
+                    onClick = onResetMixer,
+                    color = MoisesPalette.RowBg,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .border(1.dp, MoisesPalette.Hairline, RoundedCornerShape(12.dp))
+                        .testTag("ai_reset_mixer_btn")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.RestartAlt, contentDescription = "Reset semua stem ke 100%", tint = Color.White)
+                    }
+                }
+                Surface(
                     onClick = { showMasterCard = !showMasterCard },
                     color = MoisesPalette.RowBg,
                     shape = RoundedCornerShape(12.dp),
@@ -229,6 +273,55 @@ fun AiMusicSeparatorTab(
                             contentDescription = "Master & Stereo",
                             tint = Color.White
                         )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = hasExportedAudio) {
+                Surface(
+                    color = MoisesPalette.Master.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MoisesPalette.Master.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Hasil ekspor siap dibagikan",
+                                color = MoisesPalette.Master,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = exportedAudioLabel?.ifBlank { "Audio WAV" } ?: "Audio WAV",
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = onShareLastExport,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MoisesPalette.Master,
+                                contentColor = Color(0xFF041510)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("ai_share_exported_btn")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Bagikan", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -557,6 +650,153 @@ private fun MoisesStemTrackRow(
                         { onChange(mix.copy(pan = it)) }
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartMetronomeMixerRow(
+    bpm: Float,
+    beatsPerBar: Int,
+    isRunning: Boolean,
+    countInEnabled: Boolean,
+    volume: Float,
+    currentBeatIndex: Int,
+    onToggle: () -> Unit,
+    onToggleCountIn: () -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onExportClick: () -> Unit
+) {
+    val accent = MoisesPalette.Gold
+    Surface(
+        color = MoisesPalette.RowBg,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = if (isRunning) accent.copy(alpha = 0.8f) else MoisesPalette.Hairline,
+                shape = RoundedCornerShape(14.dp)
+            )
+    ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(82.dp)
+                    .background(if (isRunning) accent else Color.White.copy(alpha = 0.14f))
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(accent.copy(alpha = if (isRunning) 0.25f else 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Speed,
+                            contentDescription = "Smart Metronome",
+                            tint = if (isRunning) accent else MoisesPalette.Muted,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Smart Metronome",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${bpm.toInt()} BPM • ${beatsPerBar}/4 • ${(volume * 100).toInt()}%",
+                            color = if (isRunning) accent else MoisesPalette.Muted,
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    if (isRunning) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            repeat(beatsPerBar.coerceIn(2, 6)) { idx ->
+                                val lit = idx == (currentBeatIndex % beatsPerBar.coerceAtLeast(1))
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (lit) accent else Color.White.copy(alpha = 0.16f))
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        onClick = onToggleCountIn,
+                        color = if (countInEnabled) MoisesPalette.Master.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .border(
+                                1.dp,
+                                if (countInEnabled) MoisesPalette.Master else Color.Transparent,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .testTag("ai_mixer_countin_toggle")
+                    ) {
+                        Text(
+                            text = "1-${beatsPerBar.coerceIn(2, 8)}",
+                            color = if (countInEnabled) MoisesPalette.Master else MoisesPalette.Muted,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = onToggle,
+                        color = if (isRunning) accent else Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("ai_mixer_metronome_toggle")
+                    ) {
+                        Text(
+                            text = if (isRunning) "ON" else "OFF",
+                            color = if (isRunning) Color(0xFF1A1202) else MoisesPalette.Muted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    IconButton(onClick = onExportClick) {
+                        Icon(
+                            Icons.Default.Download,
+                            contentDescription = "Unduh click track",
+                            tint = accent.copy(alpha = 0.9f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Slider(
+                    value = volume.coerceIn(0f, 1f),
+                    onValueChange = onVolumeChange,
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = if (isRunning) accent else MoisesPalette.Muted,
+                        activeTrackColor = if (isRunning) accent else MoisesPalette.Muted,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.1f)
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(28.dp)
+                )
             }
         }
     }

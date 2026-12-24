@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,8 +16,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,11 +30,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,16 +50,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.media.ChordEvent
+import com.example.media.LyricLine
 import com.example.media.MusicTheoryUtil
 import com.example.media.QuadStemChannelMix
 import com.example.media.SetlistItem
+import com.example.media.SongSection
+import com.example.media.formatStudioTimecode
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -77,7 +88,15 @@ fun AiMusicLiveModeScreen(
     onToggleMetronome: () -> Unit,
     onUpdateStemMix: (QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix) -> Unit,
     onSelectSetlistItem: (SetlistItem) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    beatsPerBar: Int = 4,
+    currentPosMs: Long = 0L,
+    durationMs: Long = 0L,
+    chords: List<ChordEvent> = emptyList(),
+    lyrics: List<LyricLine> = emptyList(),
+    sections: List<SongSection> = emptyList(),
+    onJumpSection: (SongSection) -> Unit = {},
+    onShiftSemitone: (Int) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -94,15 +113,16 @@ fun AiMusicLiveModeScreen(
     var beatNum by remember { mutableIntStateOf(0) }
     var flashOn by remember { mutableStateOf(false) }
     var currentSetIdx by remember { mutableIntStateOf(0) }
+    val safeBarLen = beatsPerBar.coerceIn(2, 8)
 
-    LaunchedEffect(metronomeRunning, bpm) {
+    LaunchedEffect(metronomeRunning, bpm, safeBarLen) {
         if (!metronomeRunning) {
             beatNum = 0; flashOn = false; return@LaunchedEffect
         }
         val period = MusicTheoryUtil.bpmToBeatMs(bpm)
         var b = 0
         while (true) {
-            beatNum = (b % 4) + 1
+            beatNum = (b % safeBarLen) + 1
             flashOn = true
             delay(90L)
             flashOn = false
@@ -113,16 +133,18 @@ fun AiMusicLiveModeScreen(
 
     val flashColor by animateColorAsState(
         targetValue = if (flashOn) {
-            if (beatNum == 1) AiStudioColors.Gold else AiStudioColors.Cyan
-        } else Color(0xFF0A1448),
+            if (beatNum == 1) MoisesPalette.Gold else MoisesPalette.Master
+        } else MoisesPalette.Surface,
         label = "live_beat_flash"
     )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF03051A), Color(0xFF07103B), Color(0xFF020412))))
-            .padding(14.dp)
+            .background(MoisesPalette.Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -132,18 +154,18 @@ fun AiMusicLiveModeScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Keluar Live Mode", tint = Color.White)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("LIVE PERFORMANCE MODE", fontSize = 11.sp, fontWeight = FontWeight.Black, color = AiStudioColors.Gold, letterSpacing = 1.4.sp)
-                Text(trackTitle.ifBlank { "Belum ada lagu" }, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("MODE PANGGUNG • ${formatStudioTimecode(currentPosMs)} / ${formatStudioTimecode(durationMs)}", fontSize = 10.sp, fontWeight = FontWeight.Black, color = MoisesPalette.Master, letterSpacing = 1.sp)
+                Text(trackTitle.ifBlank { "Belum ada lagu" }, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(50.dp)
                     .clip(CircleShape)
                     .background(flashColor)
-                    .border(2.dp, AiStudioColors.Gold, CircleShape),
+                    .border(2.dp, if (beatNum == 1 && metronomeRunning) MoisesPalette.Gold else MoisesPalette.Master, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (beatNum > 0) "$beatNum" else "•", color = if (flashOn) Color.Black else Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Text(if (beatNum > 0) "$beatNum" else "•", color = if (flashOn) Color(0xFF041510) else Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
             }
         }
 
@@ -154,23 +176,124 @@ fun AiMusicLiveModeScreen(
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        LiveTransportPanel(bpm, keyLabel, semitoneShift, speedPercent, isPlaying, metronomeRunning, onTogglePlay, onToggleMetronome)
+                        LiveTeleprompterPanel(chords, lyrics, sections, semitoneShift, currentPosMs, onJumpSection)
+                        LiveTransportPanel(bpm, keyLabel, semitoneShift, speedPercent, isPlaying, metronomeRunning, onTogglePlay, onToggleMetronome, onShiftSemitone)
+                    }
+                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LiveStemMixerPanel(hasStems, vocalsMix, drumsMix, bassMix, otherMix, onUpdateStemMix)
                         LiveSetlistPanel(setlist, currentSetIdx) { idx, item ->
                             currentSetIdx = idx
                             onSelectSetlistItem(item)
                         }
                     }
-                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        LiveStemMixerPanel(hasStems, vocalsMix, drumsMix, bassMix, otherMix, onUpdateStemMix)
-                    }
                 }
             } else {
                 Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LiveTransportPanel(bpm, keyLabel, semitoneShift, speedPercent, isPlaying, metronomeRunning, onTogglePlay, onToggleMetronome)
+                    LiveTeleprompterPanel(chords, lyrics, sections, semitoneShift, currentPosMs, onJumpSection)
+                    LiveTransportPanel(bpm, keyLabel, semitoneShift, speedPercent, isPlaying, metronomeRunning, onTogglePlay, onToggleMetronome, onShiftSemitone)
                     LiveStemMixerPanel(hasStems, vocalsMix, drumsMix, bassMix, otherMix, onUpdateStemMix)
                     LiveSetlistPanel(setlist, currentSetIdx) { idx, item ->
                         currentSetIdx = idx
                         onSelectSetlistItem(item)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTeleprompterPanel(
+    chords: List<ChordEvent>,
+    lyrics: List<LyricLine>,
+    sections: List<SongSection>,
+    semitoneShift: Int,
+    currentPosMs: Long,
+    onJumpSection: (SongSection) -> Unit
+) {
+    if (chords.isEmpty() && lyrics.isEmpty() && sections.isEmpty()) return
+
+    Surface(
+        color = MoisesPalette.Surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MoisesPalette.Vocals.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (chords.isNotEmpty()) {
+                val activeIdx = chords.indexOfFirst { currentPosMs in it.startMs..it.endMs }
+                    .let { if (it >= 0) it else chords.indexOfFirst { c -> c.startMs >= currentPosMs }.coerceAtLeast(0) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    Text(
+                        chords.getOrNull(activeIdx - 1)?.transposedLabel(semitoneShift) ?: "—",
+                        color = MoisesPalette.Muted,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = MoisesPalette.Vocals.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.border(1.5.dp, MoisesPalette.Vocals, RoundedCornerShape(12.dp))
+                    ) {
+                        Text(
+                            chords.getOrNull(activeIdx)?.transposedLabel(semitoneShift) ?: "—",
+                            color = Color.White,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)
+                        )
+                    }
+                    Text(
+                        chords.getOrNull(activeIdx + 1)?.transposedLabel(semitoneShift) ?: "—",
+                        color = MoisesPalette.Muted,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (lyrics.isNotEmpty()) {
+                val sortedLyrics = remember(lyrics) { lyrics.sortedBy { it.startMs } }
+                val lIdx = sortedLyrics.indexOfLast { currentPosMs >= it.startMs }.coerceAtLeast(0)
+                val curLine = sortedLyrics.getOrNull(lIdx)
+                val nextLine = sortedLyrics.getOrNull(lIdx + 1)
+                if (curLine != null) {
+                    Text(
+                        curLine.text,
+                        color = MoisesPalette.Master,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 24.sp
+                    )
+                }
+                if (nextLine != null) {
+                    Text(
+                        nextLine.text,
+                        color = Color.White.copy(alpha = 0.45f),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            if (sections.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    sections.forEach { sec ->
+                        val active = currentPosMs in sec.startMs..sec.endMs
+                        StudioPillButton(sec.name, active, MoisesPalette.Master) { onJumpSection(sec) }
                     }
                 }
             }
@@ -187,36 +310,59 @@ private fun LiveTransportPanel(
     isPlaying: Boolean,
     metronomeRunning: Boolean,
     onTogglePlay: () -> Unit,
-    onToggleMetronome: () -> Unit
+    onToggleMetronome: () -> Unit,
+    onShiftSemitone: (Int) -> Unit
 ) {
-    StudioCard(accent = AiStudioColors.Gold) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricChip("BPM", "${bpm.roundToInt()}", AiStudioColors.Cyan, Modifier.weight(1f))
-            MetricChip("KEY", MusicTheoryUtil.transposeKeyLabel(keyLabel, semitoneShift), AiStudioColors.Magenta, Modifier.weight(1f))
-            MetricChip("SPEED", "$speedPercent%", AiStudioColors.Gold, Modifier.weight(1f))
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onTogglePlay,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isPlaying) AiStudioColors.Red else AiStudioColors.Green,
-                    contentColor = Color(0xFF040720)
-                ),
-                modifier = Modifier.weight(1f).height(64.dp).testTag("ai_live_play_btn")
-            ) {
-                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(30.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (isPlaying) "STOP" else "PLAY", fontSize = 18.sp, fontWeight = FontWeight.Black)
+    Surface(
+        color = MoisesPalette.Surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, MoisesPalette.Hairline, RoundedCornerShape(18.dp))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricChip("BPM", "${bpm.roundToInt()}", MoisesPalette.Bass, Modifier.weight(1f))
+                MetricChip("KEY", MusicTheoryUtil.transposeKeyLabel(keyLabel, semitoneShift), MoisesPalette.Vocals, Modifier.weight(1f))
+                MetricChip("SPEED", "$speedPercent%", MoisesPalette.Gold, Modifier.weight(1f))
             }
-            Button(
-                onClick = onToggleMetronome,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (metronomeRunning) AiStudioColors.Gold else AiStudioColors.Blue,
-                    contentColor = Color(0xFF040720)
-                ),
-                modifier = Modifier.weight(1f).height(64.dp).testTag("ai_live_metro_btn")
-            ) {
-                Text(if (metronomeRunning) "METRO ON" else "METRO OFF", fontSize = 15.sp, fontWeight = FontWeight.Black)
+            // Live Key Stepper
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { onShiftSemitone(-1) }, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Text("Key -1", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    if (semitoneShift > 0) "+$semitoneShift st" else "$semitoneShift st",
+                    color = MoisesPalette.Vocals,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 13.sp
+                )
+                OutlinedButton(onClick = { onShiftSemitone(1) }, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Text("Key +1", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = onTogglePlay,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isPlaying) AiStudioColors.Red else MoisesPalette.Master,
+                        contentColor = Color(0xFF041510)
+                    ),
+                    modifier = Modifier.weight(1f).height(62.dp).testTag("ai_live_play_btn")
+                ) {
+                    Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isPlaying) "STOP" else "PLAY", fontSize = 18.sp, fontWeight = FontWeight.Black)
+                }
+                Button(
+                    onClick = onToggleMetronome,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (metronomeRunning) MoisesPalette.Gold else MoisesPalette.RowBg,
+                        contentColor = if (metronomeRunning) Color(0xFF1A1202) else Color.White
+                    ),
+                    modifier = Modifier.weight(1f).height(62.dp).testTag("ai_live_metro_btn")
+                ) {
+                    Text(if (metronomeRunning) "KLIK ON" else "KLIK OFF", fontSize = 15.sp, fontWeight = FontWeight.Black)
+                }
             }
         }
     }
@@ -231,19 +377,51 @@ private fun LiveStemMixerPanel(
     otherMix: QuadStemChannelMix,
     onUpdateStemMix: (QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix) -> Unit
 ) {
-    StudioCard(accent = AiStudioColors.Cyan) {
-        StudioSectionHeader("Live Stem Faders", subtitle = "Layar tetap menyala otomatis selama tampil", accent = AiStudioColors.Cyan)
-        if (!hasStems) {
-            Text("Pisahkan stem di tab Stem terlebih dahulu untuk mengatur fader instrumen secara live.", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
-        } else {
-            StudioLabeledSlider("Vokal", "${(vocalsMix.gain * 100).toInt()}%", vocalsMix.gain, 0f..1.4f, AiStudioColors.Magenta,
-                { onUpdateStemMix(vocalsMix.copy(gain = it), drumsMix, bassMix, otherMix) })
-            StudioLabeledSlider("Drum", "${(drumsMix.gain * 100).toInt()}%", drumsMix.gain, 0f..1.4f, AiStudioColors.Gold,
-                { onUpdateStemMix(vocalsMix, drumsMix.copy(gain = it), bassMix, otherMix) })
-            StudioLabeledSlider("Bass", "${(bassMix.gain * 100).toInt()}%", bassMix.gain, 0f..1.4f, AiStudioColors.Blue,
-                { onUpdateStemMix(vocalsMix, drumsMix, bassMix.copy(gain = it), otherMix) })
-            StudioLabeledSlider("Instrumen Lain", "${(otherMix.gain * 100).toInt()}%", otherMix.gain, 0f..1.4f, AiStudioColors.Green,
-                { onUpdateStemMix(vocalsMix, drumsMix, bassMix, otherMix.copy(gain = it)) })
+    Surface(
+        color = MoisesPalette.Surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, MoisesPalette.Hairline, RoundedCornerShape(18.dp))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StudioSectionHeader("Live Stem Faders", subtitle = "Layar tetap menyala otomatis selama tampil", accent = MoisesPalette.Master)
+            if (!hasStems) {
+                Text("Pisahkan stem di tab Mixer terlebih dahulu untuk mengatur fader instrumen secara live.", color = MoisesPalette.Muted, fontSize = 12.sp)
+            } else {
+                // Quick 1-Tap Stage Mix Presets
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StudioPillButton("Semua", false, MoisesPalette.Master) {
+                        onUpdateStemMix(
+                            vocalsMix.copy(gain = 1f, muted = false, solo = false),
+                            drumsMix.copy(gain = 1f, muted = false, solo = false),
+                            bassMix.copy(gain = 1f, muted = false, solo = false),
+                            otherMix.copy(gain = 1f, muted = false, solo = false)
+                        )
+                    }
+                    StudioPillButton("Karaoke", vocalsMix.muted, MoisesPalette.Vocals) {
+                        onUpdateStemMix(vocalsMix.copy(muted = true, solo = false), drumsMix.copy(muted = false), bassMix.copy(muted = false), otherMix.copy(muted = false))
+                    }
+                    StudioPillButton("Acapella", vocalsMix.solo, MoisesPalette.Vocals) {
+                        onUpdateStemMix(vocalsMix.copy(muted = false, solo = true), drumsMix.copy(solo = false), bassMix.copy(solo = false), otherMix.copy(solo = false))
+                    }
+                    StudioPillButton("No Drum", drumsMix.muted, MoisesPalette.Drums) {
+                        onUpdateStemMix(vocalsMix.copy(muted = false), drumsMix.copy(muted = true, solo = false), bassMix.copy(muted = false), otherMix.copy(muted = false))
+                    }
+                    StudioPillButton("No Bass", bassMix.muted, MoisesPalette.Bass) {
+                        onUpdateStemMix(vocalsMix.copy(muted = false), drumsMix.copy(muted = false), bassMix.copy(muted = true, solo = false), otherMix.copy(muted = false))
+                    }
+                }
+                StudioLabeledSlider("Vokal", "${(vocalsMix.gain * 100).toInt()}%", vocalsMix.gain, 0f..1.4f, MoisesPalette.Vocals,
+                    { onUpdateStemMix(vocalsMix.copy(gain = it), drumsMix, bassMix, otherMix) })
+                StudioLabeledSlider("Drum", "${(drumsMix.gain * 100).toInt()}%", drumsMix.gain, 0f..1.4f, MoisesPalette.Drums,
+                    { onUpdateStemMix(vocalsMix, drumsMix.copy(gain = it), bassMix, otherMix) })
+                StudioLabeledSlider("Bass", "${(bassMix.gain * 100).toInt()}%", bassMix.gain, 0f..1.4f, MoisesPalette.Bass,
+                    { onUpdateStemMix(vocalsMix, drumsMix, bassMix.copy(gain = it), otherMix) })
+                StudioLabeledSlider("Instrumen Lain", "${(otherMix.gain * 100).toInt()}%", otherMix.gain, 0f..1.4f, MoisesPalette.Other,
+                    { onUpdateStemMix(vocalsMix, drumsMix, bassMix, otherMix.copy(gain = it)) })
+            }
         }
     }
 }
@@ -254,25 +432,54 @@ private fun LiveSetlistPanel(
     currentIdx: Int,
     onPick: (Int, SetlistItem) -> Unit
 ) {
-    StudioCard(accent = AiStudioColors.Magenta) {
-        StudioSectionHeader("Setlist Panggung", badge = "${setlist.size} lagu", accent = AiStudioColors.Magenta)
-        if (setlist.isEmpty()) {
-            Text("Tambahkan lagu ke Setlist di tab Latihan.", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
-        } else {
-            setlist.forEachIndexed { idx, item ->
-                val active = idx == currentIdx
-                Surface(
-                    onClick = { onPick(idx, item) },
-                    color = if (active) AiStudioColors.Magenta.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().border(1.dp, if (active) AiStudioColors.Magenta else Color.Transparent, RoundedCornerShape(12.dp))
-                ) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${idx + 1}. ${item.title}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("${item.bpm.roundToInt()} BPM • ${item.keyLabel}", color = AiStudioColors.Cyan, fontSize = 11.sp)
+    Surface(
+        color = MoisesPalette.Surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, MoisesPalette.Hairline, RoundedCornerShape(18.dp))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("SETLIST PANGGUNG (${setlist.size})", color = MoisesPalette.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                if (setlist.size > 1) {
+                    Row {
+                        IconButton(onClick = {
+                            val prev = (currentIdx - 1 + setlist.size) % setlist.size
+                            onPick(prev, setlist[prev])
+                        }) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Lagu sebelumnya", tint = Color.White)
                         }
-                        Icon(Icons.Default.SkipNext, contentDescription = "Muat lagu", tint = AiStudioColors.Gold)
+                        IconButton(onClick = {
+                            val next = (currentIdx + 1) % setlist.size
+                            onPick(next, setlist[next])
+                        }) {
+                            Icon(Icons.Default.SkipNext, contentDescription = "Lagu berikutnya", tint = MoisesPalette.Gold)
+                        }
+                    }
+                }
+            }
+            if (setlist.isEmpty()) {
+                Text("Tambahkan lagu ke Setlist di tab Latihan.", color = MoisesPalette.Muted, fontSize = 12.sp)
+            } else {
+                setlist.forEachIndexed { idx, item ->
+                    val active = idx == currentIdx
+                    Surface(
+                        onClick = { onPick(idx, item) },
+                        color = if (active) MoisesPalette.Gold.copy(alpha = 0.2f) else MoisesPalette.RowBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().border(1.dp, if (active) MoisesPalette.Gold else Color.Transparent, RoundedCornerShape(12.dp))
+                    ) {
+                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${idx + 1}. ${item.title}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${item.bpm.roundToInt()} BPM • ${MusicTheoryUtil.transposeKeyLabel(item.keyLabel, item.semitoneShift)} • ${item.speedPercent}%",
+                                    color = MoisesPalette.Master,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            Icon(Icons.Default.SkipNext, contentDescription = "Muat lagu", tint = MoisesPalette.Gold)
+                        }
                     }
                 }
             }

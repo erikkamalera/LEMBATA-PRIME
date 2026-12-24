@@ -214,7 +214,7 @@ fun StudioWaveformCanvas(
         .fillMaxWidth()
         .height(64.dp)
 ) {
-    Canvas(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF040826))) {
+    Canvas(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF0E1016))) {
         val count = max(1, waveform.size)
         val barW = size.width / count
         if (showLoopRange && loopEndFrac > loopStartFrac) {
@@ -257,7 +257,7 @@ fun StudioSpectrumCanvas(
         .fillMaxWidth()
         .height(78.dp)
 ) {
-    Canvas(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF040826))) {
+    Canvas(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF0E1016))) {
         val count = max(1, bins.size)
         val gap = 2f
         val barW = ((size.width - gap * count) / count).coerceAtLeast(1f)
@@ -286,7 +286,7 @@ fun StudioSpectrogramCanvas(
         .fillMaxWidth()
         .height(84.dp)
 ) {
-    Canvas(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF030519))) {
+    Canvas(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF0B0C10))) {
         if (frames.isEmpty()) return@Canvas
         val numFrames = frames.size
         val numBands = frames.first().size.coerceAtLeast(1)
@@ -318,7 +318,7 @@ fun GuitarChordCanvas(
         .width(120.dp)
         .height(126.dp)
 ) {
-    Canvas(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF050A2B)).padding(10.dp)) {
+    Canvas(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF0F1117)).padding(10.dp)) {
         val strings = 6
         val frets = 5
         val left = 8f
@@ -361,7 +361,7 @@ fun PianoChordCanvas(
 ) {
     val whiteNotes = listOf(0, 2, 4, 5, 7, 9, 11)
     val blackAfterWhite = mapOf(0 to 1, 1 to 3, 3 to 6, 4 to 8, 5 to 10)
-    Canvas(modifier = modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF04071E)).padding(4.dp)) {
+    Canvas(modifier = modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF0F1117)).padding(4.dp)) {
         val keyW = size.width / whiteNotes.size
         whiteNotes.forEachIndexed { idx, pc ->
             val active = pc in activePitchClasses

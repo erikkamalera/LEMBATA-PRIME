@@ -181,7 +181,9 @@ object VocalPitchCorrectionEngine {
                 -1.0 to 0f
             }
 
-            val isVoiced = voicedEnergy && tauEstimate > 0.0 && confidence >= 0.48f
+            // Stronger harmonicity guard on faint frames prevents room noise from creating ghost pitch blobs
+            val minConfidence = if (rms < 0.045f) 0.56f else 0.48f
+            val isVoiced = voicedEnergy && tauEstimate > 0.0 && confidence >= minConfidence
             val detectedMidi = if (isVoiced) {
                 val hz = sampleRate.toDouble() / tauEstimate
                 val m = (69.0 + 12.0 * ln(hz / 440.0) / ln(2.0)).toFloat().coerceIn(36f, 84f)
@@ -1065,6 +1067,87 @@ object VocalPitchCorrectionEngine {
             }
         }
         return updated to snappedCount
+    }
+
+    data class QuickAutoTuneResult(
+        val segments: List<PitchNoteSegment>,
+        val notesTuned: Int,
+        val beforeAccuracyPercent: Int,
+        val afterAccuracyPercent: Int,
+        val recommendedPreset: PitchStylePreset
+    )
+
+    /**
+     * One-tap studio Auto-Tune polish:
+     * 1) Snaps off-key sustained voiced notes into [scale] while keeping short passing bends natural
+     * 2) Rescues severe pitch outliers (> 42 cents) more firmly so vocals lock solidly in key
+     * 3) Stabilizes pitch drift on held vowels (>= 260 ms) for silky, non-robotic intonation
+     */
+    fun quickAutoTuneSegments(
+        segments: List<PitchNoteSegment>,
+        scale: PitchScalePreset,
+        style: PitchStylePreset = PitchStylePreset.POP_MODERN
+    ): QuickAutoTuneResult {
+        val before = analyzeIntonationReport(segments, scale)
+        var tuned = 0
+        val updated = segments.map { seg ->
+            if (!seg.isVoiced || seg.isMuted) {
+                seg
+            } else {
+                val durMs = seg.endMs - seg.startMs
+                val currentPitch = seg.detectedMidi + seg.shiftSemitones
+                val nearest = scale.nearestMidiNote(currentPitch)
+                val diff = nearest - currentPitch
+                val absCents = abs(diff) * 100f
+                val isSevere = absCents > 42f
+                val deadzone = when (style) {
+                    PitchStylePreset.TIGHT -> 0.03f
+                    PitchStylePreset.POP_MODERN -> 0.06f
+                    PitchStylePreset.NATURAL -> 0.09f
+                    PitchStylePreset.AKUSTIK -> 0.12f
+                }
+                if (abs(diff) <= deadzone && (!isSevere)) {
+                    seg
+                } else {
+                    val basePull = when (style) {
+                        PitchStylePreset.TIGHT -> 0.99f
+                        PitchStylePreset.POP_MODERN -> 0.94f
+                        PitchStylePreset.NATURAL -> 0.86f
+                        PitchStylePreset.AKUSTIK -> 0.76f
+                    }
+                    val weight = when {
+                        isSevere -> max(basePull, 0.96f)
+                        durMs < 150L && style != PitchStylePreset.TIGHT -> basePull * 0.56f
+                        durMs < 240L -> basePull * 0.90f
+                        else -> basePull
+                    }
+                    val newShift = (seg.shiftSemitones + diff * weight).coerceIn(-6f, 6f)
+                    val newDrift = when {
+                        durMs >= 260L -> max(seg.driftAmount, style.driftSmooth.coerceAtLeast(0.32f))
+                        else -> seg.driftAmount
+                    }
+                    val newVib = if (durMs >= 260L && style == PitchStylePreset.TIGHT) {
+                        min(seg.vibratoScale, 0.45f)
+                    } else {
+                        seg.vibratoScale
+                    }
+                    tuned++
+                    seg.copy(
+                        shiftSemitones = newShift,
+                        driftAmount = newDrift,
+                        vibratoScale = newVib
+                    )
+                }
+            }
+        }
+        val after = analyzeIntonationReport(updated, scale)
+        return QuickAutoTuneResult(
+            segments = updated,
+            notesTuned = tuned,
+            beforeAccuracyPercent = before.accuracyPercent,
+            afterAccuracyPercent = after.accuracyPercent,
+            recommendedPreset = style
+        )
     }
 
     data class PitchIntonationReport(

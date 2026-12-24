@@ -397,6 +397,104 @@ object VocalHarmonyEngine {
         out
     }
 
+    /**
+     * Joint collision-free multi-voice harmony arranger: solves all requested voices together
+     * per vocal note so sibling tracks (e.g., Duet +3/-3, Trio +3/-3/+5, Choir 4-Voice) never
+     * collide on the same MIDI pitch or form harsh minor-2nd/tritone clusters against each other.
+     */
+    suspend fun generateMultiVoiceHarmonyStacks(
+        leadSegments: List<PitchNoteSegment>,
+        scale: PitchScalePreset,
+        voiceTypes: List<HarmonyVoiceType>,
+        karaokeStereo: ShortArray?,
+        karaokeStartFrame: Int,
+        offsetMs: Int,
+        useChordSmart: Boolean = true,
+        sampleRate: Int = STUDIO_SAMPLE_RATE
+    ): List<Map<Int, Float>> = withContext(Dispatchers.Default) {
+        if (voiceTypes.isEmpty()) return@withContext emptyList()
+        val individual = voiceTypes.map { vt ->
+            if (useChordSmart && karaokeStereo != null && scale != PitchScalePreset.CHROMATIC) {
+                generateChordAwareHarmonyShifts(
+                    leadSegments = leadSegments,
+                    scale = scale,
+                    voiceType = vt,
+                    karaokeStereo = karaokeStereo,
+                    karaokeStartFrame = karaokeStartFrame,
+                    offsetMs = offsetMs,
+                    sampleRate = sampleRate
+                )
+            } else {
+                generateDiatonicNoteShifts(leadSegments, scale, vt)
+            }
+        }
+        if (voiceTypes.size == 1 || scale == PitchScalePreset.CHROMATIC) {
+            return@withContext individual
+        }
+
+        val resolved = List(voiceTypes.size) { HashMap<Int, Float>(leadSegments.size) }
+        val prevMidiByVoice = arrayOfNulls<Int>(voiceTypes.size)
+
+        for (seg in leadSegments) {
+            if (!seg.isVoiced) continue
+            val snappedLead = scale.nearestMidiNote(seg.targetMidi).roundToInt()
+            val occupied = ArrayList<Int>(voiceTypes.size + 1)
+            occupied.add(snappedLead)
+
+            for (vIdx in voiceTypes.indices) {
+                val vt = voiceTypes[vIdx]
+                val baseShift = individual[vIdx][seg.id] ?: computeDiatonicShiftForNote(seg, scale, vt)
+                val baseMidi = (seg.detectedMidi + baseShift).roundToInt()
+
+                val isOctave = vt == HarmonyVoiceType.HIGH_OCTAVE || vt == HarmonyVoiceType.LOW_OCTAVE
+                val baseConflict = !isOctave && occupied.any { other ->
+                    val d = abs(baseMidi - other) % 12
+                    baseMidi == other || d == 1 || d == 6
+                }
+
+                val chosenMidi = if (!baseConflict) {
+                    baseMidi
+                } else {
+                    // Search nearby diatonic steps in the same direction to avoid unison/2nd/tritone rub
+                    val stepOffsets = if (vt.isHigh) intArrayOf(1, -1, 2, -2, 3) else intArrayOf(-1, 1, -2, 2, -3)
+                    var best = baseMidi
+                    var bestScore = -1e9
+                    for (delta in stepOffsets) {
+                        val candStep = vt.diatonicStep + delta
+                        if (candStep == 0 || (vt.isHigh && candStep < 0) || (!vt.isHigh && candStep > 0)) continue
+                        val cand = walkDiatonicSteps(snappedLead, scale.pitchClasses, candStep)
+                        var penalty = abs(delta) * 0.35
+                        for (other in occupied) {
+                            val dist = abs(cand - other)
+                            val mod = dist % 12
+                            if (cand == other) penalty += 2.6
+                            else if (mod == 1) penalty += 1.9
+                            else if (mod == 6) penalty += 1.4
+                            else if (dist == 2) penalty += 0.9
+                            else if (mod == 3 || mod == 4 || mod == 7) penalty -= 0.45
+                        }
+                        if (cand < 45 && vt != HarmonyVoiceType.LOW_OCTAVE) penalty += 0.5
+                        if (cand > 82) penalty += 0.5
+                        prevMidiByVoice[vIdx]?.let { prev ->
+                            penalty += min(0.6, abs(cand - prev) * 0.05)
+                        }
+                        val score = -penalty
+                        if (score > bestScore) {
+                            bestScore = score
+                            best = cand
+                        }
+                    }
+                    best
+                }
+
+                occupied.add(chosenMidi)
+                prevMidiByVoice[vIdx] = chosenMidi
+                resolved[vIdx][seg.id] = (chosenMidi - seg.detectedMidi).coerceIn(-12f, 12f)
+            }
+        }
+        resolved
+    }
+
     private fun walkDiatonicSteps(startMidi: Int, pitchClasses: Set<Int>, steps: Int): Int {
         if (steps == 0 || pitchClasses.isEmpty()) return startMidi
         val dir = if (steps > 0) 1 else -1
@@ -703,12 +801,13 @@ object VocalHarmonyEngine {
                 }
             }
 
-            // 2-band vocal formant tilt shelf combining pitch-ratio compensation + per-harmony Formant Shift
+            // 2-band vocal formant tilt shelf combining wider pitch-ratio compensation (for ±5..±12 st) + per-harmony Formant Shift
             val autoFormant = if (abs(ratio - 1.0) > 0.02) {
-                (ratio - 1.0).coerceIn(-0.6, 0.9) * formantPreserve.toDouble() * 0.34
+                val rangeGain = if (abs(semi) >= 6.0) 0.46 else 0.36
+                (ratio - 1.0).coerceIn(-0.65, 1.05) * formantPreserve.toDouble() * rangeGain
             } else 0.0
-            val manualFormant = (-harmonyTrack.formantShift.coerceIn(-4f, 4f) / 4.0) * 0.42
-            val formantTilt = (autoFormant + manualFormant).coerceIn(-0.56, 0.56)
+            val manualFormant = (-harmonyTrack.formantShift.coerceIn(-4f, 4f) / 4.0) * 0.44
+            val formantTilt = (autoFormant + manualFormant).coerceIn(-0.68, 0.68)
             var lpBody = readCubic(monoVocal, (pos + alignOffset + halfGrain) - halfGrain * ratio)
 
             // Smoothly follow Lead per-note amplitude so dynamics stay cohesive across transitions
@@ -763,9 +862,14 @@ object VocalHarmonyEngine {
         val hpAlpha = (1.0 / (1.0 + (2.0 * PI * 175.0 / sampleRate))).coerceIn(0.5, 0.999)
         val lpCutoffHz = 10500.0 - harmonyTrack.warmth.coerceIn(0f, 1f).toDouble() * 5700.0
         val lpAlpha = (2.0 * PI * lpCutoffHz / sampleRate).coerceIn(0.05, 0.85)
+        // Gentle 2.3..4.1 kHz nasal dip keeps stacked backing vocals silky & tucked behind Lead
+        val nLoAlpha = (2.0 * PI * 2300.0 / sampleRate).coerceIn(0.06, 0.65)
+        val nHiAlpha = (2.0 * PI * 4100.0 / sampleRate).coerceIn(0.10, 0.78)
         var hpPrevX = 0.0
         var hpPrevY = 0.0
         var lpState = 0.0
+        var nLo = 0.0
+        var nHi = 0.0
         val rawOut = DoubleArray(n)
         for (i in 0 until n) {
             val x = if (winAcc[i] > 1e-4) outAcc[i] / winAcc[i] else 0.0
@@ -773,7 +877,10 @@ object VocalHarmonyEngine {
             hpPrevX = x
             hpPrevY = hp
             lpState += lpAlpha * (hp - lpState)
-            rawOut[i] = lpState
+            nLo += nLoAlpha * (lpState - nLo)
+            nHi += nHiAlpha * (lpState - nHi)
+            val harshBand = nHi - nLo
+            rawOut[i] = lpState - harshBand * 0.18
         }
 
         val out = DoubleArray(n)

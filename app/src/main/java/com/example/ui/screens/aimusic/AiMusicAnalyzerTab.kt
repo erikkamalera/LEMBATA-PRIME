@@ -28,6 +28,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.media.AiMusicAnalysisResult
+import com.example.media.MusicTheoryUtil
 import com.example.media.SongSection
 import com.example.media.formatStudioTimecode
 import java.util.Locale
@@ -57,6 +63,8 @@ fun AiMusicAnalyzerTab(
     onExportCsv: () -> Unit,
     onExportPdf: () -> Unit
 ) {
+    var chordDiagramMode by remember { mutableStateOf("GITAR") } // GITAR, PIANO, OFF
+    var capoFret by remember { mutableIntStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
@@ -141,6 +149,18 @@ fun AiMusicAnalyzerTab(
                     badge = if (semitoneShift != 0) "Shift ${if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift"} st" else "Asli"
                 )
                 if (activeChord != null) {
+                    val effectiveShift = semitoneShift - capoFret
+                    val activeLabel = activeChord.transposedLabel(semitoneShift)
+                    val shapeLabel = activeChord.transposedLabel(effectiveShift)
+                    val matchedDiagram = remember(shapeLabel) {
+                        MusicTheoryUtil.CHORD_LIBRARY.firstOrNull { it.name.equals(shapeLabel, ignoreCase = true) }
+                    }
+                    val activePitchClasses = remember(activeChord, effectiveShift) {
+                        val rootPc = ((activeChord.rootIndex + effectiveShift) % 12 + 12) % 12
+                        val third = if (activeChord.isMinor) 3 else 4
+                        setOf(rootPc, (rootPc + third) % 12, (rootPc + 7) % 12)
+                    }
+
                     Surface(
                         color = AiStudioColors.Magenta.copy(alpha = 0.2f),
                         shape = RoundedCornerShape(14.dp),
@@ -151,14 +171,73 @@ fun AiMusicAnalyzerTab(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("AKOR SAAT INI", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Column {
+                                Text("AKOR SAAT INI", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                if (capoFret > 0) {
+                                    Text("Bentuk: $shapeLabel (Capo $capoFret)", color = MoisesPalette.Gold, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                             Text(
-                                activeChord.transposedLabel(semitoneShift),
+                                activeLabel,
                                 color = Color.White,
                                 fontSize = 26.sp,
                                 fontWeight = FontWeight.Black
                             )
                             Text(formatStudioTimecode(activeChord.startMs), color = AiStudioColors.Cyan, fontSize = 12.sp)
+                        }
+                    }
+
+                    // Instrument diagram mode switcher (Moises Smart Chord View)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StudioPillButton("Gitar", chordDiagramMode == "GITAR", MoisesPalette.Master, "ai_chord_mode_guitar") { chordDiagramMode = "GITAR" }
+                        StudioPillButton("Piano", chordDiagramMode == "PIANO", MoisesPalette.Bass, "ai_chord_mode_piano") { chordDiagramMode = "PIANO" }
+                        StudioPillButton("Sembunyikan", chordDiagramMode == "OFF", MoisesPalette.Muted) { chordDiagramMode = "OFF" }
+                    }
+
+                    if (chordDiagramMode == "GITAR") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (matchedDiagram != null) {
+                                GuitarChordCanvas(diagram = matchedDiagram, accent = MoisesPalette.Master)
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = if (matchedDiagram != null) "Diagram Fret • ${matchedDiagram.name} (${matchedDiagram.quality})" else "Diagram $shapeLabel tidak tersedia di pustaka dasar",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text("Capo Kalkulator (Fret $capoFret):", color = MoisesPalette.Muted, fontSize = 10.5.sp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    (0..7).forEach { fret ->
+                                        StudioPillButton(
+                                            text = if (fret == 0) "Tanpa" else "$fret",
+                                            selected = capoFret == fret,
+                                            accent = MoisesPalette.Gold
+                                        ) { capoFret = fret }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (chordDiagramMode == "PIANO") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Tuts Piano • $shapeLabel (${activePitchClasses.joinToString(", ") { MusicTheoryUtil.NOTE_NAMES[it] }})",
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            PianoChordCanvas(activePitchClasses = activePitchClasses, accent = MoisesPalette.Bass)
                         }
                     }
                 }
@@ -179,7 +258,7 @@ fun AiMusicAnalyzerTab(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(chord.transposedLabel(semitoneShift), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text(chord.transposedLabel(semitoneShift - capoFret), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 Text(formatStudioTimecode(chord.startMs), color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
                             }
                         }

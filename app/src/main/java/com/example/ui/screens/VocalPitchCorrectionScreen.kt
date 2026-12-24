@@ -581,9 +581,10 @@ fun VocalPitchCorrectionScreen(
         voiceType: HarmonyVoiceType,
         useScale: PitchScalePreset,
         slotIndex: Int,
-        useChordSmart: Boolean
+        useChordSmart: Boolean,
+        precomputedShifts: Map<Int, Float>? = null
     ): VocalHarmonyTrack {
-        val shifts = if (useChordSmart && karaokeStereo != null) {
+        val shifts = precomputedShifts ?: if (useChordSmart && karaokeStereo != null) {
             VocalHarmonyEngine.generateChordAwareHarmonyShifts(
                 leadSegments = segments,
                 scale = useScale,
@@ -686,8 +687,18 @@ fun VocalPitchCorrectionScreen(
                     )
                 ).take(remaining)
             } else {
-                preset.voices.take(remaining).mapIndexed { i, vt ->
-                    buildHarmonyTrackSmart(vt, useScale, startIdx + i, useChordSmart)
+                val targetVoices = preset.voices.take(remaining)
+                val solvedStacks = VocalHarmonyEngine.generateMultiVoiceHarmonyStacks(
+                    leadSegments = segments,
+                    scale = useScale,
+                    voiceTypes = targetVoices,
+                    karaokeStereo = karaokeStereo,
+                    karaokeStartFrame = activeKaraokeStartFrame,
+                    offsetMs = activeOffsetMs,
+                    useChordSmart = useChordSmart
+                )
+                targetVoices.mapIndexed { i, vt ->
+                    buildHarmonyTrackSmart(vt, useScale, startIdx + i, useChordSmart, solvedStacks.getOrNull(i))
                 }
             }
             harmonyTracks = harmonyTracks + toAdd
@@ -1528,16 +1539,26 @@ fun VocalPitchCorrectionScreen(
                                     val useScale = mKey.scale
                                     settings = settings.copy(scale = useScale)
                                     val useChord = karaokeStereo != null
-                                    val high3 = buildHarmonyTrackSmart(HarmonyVoiceType.HIGH_THIRD, useScale, 0, useChord)
+                                    val pairVoices = listOf(HarmonyVoiceType.HIGH_THIRD, HarmonyVoiceType.LOW_THIRD)
+                                    val solvedPair = VocalHarmonyEngine.generateMultiVoiceHarmonyStacks(
+                                        leadSegments = segments,
+                                        scale = useScale,
+                                        voiceTypes = pairVoices,
+                                        karaokeStereo = karaokeStereo,
+                                        karaokeStartFrame = activeKaraokeStartFrame,
+                                        offsetMs = activeOffsetMs,
+                                        useChordSmart = useChord
+                                    )
+                                    val high3 = buildHarmonyTrackSmart(HarmonyVoiceType.HIGH_THIRD, useScale, 0, useChord, solvedPair.getOrNull(0))
                                         .copy(volume = 0.52f, pan = -0.52f, reverbSend = 0.24f, humanize = 0.48f)
-                                    val low3 = buildHarmonyTrackSmart(HarmonyVoiceType.LOW_THIRD, useScale, 1, useChord)
+                                    val low3 = buildHarmonyTrackSmart(HarmonyVoiceType.LOW_THIRD, useScale, 1, useChord, solvedPair.getOrNull(1))
                                         .copy(volume = 0.48f, pan = 0.52f, reverbSend = 0.26f, humanize = 0.52f)
                                     harmonyTracks = listOf(high3, low3)
                                     editingHarmonyId = null
                                     soloHarmonyId = null
                                     harmonyDuckingEnabled = true
                                     isBusy = false
-                                    val modeLbl = if (useChord) "Chord Pintar" else "Diatonis"
+                                    val modeLbl = if (useChord) "Chord Pintar Bebas Benturan" else "Diatonis Bebas Benturan"
                                     onShowMessage("Auto Harmony Pro siap: Duet +3/-3 Stereo ($modeLbl • ${useScale.label})!")
                                 }
                             },
@@ -1581,6 +1602,42 @@ fun VocalPitchCorrectionScreen(
                                 color = PcAccent,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                if (segments.isEmpty()) return@Surface
+                                val activeStyle = PitchStylePreset.entries.minByOrNull {
+                                    abs(settings.strength - it.strength) + abs(settings.smoothing - it.smoothing)
+                                } ?: PitchStylePreset.POP_MODERN
+                                val autoRes = VocalPitchCorrectionEngine.quickAutoTuneSegments(
+                                    segments = segments,
+                                    scale = settings.scale,
+                                    style = activeStyle
+                                )
+                                if (autoRes.notesTuned > 0) {
+                                    pushUndo()
+                                    segments = autoRes.segments
+                                    onShowMessage(
+                                        "Auto-Tune ${activeStyle.label}: ${autoRes.notesTuned} not dikunci (${autoRes.beforeAccuracyPercent}% → ${autoRes.afterAccuracyPercent}%)."
+                                    )
+                                } else {
+                                    onShowMessage("Semua not sudah presisi (${autoRes.afterAccuracyPercent}%) di ${settings.scale.label}.")
+                                }
+                            },
+                            color = MelGold.copy(alpha = 0.20f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .border(1.dp, MelGold.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                .minimumInteractiveComponentSize()
+                                .testTag("pitch_quick_autotune_btn")
+                        ) {
+                            Text(
+                                "Auto-Tune",
+                                color = MelGold,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                             )
                         }

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.example.media.AiExportConfig
 import com.example.media.AiStudioProject
 import com.example.media.DevicePerformanceReport
+import com.example.media.MusicTheoryUtil
 import com.example.media.StudioPerfTier
 import com.example.media.formatStudioTimecode
 import kotlin.math.roundToInt
@@ -57,7 +58,8 @@ fun AiMusicProjectsTab(
     onDuplicateProject: (String) -> Unit,
     onDeleteProject: (String) -> Unit,
     onExportConfigChange: (AiExportConfig) -> Unit,
-    onPerfTierChange: (StudioPerfTier) -> Unit
+    onPerfTierChange: (StudioPerfTier) -> Unit,
+    activeSnapshotHint: String = ""
 ) {
     var search by remember { mutableStateOf("") }
     var newTitle by remember { mutableStateOf("") }
@@ -80,6 +82,9 @@ fun AiMusicProjectsTab(
                 accent = AiStudioColors.Cyan,
                 badge = "${projects.size} Proyek"
             )
+            if (activeSnapshotHint.isNotBlank()) {
+                Text("Snapshot aktif: $activeSnapshotHint", color = MoisesPalette.Master, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
             OutlinedTextField(
                 value = newTitle,
                 onValueChange = { newTitle = it },
@@ -135,7 +140,7 @@ fun AiMusicProjectsTab(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(p.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(
-                                "${p.folder} • ${p.bpm.roundToInt()} BPM • ${p.keyLabel} • ${formatStudioTimecode(p.durationMs)}",
+                                "${p.folder} • ${p.bpm.roundToInt()} BPM • ${MusicTheoryUtil.transposeKeyLabel(p.keyLabel, p.semitoneShift)} • ${p.speedPercent}% • ${formatStudioTimecode(p.durationMs)}",
                                 color = AiStudioColors.Cyan,
                                 fontSize = 11.sp
                             )

@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.media.ChordEvent
 import com.example.media.LyricLine
 import com.example.media.formatStudioTimecode
 
@@ -57,13 +59,16 @@ fun AiMusicLyricsTab(
     onJumpToMs: (Long) -> Unit,
     onImportLyrics: () -> Unit,
     onExportTxt: () -> Unit,
-    onExportSrt: () -> Unit
+    onExportSrt: () -> Unit,
+    chords: List<ChordEvent> = emptyList(),
+    semitoneShift: Int = 0
 ) {
     var newLineText by remember { mutableStateOf("") }
     var singerTag by remember { mutableStateOf("") }
     var textSizeSp by remember { mutableFloatStateOf(20f) }
     var highContrast by remember { mutableStateOf(false) }
-    var textColorPreset by remember { mutableStateOf("Cyan") }
+    var textColorPreset by remember { mutableStateOf("Teal") }
+    var syncCursorIdx by remember { mutableIntStateOf(0) }
 
     val sorted = remember(lyrics) { lyrics.sortedBy { it.startMs } }
     val activeIdx = remember(sorted, currentPositionMs) {
@@ -71,21 +76,25 @@ fun AiMusicLyricsTab(
         if (idx >= 0) idx else 0
     }
     val activeColor = when (textColorPreset) {
-        "Gold" -> AiStudioColors.Gold
+        "Gold" -> MoisesPalette.Gold
         "Putih" -> Color.White
-        "Magenta" -> AiStudioColors.Magenta
-        else -> AiStudioColors.Cyan
+        "Ungu" -> MoisesPalette.Vocals
+        else -> MoisesPalette.Master
+    }
+    val activeChord = remember(chords, currentPositionMs) {
+        chords.firstOrNull { currentPositionMs in it.startMs..it.endMs }
+            ?: chords.firstOrNull { it.startMs >= currentPositionMs }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioInfoBanner(
-            text = "Transkripsi suara otomatis (Speech-to-Text AI / Whisper) membutuhkan server cloud atau backend AI yang belum terhubung di proyek ini. Gunakan impor TXT/LRC/SRT & tombol Stem Waktu untuk sinkronisasi karaoke lokal secara akurat.",
-            accent = AiStudioColors.Amber
+            text = "Transkripsi suara otomatis (Speech-to-Text AI / Whisper) membutuhkan server cloud atau backend AI. Gunakan impor TXT/LRC/SRT & tombol 'Stem & Lanjut' untuk sinkronisasi lirik lokal yang presisi.",
+            accent = MoisesPalette.Gold
         )
 
-        // Karaoke stage
+        // Chords-over-Lyrics Karaoke Stage
         Surface(
-            color = if (highContrast) Color.Black else Color(0xFF04092C),
+            color = if (highContrast) Color.Black else MoisesPalette.Surface,
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -96,12 +105,35 @@ fun AiMusicLyricsTab(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    "KARAOKE STAGE • ${trackTitle.ifBlank { "Belum ada lagu" }}",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = 0.58f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "LIRIK & AKOR • ${trackTitle.ifBlank { "Belum ada lagu" }}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MoisesPalette.Muted,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (activeChord != null) {
+                        Surface(
+                            color = MoisesPalette.Vocals.copy(alpha = 0.24f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.border(1.dp, MoisesPalette.Vocals, RoundedCornerShape(8.dp))
+                        ) {
+                            Text(
+                                text = activeChord.transposedLabel(semitoneShift),
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 if (sorted.isEmpty()) {
                     Text(
                         "Belum ada lirik. Impor file TXT/LRC/SRT atau tambahkan baris lirik di bawah.",
@@ -119,7 +151,7 @@ fun AiMusicLyricsTab(
                     }
                     if (cur != null) {
                         if (cur.singerTag.isNotBlank()) {
-                            Text(cur.singerTag, fontSize = 11.sp, color = AiStudioColors.Gold, fontWeight = FontWeight.Bold)
+                            Text(cur.singerTag, fontSize = 11.sp, color = MoisesPalette.Gold, fontWeight = FontWeight.Bold)
                         }
                         Text(
                             cur.text,
@@ -132,6 +164,30 @@ fun AiMusicLyricsTab(
                     }
                     if (next != null) {
                         Text(next.text, fontSize = (textSizeSp - 4).coerceAtLeast(12f).sp, color = Color.White.copy(alpha = 0.55f), textAlign = TextAlign.Center)
+                    }
+                    // 1-Tap Sequential Auto-Sync Stamp Button
+                    val targetSyncLine = sorted.getOrNull(syncCursorIdx.coerceIn(0, sorted.lastIndex))
+                    if (targetSyncLine != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                onStampLineNow(targetSyncLine.id)
+                                syncCursorIdx = (syncCursorIdx + 1).coerceAtMost(sorted.lastIndex)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MoisesPalette.Master,
+                                contentColor = Color(0xFF041510)
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("ai_lyrics_stamp_next_btn")
+                        ) {
+                            Icon(Icons.Default.Schedule, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "Stem & Lanjut #${syncCursorIdx.coerceIn(0, sorted.lastIndex) + 1} (${formatStudioTimecode(currentPositionMs)})",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }
@@ -146,8 +202,8 @@ fun AiMusicLyricsTab(
                 Switch(checked = highContrast, onCheckedChange = { highContrast = it })
             }
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Cyan", "Gold", "Putih", "Magenta").forEach { c ->
-                    StudioPillButton(c, textColorPreset == c, AiStudioColors.Cyan) { textColorPreset = c }
+                listOf("Teal", "Gold", "Putih", "Ungu").forEach { c ->
+                    StudioPillButton(c, textColorPreset == c, MoisesPalette.Master) { textColorPreset = c }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -249,8 +249,21 @@ object AiMusicExportHelper {
         content: String,
         mimeType: String = "text/plain",
         subFolder: String = "LEMBATA_AI_STUDIO"
+    ): Result<String> = saveBinaryFileToDocuments(
+        context = context,
+        fileName = fileName,
+        bytes = content.toByteArray(Charsets.UTF_8),
+        mimeType = mimeType,
+        subFolder = subFolder
+    )
+
+    fun saveBinaryFileToDocuments(
+        context: Context,
+        fileName: String,
+        bytes: ByteArray,
+        mimeType: String = "application/octet-stream",
+        subFolder: String = "LEMBATA_AI_STUDIO"
     ): Result<String> = runCatching {
-        val bytes = content.toByteArray(Charsets.UTF_8)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)

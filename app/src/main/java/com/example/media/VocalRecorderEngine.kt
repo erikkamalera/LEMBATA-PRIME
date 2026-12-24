@@ -38,7 +38,7 @@ enum class VocalRecordMode(
     FAR_1M(
         label = "Jarak 1 m (Fokus Vokal Jernih)",
         shortLabel = "1 m",
-        description = "Khusus vokal ≤1 meter. HPF 130 Hz anti-angin, LPF 9.2 kHz anti-desis, noise gate vokal pintar & tanpa AGC yang memompa suara jauh."
+        description = "Khusus vokal ≤1 meter. HPF 24 dB/okt, notch 50 Hz, Wiener STFT anti-bising, kalibrasi ruangan & gate lookahead untuk menolak suara di luar jarak target."
     ),
     NORMAL(
         label = "Normal (Ruangan)",
@@ -67,7 +67,11 @@ data class VocalRecordTelemetry(
     val karaokePositionMs: Long = 0L,
     val karaokeDurationMs: Long = 0L,
     val status: VocalProximityStatus = VocalProximityStatus.STANDBY,
-    val waveform: List<Float> = emptyList()
+    val waveform: List<Float> = emptyList(),
+    val snrDb: Float = 0f,
+    val distanceRejected: Boolean = false,
+    val distancePresetLabel: String = VocalDistancePreset.IDEAL_1M.shortLabel,
+    val noiseFloorDb: Float? = null
 )
 
 data class SavedVocalTake(
@@ -92,7 +96,9 @@ class VocalRecorderEngine {
     private var recordJob: Job? = null
     private var karaokeJob: Job? = null
     @Volatile private var recordingFlag: Boolean = false
-    @Volatile private var gateSensitivity: Float = 0.62f // 0 (sensitif/jauh) .. 1 (ketat ≤1m)
+    @Volatile private var gateSensitivity: Float = VocalDistancePreset.IDEAL_1M.sensitivity
+    @Volatile private var distancePreset: VocalDistancePreset = VocalDistancePreset.IDEAL_1M
+    @Volatile private var noiseCalibration: RoomNoiseCalibration? = null
     @Volatile private var karaokeMonitorVolume: Float = 0.72f // 0 .. 1f
 
     private var lastMode: VocalRecordMode = VocalRecordMode.FAR_1M
@@ -105,6 +111,87 @@ class VocalRecorderEngine {
 
     fun setGateSensitivity(value: Float) {
         gateSensitivity = value.coerceIn(0f, 1f)
+    }
+
+    fun setDistancePreset(preset: VocalDistancePreset) {
+        distancePreset = preset
+        gateSensitivity = preset.sensitivity
+    }
+
+    fun clearNoiseCalibration() {
+        noiseCalibration = null
+    }
+
+    val currentNoiseCalibration: RoomNoiseCalibration? get() = noiseCalibration
+
+    /**
+     * Captures a 2-second ambient room noise print so Wiener spectral subtraction can reject
+     * stationary AC/fan/traffic/distant sounds even WHILE the singer is actively singing.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun calibrateRoomNoise(
+        context: Context,
+        durationMs: Long = 2000L
+    ): Result<RoomNoiseCalibration> = withContext(Dispatchers.IO) {
+        val sr = STUDIO_SAMPLE_RATE
+        val minBuf = AudioRecord.getMinBufferSize(
+            sr,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuf <= 0) {
+            return@withContext Result.failure(IllegalStateException("Mikrofon tidak mendukung 44.1 kHz."))
+        }
+        val bufBytes = max(minBuf * 2, 8192)
+        val candidateSources = listOf(
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.MIC
+        )
+        var recorder: AudioRecord? = null
+        for (src in candidateSources) {
+            val c = runCatching {
+                AudioRecord(src, sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
+            }.getOrNull()
+            if (c != null && c.state == AudioRecord.STATE_INITIALIZED) {
+                recorder = c
+                break
+            } else {
+                runCatching { c?.release() }
+            }
+        }
+        if (recorder == null) {
+            return@withContext Result.failure(IllegalStateException("Gagal mengakses mikrofon untuk kalibrasi."))
+        }
+        var agc: AutomaticGainControl? = null
+        runCatching {
+            if (AutomaticGainControl.isAvailable()) {
+                agc = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = false }
+            }
+        }
+        val targetSamples = ((sr * durationMs) / 1000L).toInt().coerceIn(sr / 2, sr * 4)
+        val collected = ShortArray(targetSamples)
+        var offset = 0
+        val tmp = ShortArray(1024)
+        try {
+            recorder.startRecording()
+            while (offset < targetSamples) {
+                val nRead = recorder.read(tmp, 0, min(tmp.size, targetSamples - offset))
+                if (nRead <= 0) break
+                System.arraycopy(tmp, 0, collected, offset, nRead)
+                offset += nRead
+            }
+        } finally {
+            runCatching { recorder.stop() }
+            runCatching { recorder.release() }
+            runCatching { agc?.release() }
+        }
+        if (offset < sr / 3) {
+            return@withContext Result.failure(IllegalStateException("Sampel kalibrasi terlalu pendek."))
+        }
+        val trimmed = if (offset == collected.size) collected else collected.copyOf(offset)
+        val cal = CleanSpectralSuppressor512.buildCalibrationFromPcm(trimmed, sr)
+        noiseCalibration = cal
+        Result.success(cal)
     }
 
     fun setKaraokeMonitorVolume(value: Float) {
@@ -279,32 +366,35 @@ class VocalRecorderEngine {
             val pcmOut = ByteArrayOutputStream(sr * 2 * 12)
             val waveHistory = ArrayDeque<Float>(64)
 
-            // Studio-tight 1 m proximity DSP filter coefficients:
-            // - 3-stage cascaded HPF @ 130 Hz (kills wind turbulence, breath pops, AC/fan rumble & floor vibrations)
-            // - 1-pole LPF @ 9.2 kHz (rolls off white hiss, wind rush & mic self-noise above vocal air)
-            // - Vocal formant detector band-pass (220 Hz..3.2 kHz) so wind/distant rumble NEVER opens the gate!
-            val hpCutoff = if (mode == VocalRecordMode.FAR_1M) 130.0 else 65.0
-            val hpAlpha = (1.0 / (1.0 + (2.0 * PI * hpCutoff / sr))).coerceIn(0.90, 0.999)
+            // Studio-tight 1 m proximity DSP filter cascade:
+            // - 4th-order Butterworth HPF (2 cascaded biquads @ preset hpCutoffHz, 24 dB/oct roll-off)
+            // - 50 Hz AC mains hum notch (eliminates Indonesia 50 Hz electrical hum)
+            // - 2nd-order Butterworth LPF (@ preset lpCutoffHz, cuts wind rush & mic self-noise hiss)
+            // - Real-time 512-pt STFT Wiener spectral noise suppressor (suppresses noise DURING singing!)
+            val activePreset = distancePreset
+            val hpBiquad1 = ProximityBiquad.highPass(if (mode == VocalRecordMode.FAR_1M) activePreset.hpCutoffHz else 65.0, sr)
+            val hpBiquad2 = ProximityBiquad.highPass(if (mode == VocalRecordMode.FAR_1M) activePreset.hpCutoffHz else 65.0, sr)
+            val humNotch50 = ProximityBiquad.notch(50.0, sr, q = 8.0)
+            val lpBiquad = ProximityBiquad.lowPass(activePreset.lpCutoffHz, sr)
+            val spectralSuppressor = if (mode == VocalRecordMode.FAR_1M || speakerKaraokeMode) {
+                CleanSpectralSuppressor512(sr, noiseCalibration)
+            } else null
+
             val rumbleLpAlpha = (2.0 * PI * 110.0 / sr).coerceIn(0.005, 0.08)
-            val lpAlpha = (2.0 * PI * 9200.0 / sr).coerceIn(0.10, 0.88)
             val bandLoAlpha = (2.0 * PI * 220.0 / sr).coerceIn(0.01, 0.35)
             val bandHiAlpha = (2.0 * PI * 3200.0 / sr).coerceIn(0.05, 0.70)
             val presLoAlpha = (2.0 * PI * 1900.0 / sr).coerceIn(0.05, 0.65)
             val presHiAlpha = (2.0 * PI * 4200.0 / sr).coerceIn(0.08, 0.78)
             val deEssAlpha = (2.0 * PI * 6000.0 / sr).coerceIn(0.12, 0.85)
 
-            var prevIn1 = 0.0; var hp1 = 0.0
-            var prevIn2 = 0.0; var hp2 = 0.0
-            var prevIn3 = 0.0; var hp3 = 0.0
             var rumbleLp = 0.0
-            var lpHiss = 0.0
             var bandLo = 0.0; var bandHi = 0.0
             var presLo = 0.0; var presHi = 0.0
             var warmthLp = 0.0
             var deEssLp = 0.0
 
             // Adaptive room noise-floor estimator & vocal proximity gate state
-            var noiseFloor = 0.008
+            var noiseFloor = noiseCalibration?.noiseRms?.coerceIn(0.003, 0.045) ?: 0.008
             var vocalBandEnv = 0.0
             var rumbleEnv = 0.0
             var gateGain = if (mode == VocalRecordMode.FAR_1M) 0.025 else 1.0
@@ -368,25 +458,40 @@ class VocalRecorderEngine {
                             rawMic
                         }
 
-                        // Stage 1: 3-stage cascaded HPF removes wind, breath rumble, fan/AC hum
-                        hp1 = hpAlpha * (hp1 + echoCleaned - prevIn1); prevIn1 = echoCleaned
-                        hp2 = hpAlpha * (hp2 + hp1 - prevIn2); prevIn2 = hp1
-                        hp3 = hpAlpha * (hp3 + hp2 - prevIn3); prevIn3 = hp2
+                        // Stage 1: 4th-order Butterworth HPF + 50 Hz mains hum notch
+                        val hpOut = if (mode == VocalRecordMode.FAR_1M) {
+                            humNotch50.process(hpBiquad2.process(hpBiquad1.process(echoCleaned)))
+                        } else {
+                            hpBiquad1.process(echoCleaned)
+                        }
 
-                        // Measure true low-frequency wind/rumble energy (< 110 Hz LPF) with zero phase-cancellation artifact
+                        // Measure true low-frequency wind/rumble energy (< 110 Hz LPF)
                         rumbleLp += rumbleLpAlpha * (echoCleaned - rumbleLp)
                         val rumbleInst = abs(rumbleLp)
                         rumbleEnv += (rumbleInst - rumbleEnv) * (if (rumbleInst > rumbleEnv) 0.025 else 0.002)
 
-                        // Stage 2: Gentle 9.2 kHz LPF rolls off wind rush & mic self-noise hiss
-                        lpHiss += lpAlpha * (hp3 - lpHiss)
-                        val clean = if (mode == VocalRecordMode.FAR_1M) lpHiss else hp3
+                        // Stage 2: 2nd-order Butterworth LPF removes hiss & wind rush above vocal air
+                        val bandLimited = if (mode == VocalRecordMode.FAR_1M) lpBiquad.process(hpOut) else hpOut
+
+                        // Stage 2b: Real-time 512-pt STFT Wiener spectral noise suppressor (works DURING singing!)
+                        val clean = if (spectralSuppressor != null) {
+                            val sensAdjust = ((sens - 0.5f) * 1.1).coerceIn(-0.45, 0.55)
+                            spectralSuppressor.processSample(
+                                x = bandLimited,
+                                alpha = (activePreset.wienerAlpha + sensAdjust).coerceIn(1.3, 3.2),
+                                floorGain = (activePreset.gateFloorGain * 3.0).coerceIn(0.02, 0.09),
+                                minSnrDb = (activePreset.minSnrDb + sensAdjust * 4.0).coerceIn(4.5, 16.0),
+                                maxFlatness = (activePreset.maxSpectralFlatness - sensAdjust * 0.08).coerceIn(0.40, 0.76)
+                            )
+                        } else {
+                            bandLimited
+                        }
 
                         // Stage 3: Vocal-formant band detector (220 Hz - 3.2 kHz)
                         bandLo += bandLoAlpha * (clean - bandLo)
                         bandHi += bandHiAlpha * (clean - bandHi)
                         val vocalBandSample = abs(bandHi - bandLo)
-                        vocalBandEnv += (vocalBandSample - vocalBandEnv) * (if (vocalBandSample > vocalBandEnv) 0.06 else 0.0035)
+                        vocalBandEnv += (vocalBandSample - vocalBandEnv) * (if (vocalBandSample > vocalBandEnv) 0.06 else 0.0038)
 
                         // Track ambient room noise floor slowly during low-energy moments only
                         if (vocalBandEnv < max(noiseFloor * 1.65, baseMinThresh * 0.95)) {
@@ -394,7 +499,12 @@ class VocalRecorderEngine {
                             noiseFloor = noiseFloor.coerceIn(0.003, 0.045)
                         }
 
-                        // Reference-aware dynamic threshold + noise-floor margin (never opens on hiss or distant >1m sound)
+                        // Reference-aware dynamic threshold + noise-floor margin + STFT proximity cue!
+                        val cues = spectralSuppressor?.lastCues
+                        val diffuseReject = mode == VocalRecordMode.FAR_1M &&
+                            cues != null &&
+                            cues.spectralFlatness > activePreset.maxSpectralFlatness + 0.14 &&
+                            cues.snrDb < activePreset.minSnrDb + 2.0
                         val refBoost = if (speakerKaraokeMode) abs(refSample) * (0.12 + sens * 0.12) else 0.0
                         val noiseMargin = noiseFloor * (2.6 + sens * 1.4)
                         val openThreshold = max(baseMinThresh, noiseMargin) + refBoost
@@ -404,9 +514,9 @@ class VocalRecorderEngine {
                         val isWindBurst = rumbleEnv > vocalBandEnv * 1.35 && rumbleEnv > 0.03
 
                         val processed = if (mode == VocalRecordMode.FAR_1M || speakerKaraokeMode) {
-                            if (vocalBandEnv >= openThreshold && !isWindBurst) {
-                                gateHoldSamples = holdLimit
-                            } else if (vocalBandEnv >= closeThreshold && gateHoldSamples > 0 && !isWindBurst) {
+                            if (vocalBandEnv >= openThreshold && !isWindBurst && !diffuseReject) {
+                                gateHoldSamples = if (cues?.isLikelyNearFieldVoice == true) holdLimit else (holdLimit * 0.65).toInt()
+                            } else if (vocalBandEnv >= closeThreshold && gateHoldSamples > 0 && !isWindBurst && !diffuseReject) {
                                 gateHoldSamples = max(gateHoldSamples, holdLimit / 3)
                             }
                             val gateOpenNow = gateHoldSamples > 0
@@ -414,14 +524,14 @@ class VocalRecorderEngine {
                                 gateHoldSamples--
                                 1.0
                             } else {
-                                // Deep attenuation (-28 to -36 dB) kills distant >1m noise & room hiss cleanly
+                                // Deep attenuation (-32 to -42 dB) kills distant >1m noise & room hiss cleanly
                                 if (speakerKaraokeMode) {
-                                    (0.025 - sens * 0.015).coerceAtLeast(0.008)
+                                    (activePreset.gateFloorGain * 0.85).coerceAtLeast(0.006)
                                 } else {
-                                    (0.038 - sens * 0.022).coerceAtLeast(0.012)
+                                    activePreset.gateFloorGain.coerceIn(0.008, 0.025)
                                 }
                             }
-                            val coeff = if (targetGain > gateGain) 0.11 else 0.0042
+                            val coeff = if (targetGain > gateGain) 0.11 else 0.0048
                             gateGain += coeff * (targetGain - gateGain)
 
                             // Bounded leveler: boosts ONLY genuine close/1m voice, NEVER pumps quiet noise
@@ -500,6 +610,10 @@ class VocalRecorderEngine {
                         val durMs = (totalSamples * 1000L) / sr
                         val kPosMs = if (karaoke != null) (karaokeCursor.get().toLong() * 1000L) / sr else 0L
 
+                        val liveCues = spectralSuppressor?.lastCues
+                        val snrDbVal = (liveCues?.snrDb ?: 0.0).toFloat()
+                        val distRejected = (mode == VocalRecordMode.FAR_1M || speakerKaraokeMode) && !isOpen && peakCopy > 0.02f
+
                         onTelemetry(
                             VocalRecordTelemetry(
                                 isRecording = true,
@@ -514,7 +628,11 @@ class VocalRecorderEngine {
                                 karaokePositionMs = kPosMs,
                                 karaokeDurationMs = karaoke?.durationMs ?: 0L,
                                 status = status,
-                                waveform = snapWave
+                                waveform = snapWave,
+                                snrDb = snrDbVal,
+                                distanceRejected = distRejected,
+                                distancePresetLabel = activePreset.shortLabel,
+                                noiseFloorDb = noiseCalibration?.noiseFloorDb
                             )
                         )
                     }
@@ -528,30 +646,19 @@ class VocalRecorderEngine {
                     val frameCount = bytes.size / 2
                     val mono = ShortArray(frameCount)
                     ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(mono)
-                    // Clean post-capture noise polish & bounded normalization (never amplifies noise floor aggressively!)
-                    if (mode == VocalRecordMode.FAR_1M) {
-                        var activeSum = 0.0
-                        var activeCnt = 0
-                        for (s in mono) {
-                            val a = abs(s.toInt())
-                            if (a > 2400) {
-                                activeSum += a.toDouble()
-                                activeCnt++
-                            }
-                        }
-                        if (activeCnt > sr / 10) {
-                            val maxAbs = mono.maxOfOrNull { abs(it.toInt()) } ?: 0
-                            // Cap boost strictly at 2.6x (+8.3 dB) so quiet room hiss never roars up!
-                            if (maxAbs in 1800 until 24500) {
-                                val normGain = (26800.0 / maxAbs.toDouble()).coerceIn(1.0, 2.6)
-                                for (i in mono.indices) {
-                                    mono[i] = AudioPcmDecoder.softLimit((mono[i] / 32768.0) * normGain)
-                                }
-                            }
-                        }
+                    // Offline 50 ms lookahead near-field gate + bounded normalization (preserves word attacks & kills distant bleed!)
+                    val finalMono = if (mode == VocalRecordMode.FAR_1M) {
+                        VocalProximityPostProcessor.polishNearFieldTake(
+                            mono = mono,
+                            sampleRate = sr,
+                            preset = distancePreset,
+                            calibratedRms = noiseCalibration?.noiseRms
+                        )
+                    } else {
+                        mono
                     }
-                    capturedSamples = mono
-                    capturedDurationMs = (frameCount * 1000L) / sr
+                    capturedSamples = finalMono
+                    capturedDurationMs = (finalMono.size * 1000L) / sr
                 }
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }

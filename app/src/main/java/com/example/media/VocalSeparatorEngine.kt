@@ -942,8 +942,17 @@ class QuadStemAuditionPlayer {
     @Volatile private var auditionMode = "MIX" // "ORIG", "MIX", "vocals", "drums", "bass", "other"
     @Volatile private var currentFrame = 0
     @Volatile private var isPlayingFlag = false
+    @Volatile private var loopEnabled = false
+    @Volatile private var loopStartFrac = 0f
+    @Volatile private var loopEndFrac = 1f
 
     val isPlaying: Boolean get() = isPlayingFlag
+
+    fun setLoop(enabled: Boolean, startFrac: Float, endFrac: Float) {
+        loopEnabled = enabled
+        loopStartFrac = startFrac.coerceIn(0f, 0.98f)
+        loopEndFrac = endFrac.coerceIn(loopStartFrac + 0.01f, 1f)
+    }
 
     fun updateMix(
         vocals: QuadStemChannelMix,
@@ -1035,6 +1044,13 @@ class QuadStemAuditionPlayer {
 
                     track.write(outBuf, 0, count * 2)
                     currentFrame += count
+                    if (loopEnabled && loopEndFrac > loopStartFrac) {
+                        val endFrame = (loopEndFrac * result.totalFrames).toInt().coerceAtMost(result.totalFrames)
+                        val startFrame = (loopStartFrac * result.totalFrames).toInt().coerceIn(0, (endFrame - 1).coerceAtLeast(0))
+                        if (currentFrame >= endFrame) {
+                            currentFrame = startFrame
+                        }
+                    }
                     reportCounter++
                     if (reportCounter >= 3) {
                         reportCounter = 0

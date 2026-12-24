@@ -86,6 +86,7 @@ import com.example.core.database.MediaItemEntity
 import com.example.media.AudioPcmDecoder
 import com.example.media.KaraokeTrackInfo
 import com.example.media.SavedVocalTake
+import com.example.media.VocalDistancePreset
 import com.example.media.VocalMixSettings
 import com.example.media.VocalProximityStatus
 import com.example.media.VocalRecordMode
@@ -126,7 +127,10 @@ internal fun VocalRecorderPanel(
     val recorder = remember { VocalRecorderEngine() }
 
     var selectedMode by remember { mutableStateOf(VocalRecordMode.FAR_1M) }
-    var gateSensitivity by remember { mutableFloatStateOf(0.42f) }
+    var distancePreset by remember { mutableStateOf(VocalDistancePreset.IDEAL_1M) }
+    var gateSensitivity by remember { mutableFloatStateOf(VocalDistancePreset.IDEAL_1M.sensitivity) }
+    var isCalibrating by remember { mutableStateOf(false) }
+    var calibratedFloorDb by remember { mutableStateOf<Float?>(null) }
     var telemetry by remember { mutableStateOf(VocalRecordTelemetry()) }
     var hasPendingTake by remember { mutableStateOf(false) }
     var showModeDialog by remember { mutableStateOf(false) }
@@ -252,6 +256,7 @@ internal fun VocalRecorderPanel(
     val startCapture: (VocalRecordMode) -> Unit = { mode ->
         selectedMode = mode
         usingHeadset = isHeadsetOutputConnected(context)
+        recorder.setDistancePreset(distancePreset)
         recorder.setGateSensitivity(gateSensitivity)
         recorder.setKaraokeMonitorVolume(monitorVolume)
         onStopBeatPlayback()
@@ -296,6 +301,46 @@ internal fun VocalRecorderPanel(
             showModeDialog = true
         } else {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val runRoomCalibration: () -> Unit = {
+        if (!telemetry.isRecording && !isCalibrating) {
+            isCalibrating = true
+            onStopBeatPlayback()
+            onShowMessage("Diam sebentar (2 detik)... sedang mengukur bising ruangan.")
+            scope.launch {
+                val res = recorder.calibrateRoomNoise(context, 2000L)
+                isCalibrating = false
+                res.onSuccess { cal ->
+                    calibratedFloorDb = cal.noiseFloorDb
+                    onShowMessage("Kalibrasi selesai! Lantai bising: ${cal.noiseFloorDb.roundToInt()} dBFS.")
+                }.onFailure { err ->
+                    onShowMessage(err.message ?: "Kalibrasi ruangan gagal.")
+                }
+            }
+        }
+    }
+
+    val calibratePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            runRoomCalibration()
+        } else {
+            onShowMessage("Izin mikrofon diperlukan untuk kalibrasi ruangan.")
+        }
+    }
+
+    val onCalibrateClicked: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            runRoomCalibration()
+        } else {
+            calibratePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -407,7 +452,7 @@ internal fun VocalRecorderPanel(
                             )
                         }
                         Text(
-                            text = if (mode == VocalRecordMode.FAR_1M) "Auto-gain besar & anti bising ruangan." else "Mic dekat, cocok di tempat ramai.",
+                            text = if (mode == VocalRecordMode.FAR_1M) "Wiener STFT, notch 50 Hz & blokir luar ${distancePreset.shortLabel}." else "Mic dekat, cocok menangkap suasana ruangan.",
                             color = Color.White.copy(alpha = 0.65f),
                             fontSize = 10.5.sp,
                             lineHeight = 14.sp
@@ -596,22 +641,42 @@ internal fun VocalRecorderPanel(
                     )
                     if (telemetry.isRecording && (selectedMode == VocalRecordMode.FAR_1M || telemetry.karaokeActive)) {
                         val badgeText = when {
-                            telemetry.gateOpen -> "VOKAL AKTIF"
+                            telemetry.gateOpen -> "≤${telemetry.distancePresetLabel} TERKUNCI"
+                            telemetry.distanceRejected -> "LUAR JARAK DITOLAK"
                             telemetry.echoSuppressed -> "MUSIK TEREDAM"
                             else -> "BISING TERBLOKIR"
                         }
-                        val badgeCol = if (telemetry.gateOpen) VrGreen else VrCyan
-                        Surface(
-                            color = badgeCol.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                badgeText,
-                                color = badgeCol,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                        val badgeCol = when {
+                            telemetry.gateOpen -> VrGreen
+                            telemetry.distanceRejected -> VrGold
+                            else -> VrCyan
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                color = VrCard,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    "SNR ${telemetry.snrDb.roundToInt()} dB",
+                                    color = if (telemetry.snrDb >= 9f) VrGreen else Color.White.copy(alpha = 0.72f),
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
+                            Surface(
+                                color = badgeCol.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    badgeText,
+                                    color = badgeCol,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -656,41 +721,37 @@ internal fun VocalRecorderPanel(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Filter Ruangan Jarak 1 m", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Text("Isolasi Jarak Vokal (STFT)", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            when {
-                                gateSensitivity >= 0.72f -> "Ruangan Ramai"
-                                gateSensitivity >= 0.38f -> "Ideal 1 m"
-                                else -> "Ekstra Peka"
-                            },
+                            distancePreset.label,
                             color = VrGreen,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Peka" to 0.25f, "Ideal 1 m" to 0.48f, "Ramai" to 0.78f).forEach { (label, preset) ->
-                            val active = kotlin.math.abs(gateSensitivity - preset) < 0.14f
+                        VocalDistancePreset.entries.forEach { preset ->
+                            val active = distancePreset == preset
                             Surface(
                                 onClick = {
-                                    gateSensitivity = preset
-                                    recorder.setGateSensitivity(preset)
+                                    distancePreset = preset
+                                    gateSensitivity = preset.sensitivity
+                                    recorder.setDistancePreset(preset)
                                 },
                                 color = if (active) VrGreen.copy(alpha = 0.2f) else VrCard,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .height(48.dp)
                                     .border(1.dp, if (active) VrGreen else VrHairline, RoundedCornerShape(10.dp))
+                                    .testTag("vocal_dist_${preset.name.lowercase()}")
                             ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Text(
-                                        label,
-                                        color = if (active) VrGreen else Color.White.copy(alpha = 0.72f),
-                                        fontSize = 11.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                        preset.shortLabel,
+                                        color = if (active) VrGreen else Color.White.copy(alpha = 0.78f),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (active) FontWeight.Black else FontWeight.Medium
                                     )
                                 }
                             }
@@ -705,10 +766,68 @@ internal fun VocalRecorderPanel(
                         valueRange = 0.15f..0.95f,
                         colors = SliderDefaults.colors(thumbColor = VrGreen, activeTrackColor = VrGreen)
                     )
+                    // 2-Second Ambient Room Calibration Action Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = onCalibrateClicked,
+                            enabled = !telemetry.isRecording && !isCalibrating,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = VrCyan.copy(alpha = 0.18f),
+                                contentColor = VrCyan
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .border(1.dp, VrCyan.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .testTag("vocal_calibrate_room_btn")
+                        ) {
+                            Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (isCalibrating) "Mengukur Bising (2d)..." else "Kalibrasi Bising (2d)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        if (calibratedFloorDb != null) {
+                            Surface(
+                                onClick = {
+                                    calibratedFloorDb = null
+                                    recorder.clearNoiseCalibration()
+                                    onShowMessage("Profil kalibrasi ruangan direset.")
+                                },
+                                color = VrGreen.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .border(1.dp, VrGreen.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "${calibratedFloorDb!!.roundToInt()} dBFS ×",
+                                        color = VrGreen,
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Text(
-                        "Pilih Peka untuk suara pelan, atau Ramai agar bising sekitar lebih terblokir.",
-                        color = Color.White.copy(alpha = 0.56f),
-                        fontSize = 10.5.sp
+                        "${distancePreset.description} HPF 24 dB/okt, notch 50 Hz, Wiener STFT & gate lookahead aktif. (Catatan: mic HP bersifat omnidireksional; kalibrasi ruangan + ruangan tenang memberi isolasi paling kuat.)",
+                        color = Color.White.copy(alpha = 0.58f),
+                        fontSize = 10.sp,
+                        lineHeight = 13.5.sp
                     )
                 }
             }

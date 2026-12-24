@@ -1,5 +1,6 @@
 package com.example.ui.screens.aimusic
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,6 +93,7 @@ import com.example.media.exportSingleStemWav
 import com.example.media.formatStudioTimecode
 import com.example.media.separate4StemOnDevice
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -116,7 +119,7 @@ fun AiMusicStudioScreen(
 
     var activeTab by remember { mutableStateOf(AiMusicTab.SEPARATOR) }
     var showLiveMode by remember { mutableStateOf(false) }
-    var showTrackPicker by remember { mutableStateOf(false) }
+    var showLibraryHub by remember { mutableStateOf(initialTrack == null) }
     var perfTier by remember { mutableStateOf(StudioPerfTier.fromReport(deviceReport.tier)) }
     var exportConfig by remember { mutableStateOf(AiExportConfig()) }
 
@@ -154,6 +157,8 @@ fun AiMusicStudioScreen(
     var vocalDeReverb by remember { mutableFloatStateOf(0.1f) }
     var vocalEnhance by remember { mutableFloatStateOf(0.2f) }
     var customPresets by remember { mutableStateOf(AiMusicStudioStore.loadBackingPresets(context)) }
+    var lastExportedAudioUri by remember { mutableStateOf<String?>(null) }
+    var lastExportedAudioName by remember { mutableStateOf<String?>(null) }
 
     // Analyzer state
     var isAnalyzing by remember { mutableStateOf(false) }
@@ -181,6 +186,25 @@ fun AiMusicStudioScreen(
     var metronomeSound by remember { mutableStateOf(MetronomeSound.WOOD) }
     var metronomeVolume by remember { mutableFloatStateOf(0.8f) }
     var metronomeRunning by remember { mutableStateOf(false) }
+    var currentBeatIndex by remember { mutableIntStateOf(0) }
+    var countInDisplayBeat by remember { mutableIntStateOf(0) }
+    var countInJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    LaunchedEffect(metronomeRunning, metronomeBpm, beatsPerBar) {
+        if (!metronomeRunning) {
+            currentBeatIndex = 0
+            return@LaunchedEffect
+        }
+        val safeBpm = metronomeBpm.coerceIn(40f, 240f)
+        val intervalMs = (60_000f / safeBpm).toLong().coerceAtLeast(180L)
+        val barLen = beatsPerBar.coerceIn(2, 8)
+        var beat = 0
+        while (metronomeRunning) {
+            currentBeatIndex = beat % barLen
+            delay(intervalMs)
+            beat++
+        }
+    }
 
     // Lyrics
     var lyrics by remember { mutableStateOf(if (activeUri.isNotBlank()) AiMusicStudioStore.loadLyrics(context, activeUri) else emptyList()) }
@@ -197,15 +221,76 @@ fun AiMusicStudioScreen(
     var setlist by remember { mutableStateOf(AiMusicStudioStore.loadSetlist(context)) }
 
     var lastDurationMs by remember { mutableLongStateOf(initialTrack?.durationMs ?: 0L) }
-    val activeDurationMs = decodedTrack?.durationMs ?: analysisResult?.durationMs ?: lastDurationMs
-    val currentPosMs = (playheadFrac * activeDurationMs).toLong()
+    val activeDurationMs = decodedTrack?.durationMs ?: analysisResult?.durationMs ?: quadResult?.durationMs ?: lastDurationMs
+    val effectivePlayheadFrac = if (quadResult != null && (isStemPlaying || stemPlayhead > 0f)) stemPlayhead else playheadFrac
+    val currentPosMs = (effectivePlayheadFrac * activeDurationMs).toLong()
     val detectedBpm = analysisResult?.tempoResult?.bpm ?: metronomeBpm
     val detectedKey = analysisResult?.keyLabel ?: "-"
 
     fun stopAllAudio() {
+        countInJob?.cancel(); countInJob = null; countInDisplayBeat = 0
         auditionPlayer.stop(); isTransportPlaying = false
         stemPlayer.stop(); isStemPlaying = false
         metronomePlayer.stop(); metronomeRunning = false
+    }
+
+    fun startWithOptionalCountIn(onStart: () -> Unit) {
+        if (!countInEnabled) {
+            onStart()
+            return
+        }
+        countInJob?.cancel()
+        countInJob = scope.launch {
+            val safeBpm = metronomeBpm.coerceIn(40f, 240f)
+            val beatMs = (60_000f / safeBpm).toLong().coerceAtLeast(220L)
+            val totalBeats = beatsPerBar.coerceIn(2, 8)
+            val clickDurSec = ((beatMs * totalBeats) / 1000f).toInt().coerceIn(2, 8)
+            val clickPcmPair = withContext(Dispatchers.Default) {
+                AiMusicDspEngine.generateClickTrackPcm(
+                    bpm = safeBpm,
+                    beatsPerBar = totalBeats,
+                    durationSeconds = clickDurSec,
+                    accentFirstBeat = true,
+                    includeCountIn = false,
+                    sound = metronomeSound,
+                    volume = metronomeVolume.coerceAtLeast(0.55f)
+                )
+            }
+            metronomePlayer.stop()
+            metronomePlayer.setLoop(false, 0f, 1f, 1)
+            metronomePlayer.start(scope, clickPcmPair.first, clickPcmPair.second, STUDIO_SAMPLE_RATE) { _, _ -> }
+            for (b in 1..totalBeats) {
+                countInDisplayBeat = b
+                delay(beatMs)
+            }
+            if (!metronomeRunning) {
+                metronomePlayer.stop()
+            }
+            countInDisplayBeat = 0
+            onStart()
+        }
+    }
+
+    fun seekActiveAudio(frac: Float) {
+        val clamped = frac.coerceIn(0f, 0.99f)
+        playheadFrac = clamped
+        stemPlayhead = clamped
+        val useOrig = compareOriginalAB || processedPcm == null
+        val audFrames = if (useOrig) decodedTrack?.totalFrames ?: 0 else processedFrames
+        if (audFrames > 0) auditionPlayer.seekToFraction(clamped, audFrames)
+        quadResult?.let { stemPlayer.seekToFraction(clamped, it.totalFrames) }
+    }
+
+    fun exportClickTrackWav() {
+        scope.launch(Dispatchers.Default) {
+            val (pcm, frames) = AiMusicDspEngine.generateClickTrackPcm(metronomeBpm, beatsPerBar, 30, accentFirstBeat, countInEnabled, metronomeSound, metronomeVolume)
+            val fn = "CLICK_${metronomeBpm.toInt()}BPM_${beatsPerBar}x4.wav"
+            val saved = AiMusicExportHelper.exportCustomWav(context, pcm, frames, STUDIO_SAMPLE_RATE, fn, exportConfig)
+            withContext(Dispatchers.Main) {
+                saved.onSuccess { (_, name) -> onMediaLibraryUpdated(); onShowMessage("Click track tersimpan: $name") }
+                    .onFailure { onShowMessage("Gagal ekspor click track: ${it.message}") }
+            }
+        }
     }
 
     DisposableEffect(Unit) {
@@ -234,8 +319,11 @@ fun AiMusicStudioScreen(
         analysisResult = null
         sections = emptyList()
         playheadFrac = 0f
+        stemPlayhead = 0f
         editState = AudioEditState()
         undoStack.clear(); redoStack.clear()
+        lastExportedAudioUri = null
+        lastExportedAudioName = null
         lyrics = AiMusicStudioStore.loadLyrics(context, uri)
     }
 
@@ -380,12 +468,94 @@ fun AiMusicStudioScreen(
                 speedPercent = item.speedPercent
                 onShowMessage("Memuat dari Setlist: ${item.title}")
             },
-            onBack = { showLiveMode = false }
+            onBack = { showLiveMode = false },
+            beatsPerBar = beatsPerBar,
+            currentPosMs = currentPosMs,
+            durationMs = activeDurationMs,
+            chords = analysisResult?.chords ?: emptyList(),
+            lyrics = lyrics,
+            sections = sections,
+            onJumpSection = { sec ->
+                if (activeDurationMs > 0L) {
+                    val st = (sec.startMs.toFloat() / activeDurationMs).coerceIn(0f, 0.96f)
+                    val ed = (sec.endMs.toFloat() / activeDurationMs).coerceIn(st + 0.02f, 1f)
+                    seekActiveAudio(st)
+                    loopEnabled = true; loopStartFrac = st; loopEndFrac = ed
+                    auditionPlayer.setLoop(true, st, ed, loopRepeats)
+                    stemPlayer.setLoop(true, st, ed)
+                }
+            },
+            onShiftSemitone = { delta ->
+                semitoneShift = (semitoneShift + delta).coerceIn(-12, 12)
+            }
         )
         return
     }
 
-    BackHandler(onBack = onBack)
+    if (showLibraryHub) {
+        AiMusicLibraryHub(
+            audioTracks = audioTracks,
+            activeUri = activeUri,
+            activeTitle = activeTitle,
+            activeDurationMs = activeDurationMs,
+            activeKeyLabel = detectedKey,
+            activeBpm = if (analysisResult != null) analysisResult!!.tempoResult.bpm else metronomeBpm,
+            semitoneShift = semitoneShift,
+            hasStems = quadResult != null,
+            projects = projects,
+            setlist = setlist,
+            onBack = {
+                stopAllAudio()
+                onBack()
+            },
+            onResumeActiveTrack = {
+                showLibraryHub = false
+                activeTab = AiMusicTab.SEPARATOR
+            },
+            onSelectTrack = { item ->
+                selectTrack(item.uri, item.displayName, item.durationMs)
+                showLibraryHub = false
+                activeTab = AiMusicTab.SEPARATOR
+            },
+            onOpenProject = { p ->
+                selectTrack(p.sourceUri, p.sourceTitle, p.durationMs)
+                semitoneShift = p.semitoneShift
+                centsShift = p.centsShift
+                speedPercent = p.speedPercent
+                if (p.bpm > 0f) metronomeBpm = p.bpm
+                showLibraryHub = false
+                activeTab = AiMusicTab.SEPARATOR
+                onShowMessage("Proyek dibuka: ${p.title}")
+            },
+            onSelectSetlistItem = { item ->
+                selectTrack(item.uri, item.title)
+                metronomeBpm = item.bpm
+                semitoneShift = item.semitoneShift
+                speedPercent = item.speedPercent
+                showLibraryHub = false
+                activeTab = AiMusicTab.SEPARATOR
+                onShowMessage("Memuat dari Setlist: ${item.title}")
+            },
+            onImportAudio = {
+                audioImportLauncher.launch(arrayOf("audio/*", "video/mp4", "video/quicktime"))
+                showLibraryHub = false
+            },
+            onOpenPractice = {
+                showLibraryHub = false
+                activeTab = AiMusicTab.PRACTICE
+            },
+            onOpenLiveMode = {
+                showLibraryHub = false
+                showLiveMode = true
+            }
+        )
+        return
+    }
+
+    BackHandler(onBack = {
+        stopAllAudio()
+        onBack()
+    })
 
     val activeWave = remember(quadResult, decodedTrack, analysisResult) {
         decodedTrack?.waveform
@@ -400,26 +570,111 @@ fun AiMusicStudioScreen(
             .background(MoisesPalette.Bg)
             .statusBarsPadding()
     ) {
-        // Moises-style Compact Top Bar with Key & BPM pills
+        // Compact Top Bar with Live Transposed Key & BPM pills
         MoisesTopBar(
             activeTitle = activeTitle,
             keyLabel = detectedKey,
+            semitoneShift = semitoneShift,
             bpm = if (analysisResult != null) analysisResult!!.tempoResult.bpm else metronomeBpm,
-            onBack = onBack,
-            onPickTrack = { showTrackPicker = true },
+            speedPercent = speedPercent,
+            onBack = {
+                stopAllAudio()
+                onBack()
+            },
+            onPickTrack = { showLibraryHub = true },
+            onJumpAnalyzer = { activeTab = AiMusicTab.ANALYZER },
+            onJumpTempo = { activeTab = AiMusicTab.PITCH_TEMPO },
             onImportAudio = { audioImportLauncher.launch(arrayOf("audio/*", "video/mp4", "video/quicktime")) },
             onOpenLiveMode = { showLiveMode = true }
         )
 
-        // Sleek Live Waveform Scrubber Strip
+        // Interactive Seekable Waveform Scrubber + Live Chord Ticker + Section Pills + Beat Dots
         MoisesWaveformStrip(
             waveform = activeWave,
-            playheadFraction = if (quadResult != null && isStemPlaying) stemPlayhead else playheadFrac,
-            currentPosMs = if (quadResult != null && isStemPlaying) (stemPlayhead * activeDurationMs).toLong() else currentPosMs,
+            playheadFraction = effectivePlayheadFrac,
+            currentPosMs = currentPosMs,
             durationMs = activeDurationMs,
             metronomeRunning = metronomeRunning,
-            hasStems = quadResult != null
+            beatsPerBar = beatsPerBar,
+            currentBeatIndex = currentBeatIndex,
+            hasStems = quadResult != null,
+            loopEnabled = loopEnabled,
+            loopStartFrac = loopStartFrac,
+            loopEndFrac = loopEndFrac,
+            chords = analysisResult?.chords ?: emptyList(),
+            lyrics = lyrics,
+            semitoneShift = semitoneShift,
+            sections = sections,
+            onSeekFraction = { frac -> seekActiveAudio(frac) },
+            onJumpSection = { sec ->
+                if (activeDurationMs > 0L) {
+                    val st = (sec.startMs.toFloat() / activeDurationMs).coerceIn(0f, 0.96f)
+                    val ed = (sec.endMs.toFloat() / activeDurationMs).coerceIn(st + 0.02f, 1f)
+                    seekActiveAudio(st)
+                    loopEnabled = true; loopStartFrac = st; loopEndFrac = ed
+                    auditionPlayer.setLoop(true, st, ed, loopRepeats)
+                    stemPlayer.setLoop(true, st, ed)
+                    onShowMessage("Lompat & Loop: ${sec.name}")
+                }
+            },
+            onClearLoop = {
+                loopEnabled = false
+                auditionPlayer.setLoop(false, loopStartFrac, loopEndFrac, loopRepeats)
+                stemPlayer.setLoop(false, loopStartFrac, loopEndFrac)
+                onShowMessage("Loop A-B dimatikan.")
+            }
         )
+
+        // Live Count-In Visual Countdown Banner (1 → 2 → 3 → 4)
+        if (countInDisplayBeat > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MoisesPalette.Gold.copy(alpha = 0.22f))
+                    .clickable {
+                        countInJob?.cancel(); countInJob = null; countInDisplayBeat = 0
+                        if (!metronomeRunning) metronomePlayer.stop()
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "COUNT-IN: $countInDisplayBeat / $beatsPerBar  (ketuk untuk batal)",
+                    color = MoisesPalette.Gold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
+        }
+
+        // Inline Auto-Analysis Progress Strip (visible while analyzing in background from Mixer tab)
+        if (isAnalyzing && activeTab != AiMusicTab.ANALYZER) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MoisesPalette.Bass.copy(alpha = 0.14f))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = analyzeMsg.ifBlank { "Menganalisis BPM, Key & Akor..." },
+                    color = MoisesPalette.Bass,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${(analyzeProgress.coerceIn(0f, 1f) * 100).toInt()}%",
+                    color = MoisesPalette.Master,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
 
         // Main Scrollable Studio Workspace
         Column(
@@ -475,7 +730,22 @@ fun AiMusicStudioScreen(
                             isSeparating = false
                             res.onSuccess {
                                 quadResult = it
-                                onShowMessage("4 stem berhasil dipisahkan (${it.processingTimeMs / 1000.0}d)!")
+                                onShowMessage("4 stem siap (${it.processingTimeMs / 1000.0}d)! Menganalisis BPM, Key & Akor...")
+                                if (analysisResult == null && !isAnalyzing) {
+                                    isAnalyzing = true; analyzeProgress = 0.08f; analyzeMsg = "Mendeteksi BPM, Key & Akor..."
+                                    scope.launch {
+                                        val autoRes = AiMusicAnalyzerEngine.analyzeFull(context, activeUri, activeTitle.ifBlank { "Track" }, perfTier) { p, m ->
+                                            analyzeProgress = p; analyzeMsg = m
+                                        }
+                                        isAnalyzing = false
+                                        autoRes.onSuccess { a ->
+                                            analysisResult = a
+                                            sections = a.sections
+                                            metronomeBpm = a.tempoResult.bpm.coerceIn(40f, 240f)
+                                            onShowMessage("Auto-analisis selesai: ${a.keyLabel} • ${String.format("%.1f", a.tempoResult.bpm)} BPM")
+                                        }
+                                    }
+                                }
                             }.onFailure {
                                 sepError = it.message ?: "Gagal memisahkan audio"
                             }
@@ -509,15 +779,23 @@ fun AiMusicStudioScreen(
                         onShowMessage("Preset backing '$name' tersimpan.")
                     },
                     onTogglePlay = {
+                        if (countInDisplayBeat > 0) {
+                            countInJob?.cancel(); countInJob = null; countInDisplayBeat = 0
+                            if (!metronomeRunning) metronomePlayer.stop()
+                            return@AiMusicSeparatorTab
+                        }
                         val qr = quadResult ?: return@AiMusicSeparatorTab
                         if (isStemPlaying) {
                             stemPlayer.stop(); isStemPlaying = false
                         } else {
-                            auditionPlayer.stop(); isTransportPlaying = false
-                            onPauseMainPlayer()
-                            stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, auditionMode)
-                            stemPlayer.start(scope, qr) { f, p -> stemPlayhead = f; isStemPlaying = p }
-                            isStemPlaying = true
+                            startWithOptionalCountIn {
+                                auditionPlayer.stop(); isTransportPlaying = false
+                                onPauseMainPlayer()
+                                stemPlayer.setLoop(loopEnabled, loopStartFrac, loopEndFrac)
+                                stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, auditionMode)
+                                stemPlayer.start(scope, qr) { f, p -> stemPlayhead = f; isStemPlaying = p }
+                                isStemPlaying = true
+                            }
                         }
                     },
                     onExportStem = { stemId, label ->
@@ -525,6 +803,8 @@ fun AiMusicStudioScreen(
                         scope.launch {
                             val r = exportSingleStemWav(context, qr, stemId, label)
                             r.onSuccess { (uri, fileName) ->
+                                lastExportedAudioUri = uri
+                                lastExportedAudioName = fileName
                                 onMediaLibraryUpdated()
                                 app?.studioHistoryRepository?.saveStemExport(qr.sourceUri, qr.sourceTitle, "4-Stem DSP", label, uri, fileName, qr.durationMs, qr.processingTimeMs)
                                 onShowMessage("Tersimpan: $fileName")
@@ -568,11 +848,54 @@ fun AiMusicStudioScreen(
                             val name = "${activeTitle.substringBeforeLast('.').take(20)}_CUSTOM_MIX_${System.currentTimeMillis() % 10000}.wav"
                             val saved = AiMusicExportHelper.exportCustomWav(context, mix, frames, qr.sampleRate, name, exportConfig)
                             withContext(Dispatchers.Main) {
-                                saved.onSuccess { (_, fn) ->
+                                saved.onSuccess { (uri, fn) ->
+                                    lastExportedAudioUri = uri
+                                    lastExportedAudioName = fn
                                     onMediaLibraryUpdated()
                                     onShowMessage("Custom mix tersimpan: $fn")
                                 }.onFailure { onShowMessage("Gagal ekspor mix: ${it.message}") }
                             }
+                        }
+                    },
+                    metronomeBpm = metronomeBpm,
+                    beatsPerBar = beatsPerBar,
+                    metronomeRunning = metronomeRunning,
+                    countInEnabled = countInEnabled,
+                    metronomeVolume = metronomeVolume,
+                    currentBeatIndex = currentBeatIndex,
+                    onToggleMetronome = { toggleMetronome() },
+                    onToggleCountIn = {
+                        countInEnabled = !countInEnabled
+                        onShowMessage(if (countInEnabled) "Count-In 1-$beatsPerBar aktif." else "Count-In dimatikan.")
+                    },
+                    onMetronomeVolumeChange = { metronomeVolume = it },
+                    onExportClickTrack = { exportClickTrackWav() },
+                    onResetMixer = {
+                        vocalsMix = QuadStemChannelMix()
+                        drumsMix = QuadStemChannelMix()
+                        bassMix = QuadStemChannelMix()
+                        otherMix = QuadStemChannelMix()
+                        masterGain = 1f
+                        stereoWidth = 1f
+                        auditionMode = "MIX"
+                        stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, "MIX")
+                        onShowMessage("Mixer direset ke 100%.")
+                    },
+                    hasExportedAudio = !lastExportedAudioUri.isNullOrBlank(),
+                    exportedAudioLabel = lastExportedAudioName,
+                    onShareLastExport = {
+                        val u = lastExportedAudioUri ?: return@AiMusicSeparatorTab
+                        val parsed = runCatching { Uri.parse(u) }.getOrNull() ?: return@AiMusicSeparatorTab
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "audio/wav"
+                            putExtra(Intent.EXTRA_STREAM, parsed)
+                            putExtra(Intent.EXTRA_TITLE, lastExportedAudioName ?: "LEMBATA Mix")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(shareIntent, "Bagikan audio WAV"))
+                        }.onFailure {
+                            onShowMessage("Tidak ada aplikasi untuk membagikan audio: ${it.message}")
                         }
                     }
                 )
@@ -616,8 +939,7 @@ fun AiMusicStudioScreen(
                     },
                     onJumpToMs = { ms ->
                         val frac = if (activeDurationMs > 0) (ms.toFloat() / activeDurationMs).coerceIn(0f, 0.99f) else 0f
-                        playheadFrac = frac
-                        decodedTrack?.let { auditionPlayer.seekToFraction(frac, it.totalFrames) }
+                        seekActiveAudio(frac)
                     },
                     onToggleFavoriteSection = { id ->
                         sections = sections.map { if (it.id == id) it.copy(isFavorite = !it.isFavorite) else it }
@@ -633,13 +955,26 @@ fun AiMusicStudioScreen(
                     onExportPdf = {
                         val a = analysisResult ?: return@AiMusicAnalyzerTab
                         scope.launch(Dispatchers.IO) {
-                            val bytes = ByteArrayOutputStream().use { out ->
-                                TempoBatchExportHelper.writePdf(out, listOf(a.tempoResult))
-                                out.toByteArray()
+                            val fn = "${a.title.substringBeforeLast('.').take(20)}_REPORT.pdf"
+                            val saved = runCatching {
+                                val bytes = ByteArrayOutputStream().use { out ->
+                                    TempoBatchExportHelper.writePdf(out, listOf(a.tempoResult))
+                                    out.toByteArray()
+                                }
+                                AiMusicExportHelper.saveBinaryFileToDocuments(
+                                    context = context,
+                                    fileName = fn,
+                                    bytes = bytes,
+                                    mimeType = "application/pdf"
+                                ).getOrThrow()
+                                bytes.size
                             }
                             withContext(Dispatchers.Main) {
-                                val fn = "${a.title.substringBeforeLast('.').take(20)}_REPORT.pdf"
-                                onShowMessage("Laporan PDF siap (${bytes.size / 1024} KB). Gunakan CSV untuk berbagi cepat.")
+                                saved.onSuccess { sz ->
+                                    onShowMessage("PDF tersimpan (${sz / 1024} KB): Documents/LEMBATA_AI_STUDIO/$fn")
+                                }.onFailure { err ->
+                                    onShowMessage("Gagal ekspor PDF: ${err.message}")
+                                }
                             }
                         }
                     }
@@ -719,6 +1054,7 @@ fun AiMusicStudioScreen(
                     onLoopChange = { en, st, ed, rep ->
                         loopEnabled = en; loopStartFrac = st; loopEndFrac = ed; loopRepeats = rep
                         auditionPlayer.setLoop(en, st, ed, rep)
+                        stemPlayer.setLoop(en, st, ed)
                     },
                     onSelectSectionLoop = { sec ->
                         if (activeDurationMs > 0) {
@@ -726,6 +1062,8 @@ fun AiMusicStudioScreen(
                             val ed = (sec.endMs.toFloat() / activeDurationMs).coerceIn(st + 0.02f, 1f)
                             loopEnabled = true; loopStartFrac = st; loopEndFrac = ed
                             auditionPlayer.setLoop(true, st, ed, loopRepeats)
+                            stemPlayer.setLoop(true, st, ed)
+                            seekActiveAudio(st)
                             onShowMessage("Loop diset ke ${sec.name}")
                         }
                     },
@@ -737,17 +1075,7 @@ fun AiMusicStudioScreen(
                     onSoundChange = { metronomeSound = it },
                     onMetronomeVolumeChange = { metronomeVolume = it },
                     onToggleMetronome = { toggleMetronome() },
-                    onExportClickTrack = {
-                        scope.launch(Dispatchers.Default) {
-                            val (pcm, frames) = AiMusicDspEngine.generateClickTrackPcm(metronomeBpm, beatsPerBar, 30, accentFirstBeat, countInEnabled, metronomeSound, metronomeVolume)
-                            val fn = "CLICK_${metronomeBpm.toInt()}BPM_${beatsPerBar}x4.wav"
-                            val saved = AiMusicExportHelper.exportCustomWav(context, pcm, frames, STUDIO_SAMPLE_RATE, fn, exportConfig)
-                            withContext(Dispatchers.Main) {
-                                saved.onSuccess { (_, name) -> onMediaLibraryUpdated(); onShowMessage("Click track tersimpan: $name") }
-                                    .onFailure { onShowMessage("Gagal ekspor click track: ${it.message}") }
-                            }
-                        }
-                    }
+                    onExportClickTrack = { exportClickTrackWav() }
                 )
 
                 AiMusicTab.LYRICS -> AiMusicLyricsTab(
@@ -771,8 +1099,7 @@ fun AiMusicStudioScreen(
                     },
                     onJumpToMs = { ms ->
                         val f = if (activeDurationMs > 0) (ms.toFloat() / activeDurationMs).coerceIn(0f, 0.99f) else 0f
-                        playheadFrac = f
-                        decodedTrack?.let { auditionPlayer.seekToFraction(f, it.totalFrames) }
+                        seekActiveAudio(f)
                     },
                     onImportLyrics = { lyricsImportLauncher.launch(arrayOf("text/*", "application/x-subrip", "*/*")) },
                     onExportTxt = {
@@ -788,7 +1115,9 @@ fun AiMusicStudioScreen(
                         AiMusicExportHelper.saveTextFileToDocuments(context, fn, srt, "application/x-subrip")
                             .onSuccess { onShowMessage("SRT tersimpan: Documents/LEMBATA_AI_STUDIO/$fn") }
                             .onFailure { onShowMessage("Gagal ekspor SRT: ${it.message}") }
-                    }
+                    },
+                    chords = analysisResult?.chords ?: emptyList(),
+                    semitoneShift = semitoneShift
                 )
 
                 AiMusicTab.EDITOR_FX -> AiMusicEditorEnhanceTab(
@@ -882,7 +1211,24 @@ fun AiMusicStudioScreen(
                         AiMusicStudioStore.saveSetlist(context, updated)
                     },
                     onLaunchLiveMode = { showLiveMode = true },
-                    onShowMessage = onShowMessage
+                    onShowMessage = onShowMessage,
+                    onMoveSetlistItem = { from, to ->
+                        if (from in setlist.indices && to in setlist.indices && from != to) {
+                            val mutable = setlist.toMutableList()
+                            val moved = mutable.removeAt(from)
+                            mutable.add(to, moved)
+                            setlist = mutable
+                            AiMusicStudioStore.saveSetlist(context, mutable)
+                        }
+                    },
+                    onLoadSetlistItem = { item ->
+                        selectTrack(item.uri, item.title)
+                        metronomeBpm = item.bpm
+                        semitoneShift = item.semitoneShift
+                        speedPercent = item.speedPercent
+                        activeTab = AiMusicTab.SEPARATOR
+                        onShowMessage("Memuat dari Setlist: ${item.title}")
+                    }
                 )
 
                 AiMusicTab.PROJECTS -> AiMusicProjectsTab(
@@ -914,6 +1260,7 @@ fun AiMusicStudioScreen(
                         centsShift = p.centsShift
                         speedPercent = p.speedPercent
                         if (p.bpm > 0f) metronomeBpm = p.bpm
+                        activeTab = AiMusicTab.SEPARATOR
                         onShowMessage("Proyek dibuka: ${p.title}")
                     },
                     onToggleFavorite = { p ->
@@ -926,81 +1273,71 @@ fun AiMusicStudioScreen(
                         projects = AiMusicStudioStore.deleteProject(context, id)
                     },
                     onExportConfigChange = { exportConfig = it },
-                    onPerfTierChange = { perfTier = it; onShowMessage("Mode performa diubah ke ${it.label}") }
+                    onPerfTierChange = { perfTier = it; onShowMessage("Mode performa diubah ke ${it.label}") },
+                    activeSnapshotHint = if (activeUri.isNotBlank()) "${detectedBpm.toInt()} BPM • $detectedKey • Shift $semitoneShift st • $speedPercent%" else ""
                 )
             }
             Spacer(Modifier.height(16.dp))
         }
 
-        // Sticky Moises-style Bottom Transport & Tool Deck
+        // Sticky Bottom Transport & Tool Deck
         MoisesBottomDeck(
             activeTab = activeTab,
             isPlaying = if (quadResult != null) isStemPlaying else isTransportPlaying,
             metronomeBpm = metronomeBpm,
             metronomeRunning = metronomeRunning,
+            loopEnabled = loopEnabled,
             semitoneShift = semitoneShift,
             speedPercent = speedPercent,
             onTogglePlay = {
+                if (countInDisplayBeat > 0) {
+                    countInJob?.cancel(); countInJob = null; countInDisplayBeat = 0
+                    if (!metronomeRunning) metronomePlayer.stop()
+                    return@MoisesBottomDeck
+                }
                 val qr = quadResult
                 if (qr != null) {
                     if (isStemPlaying) {
                         stemPlayer.stop(); isStemPlaying = false
                     } else {
-                        auditionPlayer.stop(); isTransportPlaying = false
-                        onPauseMainPlayer()
-                        stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, auditionMode)
-                        stemPlayer.start(scope, qr) { f, p -> stemPlayhead = f; isStemPlaying = p }
-                        isStemPlaying = true
+                        startWithOptionalCountIn {
+                            auditionPlayer.stop(); isTransportPlaying = false
+                            onPauseMainPlayer()
+                            stemPlayer.setLoop(loopEnabled, loopStartFrac, loopEndFrac)
+                            stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, auditionMode)
+                            stemPlayer.start(scope, qr) { f, p -> stemPlayhead = f; isStemPlaying = p }
+                            isStemPlaying = true
+                        }
                     }
-                } else toggleMainTransport()
+                } else if (isTransportPlaying) {
+                    toggleMainTransport()
+                } else {
+                    startWithOptionalCountIn { toggleMainTransport() }
+                }
             },
             onToggleMetronome = { toggleMetronome() },
+            onToggleLoop = {
+                val next = !loopEnabled
+                loopEnabled = next
+                if (next && loopEndFrac - loopStartFrac < 0.02f) {
+                    loopStartFrac = 0f
+                    loopEndFrac = 1f
+                }
+                auditionPlayer.setLoop(next, loopStartFrac, loopEndFrac, loopRepeats)
+                stemPlayer.setLoop(next, loopStartFrac, loopEndFrac)
+                onShowMessage(if (next) "Loop A-B diaktifkan." else "Loop A-B dimatikan.")
+            },
             onShiftSemitone = { delta ->
                 semitoneShift = (semitoneShift + delta).coerceIn(-12, 12)
                 onShowMessage("Key digeser ke ${if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift"} semitone (ketuk Tempo untuk render)")
             },
+            onResetSemitone = {
+                semitoneShift = 0
+                onShowMessage("Key direset ke nada asli (0).")
+            },
             onJumpTempo = { activeTab = AiMusicTab.PITCH_TEMPO },
             onOpenLiveMode = { showLiveMode = true },
             onSelectTab = { activeTab = it }
-        )
-    }
-
-    if (showTrackPicker) {
-        AlertDialog(
-            onDismissRequest = { showTrackPicker = false },
-            containerColor = MoisesPalette.Surface,
-            title = { Text("Pilih Audio dari Koleksi", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = {
-                if (audioTracks.isEmpty()) {
-                    Text("Belum ada audio di koleksi. Gunakan tombol Impor di kanan atas.", color = Color.White.copy(alpha = 0.75f))
-                } else {
-                    LazyColumn(modifier = Modifier.height(280.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(audioTracks, key = { it.uri }) { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        selectTrack(item.uri, item.displayName, item.durationMs)
-                                        showTrackPicker = false
-                                    }
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.AudioFile, contentDescription = null, tint = AiStudioColors.Cyan)
-                                Spacer(Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(item.displayName, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(formatStudioTimecode(item.durationMs), color = AiStudioColors.Cyan, fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showTrackPicker = false }) { Text("Tutup", color = AiStudioColors.Gold) }
-            }
         )
     }
 }

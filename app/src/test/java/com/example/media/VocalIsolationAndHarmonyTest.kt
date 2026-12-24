@@ -1,0 +1,167 @@
+package com.example.media
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+class VocalIsolationAndHarmonyTest {
+
+    private val sr = STUDIO_SAMPLE_RATE
+
+    private fun rms(samples: DoubleArray, start: Int = 0, end: Int = samples.size): Double {
+        var sum = 0.0
+        val count = (end - start).coerceAtLeast(1)
+        for (i in start until end) sum += samples[i] * samples[i]
+        return sqrt(sum / count)
+    }
+
+    @Test
+    fun biquadHighPassAndNotchReject50HzHumButKeepVocalTone() {
+        val n = sr / 2
+        val hp1 = ProximityBiquad.highPass(135.0, sr)
+        val hp2 = ProximityBiquad.highPass(135.0, sr)
+        val notch = ProximityBiquad.notch(50.0, sr, q = 8.0)
+
+        val lowOut = DoubleArray(n) { i ->
+            val x = sin(2.0 * PI * 50.0 * i / sr)
+            notch.process(hp2.process(hp1.process(x)))
+        }
+
+        val hp1v = ProximityBiquad.highPass(135.0, sr)
+        val hp2v = ProximityBiquad.highPass(135.0, sr)
+        val notchV = ProximityBiquad.notch(50.0, sr, q = 8.0)
+        val midOut = DoubleArray(n) { i ->
+            val x = sin(2.0 * PI * 1000.0 * i / sr)
+            notchV.process(hp2v.process(hp1v.process(x)))
+        }
+
+        val settle = sr / 10
+        val lowRms = rms(lowOut, settle)
+        val midRms = rms(midOut, settle)
+        assertTrue("50 Hz hum must be heavily attenuated (got $lowRms)", lowRms < 0.05)
+        assertTrue("1 kHz vocal tone must stay strong (got $midRms)", midRms > 0.65)
+    }
+
+    @Test
+    fun spectralSuppressorSuppressesStationaryNoiseAndPreservesVoice() {
+        val noise = ShortArray(sr / 2) { i ->
+            // Deterministic pseudo-noise hiss
+            val v = sin(i * 12.9898) * 43758.5453
+            val frac = (v - kotlin.math.floor(v)) * 2.0 - 1.0
+            (frac * 2200.0).toInt().toShort()
+        }
+        val cal = CleanSpectralSuppressor512.buildCalibrationFromPcm(noise, sr)
+        assertTrue(cal.magnitudeProfile.size == VocalFft512.BINS)
+        assertTrue(cal.noiseFloorDb < -10f)
+
+        val sup = CleanSpectralSuppressor512(sr, cal)
+        val onlyNoiseOut = DoubleArray(noise.size) { i ->
+            sup.processSample(
+                x = noise[i] / 32768.0,
+                alpha = VocalDistancePreset.IDEAL_1M.wienerAlpha,
+                floorGain = 0.036,
+                minSnrDb = 9.0,
+                maxFlatness = 0.58
+            )
+        }
+        val noiseInRms = rms(DoubleArray(noise.size) { noise[it] / 32768.0 }, 2048)
+        val noiseOutRms = rms(onlyNoiseOut, 2048)
+        assertTrue("Stationary noise must be suppressed (in=$noiseInRms, out=$noiseOutRms)", noiseOutRms < noiseInRms * 0.45)
+
+        val voiceOut = DoubleArray(sr / 2) { i ->
+            val tone = sin(2.0 * PI * 440.0 * i / sr) * 0.35 + sin(2.0 * PI * 880.0 * i / sr) * 0.14
+            sup.processSample(
+                x = tone,
+                alpha = VocalDistancePreset.IDEAL_1M.wienerAlpha,
+                floorGain = 0.036,
+                minSnrDb = 9.0,
+                maxFlatness = 0.58
+            )
+        }
+        val voiceOutRms = rms(voiceOut, 2048)
+        assertTrue("Near-field harmonic tone must pass strongly (got $voiceOutRms)", voiceOutRms > 0.15)
+        assertTrue("SNR must be positive for near-field tone", sup.lastCues.snrDb > 8.0)
+    }
+
+    @Test
+    fun polishNearFieldTakeAttenuatesDistantGapAndKeepsPhrase() {
+        val len = sr * 2
+        val pcm = ShortArray(len) { i ->
+            if (i in (sr / 4) until (sr * 3 / 4)) {
+                (sin(2.0 * PI * 330.0 * i / sr) * 14000.0).toInt().toShort()
+            } else {
+                // Distant low-level murmur
+                (sin(2.0 * PI * 500.0 * i / sr) * 650.0).toInt().toShort()
+            }
+        }
+        val polished = VocalProximityPostProcessor.polishNearFieldTake(
+            mono = pcm,
+            sampleRate = sr,
+            preset = VocalDistancePreset.IDEAL_1M
+        )
+        val activeRms = rms(DoubleArray(sr / 4) { polished[sr * 3 / 8 + it] / 32768.0 })
+        val gapRms = rms(DoubleArray(sr / 2) { polished[sr * 5 / 4 + it] / 32768.0 })
+        assertTrue("Active vocal phrase must remain strong ($activeRms)", activeRms > 0.25)
+        assertTrue("Quiet distant gap must be strongly attenuated ($gapRms)", gapRms < 0.015)
+    }
+
+    @Test
+    fun quickAutoTuneImprovesIntonationAccuracy() {
+        val offKey = listOf(
+            PitchNoteSegment(0, 0, 400, 60.48f, 0.9f, 0.3f, true, 0f),
+            PitchNoteSegment(1, 400, 800, 62.45f, 0.9f, 0.3f, true, 0f),
+            PitchNoteSegment(2, 800, 1200, 64.52f, 0.9f, 0.3f, true, 0f),
+            PitchNoteSegment(3, 1200, 1600, 67.38f, 0.9f, 0.3f, true, 0f)
+        )
+        val res = VocalPitchCorrectionEngine.quickAutoTuneSegments(
+            segments = offKey,
+            scale = PitchScalePreset.C_MAJOR,
+            style = PitchStylePreset.POP_MODERN
+        )
+        assertTrue("Should tune off-key notes", res.notesTuned == 4)
+        assertTrue(
+            "Accuracy must jump dramatically (${res.beforeAccuracyPercent}% -> ${res.afterAccuracyPercent}%)",
+            res.afterAccuracyPercent > res.beforeAccuracyPercent
+        )
+        assertEquals(100, res.afterAccuracyPercent)
+    }
+
+    @Test
+    fun multiVoiceHarmonyStacksAvoidCollisions() = runBlocking {
+        val lead = listOf(
+            PitchNoteSegment(0, 0, 500, 60f, 0.9f, 0.3f, true, 0f), // C4
+            PitchNoteSegment(1, 500, 1000, 64f, 0.9f, 0.3f, true, 0f), // E4
+            PitchNoteSegment(2, 1000, 1500, 67f, 0.9f, 0.3f, true, 0f) // G4
+        )
+        val voices = listOf(
+            HarmonyVoiceType.HIGH_THIRD,
+            HarmonyVoiceType.LOW_THIRD,
+            HarmonyVoiceType.HIGH_FIFTH
+        )
+        val stacks = VocalHarmonyEngine.generateMultiVoiceHarmonyStacks(
+            leadSegments = lead,
+            scale = PitchScalePreset.C_MAJOR,
+            voiceTypes = voices,
+            karaokeStereo = null,
+            karaokeStartFrame = 0,
+            offsetMs = 0,
+            useChordSmart = false
+        )
+        assertEquals(3, stacks.size)
+        for (seg in lead) {
+            val pitches = mutableSetOf(seg.detectedMidi.roundToInt())
+            stacks.forEach { map ->
+                val shift = map[seg.id] ?: 0f
+                val midi = (seg.detectedMidi + shift).roundToInt()
+                assertTrue("Voice collided on duplicate MIDI $midi at seg ${seg.id}", pitches.add(midi))
+                assertTrue("Harmony shift $shift out of bounds", abs(shift) <= 12f)
+            }
+        }
+    }
+}

@@ -147,6 +147,24 @@ fun AiMusicPitchTempoTab(
                 MetricChip("Key Baru", MusicTheoryUtil.transposeKeyLabel(detectedKeyLabel, semitoneShift), AiStudioColors.Magenta, Modifier.weight(1f))
             }
 
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { onSemitoneChange((semitoneShift - 1).coerceIn(-12, 12)) },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("−1 Semitone", color = Color.White, fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = { onSemitoneChange((semitoneShift + 1).coerceIn(-12, 12)) },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("+1 Semitone", color = Color.White, fontWeight = FontWeight.Bold) }
+            }
+            if (semitoneShift > 0) {
+                Text(
+                    "Saran Gitar: pasang Capo di fret $semitoneShift untuk bermain dengan bentuk akor asli.",
+                    color = MoisesPalette.Gold,
+                    fontSize = 11.sp
+                )
+            }
+
             StudioLabeledSlider("Transpose Semitone (-12..+12)", "${if (semitoneShift > 0) "+" else ""}$semitoneShift st", semitoneShift.toFloat(), -12f..12f, AiStudioColors.Magenta, { onSemitoneChange(it.roundToInt()) })
             StudioLabeledSlider("Fine Pitch (Cents)", "${if (centsShift > 0) "+" else ""}$centsShift ct", centsShift.toFloat(), -50f..50f, AiStudioColors.Cyan, { onCentsChange(it.roundToInt()) })
 
@@ -173,6 +191,17 @@ fun AiMusicPitchTempoTab(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricChip("BPM Asli", String.format(Locale.US, "%.1f", detectedBpm), Color.White.copy(alpha = 0.8f), Modifier.weight(1f))
                 MetricChip("BPM Baru", String.format(Locale.US, "%.1f", effectiveBpm), AiStudioColors.Cyan, Modifier.weight(1f))
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { onSpeedPercentChange((speedPercent - 5).coerceIn(50, 200)) },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("−5% Lambat", color = Color.White, fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = { onSpeedPercentChange((speedPercent + 5).coerceIn(50, 200)) },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("+5% Cepat", color = Color.White, fontWeight = FontWeight.Bold) }
             }
 
             StudioLabeledSlider("Kecepatan Latihan (%)", "$speedPercent%", speedPercent.toFloat(), 50f..200f, AiStudioColors.Cyan, { onSpeedPercentChange(it.roundToInt()) })

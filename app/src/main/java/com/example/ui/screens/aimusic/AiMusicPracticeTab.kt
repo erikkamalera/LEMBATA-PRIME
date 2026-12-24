@@ -24,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
@@ -81,7 +83,9 @@ fun AiMusicPracticeTab(
     onAddCurrentToSetlist: () -> Unit,
     onRemoveSetlistItem: (String) -> Unit,
     onLaunchLiveMode: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onMoveSetlistItem: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
+    onLoadSetlistItem: (SetlistItem) -> Unit = {}
 ) {
     val context = LocalContext.current
     var tunerActive by remember { mutableStateOf(false) }
@@ -107,7 +111,7 @@ fun AiMusicPracticeTab(
         }
     }
 
-    LaunchedEffect(tunerActive) {
+    LaunchedEffect(tunerActive, tunerMode) {
         if (!tunerActive) return@LaunchedEffect
         val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!hasPerm) {
@@ -163,30 +167,63 @@ fun AiMusicPracticeTab(
             Text("Referensi: $tuningRef", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
 
             Surface(
-                color = Color(0xFF040826),
+                color = MoisesPalette.Bg,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(
                         1.dp,
                         when {
-                            reading == null -> Color.White.copy(alpha = 0.14f)
-                            reading!!.isInTune -> AiStudioColors.Green
-                            else -> AiStudioColors.Gold
+                            reading == null -> MoisesPalette.Hairline
+                            reading!!.isInTune -> MoisesPalette.Master
+                            else -> MoisesPalette.Gold
                         },
                         RoundedCornerShape(14.dp)
                     )
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         reading?.fullNote ?: "--",
                         fontSize = 36.sp,
                         fontWeight = FontWeight.Black,
-                        color = if (reading?.isInTune == true) AiStudioColors.Green else Color.White
+                        color = if (reading?.isInTune == true) MoisesPalette.Master else Color.White
                     )
+                    // Visual Cents Needle Meter (-50 .. 0 .. +50)
+                    val centsFrac = ((reading?.centsOff ?: 0f) / 50f).coerceIn(-1f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(5.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .height(10.dp)
+                                .background(MoisesPalette.Master.copy(alpha = 0.7f))
+                        )
+                        if (reading != null) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                val bias = ((centsFrac + 1f) * 0.5f).coerceIn(0.03f, 0.97f)
+                                Spacer(Modifier.weight(bias))
+                                Box(
+                                    modifier = Modifier
+                                        .width(8.dp)
+                                        .height(10.dp)
+                                        .background(
+                                            if (reading!!.isInTune) MoisesPalette.Master else MoisesPalette.Gold,
+                                            RoundedCornerShape(4.dp)
+                                        )
+                                )
+                                Spacer(Modifier.weight((1f - bias).coerceAtLeast(0.01f)))
+                            }
+                        }
+                    }
                     Text(
                         if (reading != null) {
                             "${String.format(Locale.US, "%.1f", reading!!.frequencyHz)} Hz • ${String.format(Locale.US, "%+.0f", reading!!.centsOff)} cents"
@@ -194,16 +231,21 @@ fun AiMusicPracticeTab(
                             "Aktifkan mikrofon lalu petik senar / bernyanyi"
                         },
                         fontSize = 12.sp,
-                        color = if (reading?.isInTune == true) AiStudioColors.Green else AiStudioColors.Cyan
+                        color = if (reading?.isInTune == true) MoisesPalette.Master else MoisesPalette.Bass
                     )
                     if (tunerMode == "Vocal" && vocalMaxMidi >= vocalMinMidi) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Rentang Vokal Anda: ${MusicTheoryUtil.midiToNoteLabel(vocalMinMidi)} – ${MusicTheoryUtil.midiToNoteLabel(vocalMaxMidi)}",
-                            color = AiStudioColors.Gold,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Rentang Vokal: ${MusicTheoryUtil.midiToNoteLabel(vocalMinMidi)} – ${MusicTheoryUtil.midiToNoteLabel(vocalMaxMidi)}",
+                                color = MoisesPalette.Gold,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            StudioPillButton("Reset", false, MoisesPalette.Muted) {
+                                vocalMinMidi = 999
+                                vocalMaxMidi = 0
+                            }
+                        }
                     }
                 }
             }
@@ -343,20 +385,40 @@ fun AiMusicPracticeTab(
                 }
             }
             setlist.forEachIndexed { idx, item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    onClick = { onLoadSetlistItem(item) },
+                    color = MoisesPalette.RowBg,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("${idx + 1}.", color = AiStudioColors.Gold, fontWeight = FontWeight.Bold, modifier = Modifier.width(24.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(item.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${item.bpm.roundToInt()} BPM • ${item.keyLabel} • ${item.speedPercent}%", color = AiStudioColors.Cyan, fontSize = 10.sp)
-                    }
-                    IconButton(onClick = { onRemoveSetlistItem(item.id) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Hapus setlist", tint = AiStudioColors.Red)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${idx + 1}.", color = MoisesPalette.Gold, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(
+                                "${item.bpm.roundToInt()} BPM • ${MusicTheoryUtil.transposeKeyLabel(item.keyLabel, item.semitoneShift)} • ${item.speedPercent}%",
+                                color = MoisesPalette.Master,
+                                fontSize = 10.sp
+                            )
+                        }
+                        if (idx > 0) {
+                            IconButton(onClick = { onMoveSetlistItem(idx, idx - 1) }) {
+                                Icon(Icons.Default.ArrowUpward, contentDescription = "Naikkan urutan", tint = Color.White.copy(alpha = 0.78f))
+                            }
+                        }
+                        if (idx < setlist.lastIndex) {
+                            IconButton(onClick = { onMoveSetlistItem(idx, idx + 1) }) {
+                                Icon(Icons.Default.ArrowDownward, contentDescription = "Turunkan urutan", tint = Color.White.copy(alpha = 0.78f))
+                            }
+                        }
+                        IconButton(onClick = { onRemoveSetlistItem(item.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Hapus setlist", tint = AiStudioColors.Red)
+                        }
                     }
                 }
             }
