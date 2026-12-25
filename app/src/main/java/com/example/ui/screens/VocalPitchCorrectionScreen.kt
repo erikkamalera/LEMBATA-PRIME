@@ -105,7 +105,11 @@ import com.example.media.VocalPitchCorrectionEngine
 import com.example.media.VocalTakeRecord
 import com.example.media.VocalTimingQuantizerEngine
 import com.example.media.detectBestPitchScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.example.media.midiToNoteName
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
+import com.example.ui.components.premiumPressFx
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -1220,9 +1224,9 @@ fun VocalPitchCorrectionScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Pitch Editor • Melodyne", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
+                Text("Perbaiki Nada Vokal", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
                 Text(
-                    "${take.vocalFileName} • YIN 70Hz HPF • 3D Harmony",
+                    "${take.vocalFileName} • Atur Nada & Harmoni",
                     color = MelAmberBright,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -1440,7 +1444,7 @@ fun VocalPitchCorrectionScreen(
                             selected = settings.adaptiveBlobs,
                             onClick = { switchBlobSegmentationMode(!settings.adaptiveBlobs) },
                             enabled = !isBusy,
-                            label = { Text(if (settings.adaptiveBlobs) "Blob Alami" else "Blob Seragam", fontSize = 9.5.sp, fontWeight = FontWeight.Bold) },
+                            label = { Text(if (settings.adaptiveBlobs) "Potong Alami" else "Potong Rata", fontSize = 9.5.sp, fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MelTeal,
                                 selectedLabelColor = Color.Black,
@@ -1451,7 +1455,7 @@ fun VocalPitchCorrectionScreen(
                         FilterChip(
                             selected = autoAuditionOnTap,
                             onClick = { autoAuditionOnTap = !autoAuditionOnTap },
-                            label = { Text("Auto-Dengar", fontSize = 9.5.sp, fontWeight = FontWeight.Bold) },
+                            label = { Text("Dengar Otomatis", fontSize = 9.5.sp, fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MelAmber,
                                 selectedLabelColor = Color.Black,
@@ -1473,7 +1477,27 @@ fun VocalPitchCorrectionScreen(
                         onSplitSelected = ::splitSelectedBlob,
                         onMergeSelected = ::mergeSelectedBlob,
                         onToggleHarmonyNoteMuted = ::toggleHarmonyNoteMuted,
-                        onRestoreAllHarmonyNotes = ::restoreAllHarmonyNotes
+                        onRestoreAllHarmonyNotes = ::restoreAllHarmonyNotes,
+                        onNudgeTiming = { deltaMs -> nudgeSelectedRegion(deltaMs) },
+                        onSnapToBeat = {
+                            val seg = selectedSeg ?: return@MelodyneMacroControls
+                            val nearestDrift = beatDrifts.minByOrNull { abs(it.onsetMs - seg.startMs) }
+                            val delta = if (nearestDrift != null && abs(nearestDrift.onsetMs - seg.startMs) <= 220L) {
+                                nearestDrift.shiftMs
+                            } else {
+                                val g = beatGrid ?: return@MelodyneMacroControls
+                                val targets = if (beatDivision == BeatGridDivision.QUARTER) g.beatTimesMs else g.halfBeatTimesMs
+                                val songMs = seg.startMs + activeOffsetMs
+                                val nearestBeat = targets.minByOrNull { abs(it - songMs) } ?: return@MelodyneMacroControls
+                                (nearestBeat - songMs).toInt()
+                            }
+                            if (abs(delta) < 10) {
+                                onShowMessage("Frasa ini sudah pas pada ketukan.")
+                            } else {
+                                nudgeSelectedRegion(delta)
+                            }
+                        },
+                        canSnapToBeat = beatGrid != null
                     )
 
                     // Vocal track toolbar: Gandakan + 1-Tap Auto Harmony Pro + detected music key pill
@@ -1482,6 +1506,7 @@ fun VocalPitchCorrectionScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val dupInteraction = remember { MutableInteractionSource() }
                         Surface(
                             onClick = {
                                 scope.launch {
@@ -1501,10 +1526,12 @@ fun VocalPitchCorrectionScreen(
                                     showHarmonyDialog = true
                                 }
                             },
+                            interactionSource = dupInteraction,
                             color = MelGold.copy(alpha = 0.18f),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
-                                .border(1.dp, MelGold.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .premiumPressFx(dupInteraction, RoundedCornerShape(8.dp), accentGlow = MelGold, isDark = true)
+                                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), MelGold.copy(alpha = 0.65f))), RoundedCornerShape(8.dp))
                                 .minimumInteractiveComponentSize()
                                 .testTag("pitch_duplicate_harmony_btn")
                         ) {
@@ -1517,6 +1544,7 @@ fun VocalPitchCorrectionScreen(
                                 Text("Gandakan", color = MelGold, fontSize = 10.5.sp, fontWeight = FontWeight.Black)
                             }
                         }
+                        val autoHarmInteraction = remember { MutableInteractionSource() }
                         Surface(
                             onClick = {
                                 if (isBusy || segments.isEmpty()) return@Surface
@@ -1538,10 +1566,18 @@ fun VocalPitchCorrectionScreen(
                                     detectedKeyHint = mKey.scale
                                     val useScale = mKey.scale
                                     settings = settings.copy(scale = useScale)
+                                    val (tunedLead, tunedCount) = VocalPitchCorrectionEngine.autoSnapSegmentsExpressive(
+                                        segments = segments,
+                                        scale = useScale,
+                                        preserveShortPassingNotes = true
+                                    )
+                                    if (tunedCount > 0) {
+                                        segments = tunedLead
+                                    }
                                     val useChord = karaokeStereo != null
                                     val pairVoices = listOf(HarmonyVoiceType.HIGH_THIRD, HarmonyVoiceType.LOW_THIRD)
                                     val solvedPair = VocalHarmonyEngine.generateMultiVoiceHarmonyStacks(
-                                        leadSegments = segments,
+                                        leadSegments = tunedLead,
                                         scale = useScale,
                                         voiceTypes = pairVoices,
                                         karaokeStereo = karaokeStereo,
@@ -1559,13 +1595,16 @@ fun VocalPitchCorrectionScreen(
                                     harmonyDuckingEnabled = true
                                     isBusy = false
                                     val modeLbl = if (useChord) "Chord Pintar Bebas Benturan" else "Diatonis Bebas Benturan"
-                                    onShowMessage("Auto Harmony Pro siap: Duet +3/-3 Stereo ($modeLbl • ${useScale.label})!")
+                                    val tuneNote = if (tunedCount > 0) " • $tunedCount not dikoreksi dulu" else ""
+                                    onShowMessage("Auto Harmony Pro siap: Duet +3/-3 Stereo ($modeLbl • ${useScale.label}$tuneNote)!")
                                 }
                             },
+                            interactionSource = autoHarmInteraction,
                             color = PcPurple.copy(alpha = 0.20f),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
-                                .border(1.dp, PcPurple.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                .premiumPressFx(autoHarmInteraction, RoundedCornerShape(8.dp), accentGlow = PcPurple, isDark = true)
+                                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), PcPurple.copy(alpha = 0.72f))), RoundedCornerShape(8.dp))
                                 .minimumInteractiveComponentSize()
                                 .testTag("pitch_auto_harmony_pro_btn")
                         ) {
@@ -1605,6 +1644,7 @@ fun VocalPitchCorrectionScreen(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                             )
                         }
+                        val autoTuneInteraction = remember { MutableInteractionSource() }
                         Surface(
                             onClick = {
                                 if (segments.isEmpty()) return@Surface
@@ -1626,10 +1666,12 @@ fun VocalPitchCorrectionScreen(
                                     onShowMessage("Semua not sudah presisi (${autoRes.afterAccuracyPercent}%) di ${settings.scale.label}.")
                                 }
                             },
+                            interactionSource = autoTuneInteraction,
                             color = MelGold.copy(alpha = 0.20f),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
-                                .border(1.dp, MelGold.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                .premiumPressFx(autoTuneInteraction, RoundedCornerShape(8.dp), accentGlow = MelGold, isDark = true)
+                                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), MelGold.copy(alpha = 0.72f))), RoundedCornerShape(8.dp))
                                 .minimumInteractiveComponentSize()
                                 .testTag("pitch_quick_autotune_btn")
                         ) {
@@ -1672,6 +1714,45 @@ fun VocalPitchCorrectionScreen(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                             )
                         }
+                        val resetAllInteraction = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = {
+                                if (segments.isEmpty()) return@Surface
+                                val hasEdits = segments.any { abs(it.shiftSemitones) > 0.01f || it.isMuted || abs(it.driftAmount) > 0.01f || abs(it.formantShift) > 0.01f }
+                                if (hasEdits) {
+                                    pushUndo()
+                                    segments = segments.map {
+                                        it.copy(
+                                            shiftSemitones = 0f,
+                                            driftAmount = 0f,
+                                            vibratoScale = 1f,
+                                            formantShift = 0f,
+                                            amplitudeGain = 1f,
+                                            isMuted = false
+                                        )
+                                    }
+                                    onShowMessage("Semua koreksi nada direset ke rekaman asli.")
+                                } else {
+                                    onShowMessage("Semua nada sudah berada pada posisi asli.")
+                                }
+                            },
+                            interactionSource = resetAllInteraction,
+                            color = Color.White.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .premiumPressFx(resetAllInteraction, RoundedCornerShape(8.dp), accentGlow = null, isDark = true)
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+                                .minimumInteractiveComponentSize()
+                                .testTag("pitch_reset_all_btn")
+                        ) {
+                            Text(
+                                "Reset Nada",
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            )
+                        }
                         val intonationReport = remember(segments, settings.scale) {
                             VocalPitchCorrectionEngine.analyzeIntonationReport(segments, settings.scale)
                         }
@@ -1697,6 +1778,44 @@ fun VocalPitchCorrectionScreen(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                                 )
+                            }
+                            if (intonationReport.offKeyCount > 0) {
+                                val jumpWorstInteraction = remember { MutableInteractionSource() }
+                                Surface(
+                                    onClick = {
+                                        val worstIdx = segments.indices
+                                            .filter { segments[it].isVoiced && !segments[it].isMuted }
+                                            .maxByOrNull { idx ->
+                                                val m = segments[idx].targetMidi
+                                                abs(m - settings.scale.nearestMidiNote(m))
+                                            }
+                                        if (worstIdx != null) {
+                                            selectedSegIndex = worstIdx
+                                            val targetSeg = segments[worstIdx]
+                                            playheadMs = targetSeg.startMs
+                                            scrollTimelineToMs(targetSeg.startMs)
+                                            if (autoAuditionOnTap && !isPlaying) auditionSelectedNote(true)
+                                            val dev = ((targetSeg.targetMidi - settings.scale.nearestMidiNote(targetSeg.targetMidi)) * 100f).roundToInt()
+                                            onShowMessage("Loncat ke nada #${worstIdx + 1} (${if (dev > 0) "+" else ""}${dev} ct dari skala).")
+                                        }
+                                    },
+                                    interactionSource = jumpWorstInteraction,
+                                    color = Color(0xFFFF6B6B).copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .premiumPressFx(jumpWorstInteraction, RoundedCornerShape(8.dp), accentGlow = Color(0xFFFF6B6B), isDark = true)
+                                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.4f), Color(0xFFFF6B6B).copy(alpha = 0.72f))), RoundedCornerShape(8.dp))
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("pitch_jump_worst_btn")
+                                ) {
+                                    Text(
+                                        "Loncat Fals (${intonationReport.offKeyCount})",
+                                        color = Color(0xFFFF6B6B),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
                         }
                         DawStatusPill(
@@ -1830,11 +1949,60 @@ fun VocalPitchCorrectionScreen(
                     onOpenAddDialog = { showHarmonyDialog = true },
                     onSyncAllKeys = { syncAllHarmonyTracksToScale(settings.scale) },
                     onRedetectKey = { redetectKeyFromMusicAndNotify() },
+                    onToggleMuteAll = {
+                        val allMuted = harmonyTracks.all { it.isMuted }
+                        harmonyTracks = harmonyTracks.map { it.copy(isMuted = !allMuted) }
+                        if (!allMuted) soloHarmonyId = null
+                        onShowMessage(
+                            if (allMuted) "Semua track harmony diaktifkan kembali."
+                            else "Semua track harmony dibisukan (A/B Vokal Utama)."
+                        )
+                    },
                     onUpdateTrack = { id, transform ->
                         harmonyTracks = harmonyTracks.map { if (it.id == id) transform(it) else it }
                     },
                     onTransposeTrack = { id, delta -> transposeHarmonyTrack(id, delta) },
                     onReharmonizeChord = { id -> reharmonizeTrackChordAware(id) },
+                    onApplyCharacterPreset = { presetId ->
+                        pushUndo()
+                        val spreads = when (harmonyTracks.size) {
+                            1 -> listOf(-0.42f)
+                            2 -> listOf(-0.55f, 0.55f)
+                            3 -> listOf(-0.68f, 0.68f, 0.28f)
+                            else -> listOf(-0.78f, 0.78f, -0.36f, 0.36f)
+                        }
+                        harmonyTracks = harmonyTracks.mapIndexed { idx, t ->
+                            val basePan = spreads.getOrElse(idx) { 0f }
+                            when (presetId) {
+                                "HALUS" -> t.copy(volume = 0.34f, pan = basePan * 0.7f, reverbSend = 0.20f, humanize = 0.38f)
+                                "POP_STEREO" -> t.copy(volume = 0.50f, pan = basePan, reverbSend = 0.26f, humanize = 0.48f)
+                                "PADUAN" -> t.copy(volume = 0.56f, pan = basePan * 1.05f, reverbSend = 0.48f, humanize = 0.68f)
+                                else -> t.copy(volume = 0.68f, pan = basePan * 1.1f, reverbSend = 0.32f, humanize = 0.55f)
+                            }
+                        }
+                        harmonyDuckingEnabled = presetId != "REFF_TEBAL"
+                        val label = when (presetId) {
+                            "HALUS" -> "Halus"
+                            "POP_STEREO" -> "Pop Stereo"
+                            "PADUAN" -> "Paduan Suara"
+                            else -> "Reff Tebal"
+                        }
+                        onShowMessage("Karakter harmoni diubah ke $label.")
+                    },
+                    onAutoSpreadPan = {
+                        pushUndo()
+                        val spreads = when (harmonyTracks.size) {
+                            1 -> listOf(0.45f)
+                            2 -> listOf(-0.58f, 0.58f)
+                            3 -> listOf(-0.72f, 0.72f, 0.26f)
+                            else -> listOf(-0.82f, 0.82f, -0.38f, 0.38f)
+                        }
+                        harmonyTracks = harmonyTracks.mapIndexed { idx, t ->
+                            t.copy(pan = spreads.getOrElse(idx) { 0f })
+                        }
+                        onShowMessage("Posisi kiri/kanan ${harmonyTracks.size} jalur harmoni disebar seimbang.")
+                    },
+                    onSelectLead = { editingHarmonyId = null },
                     hasKaraoke = karaokeStereo != null
                 )
             }
@@ -1897,35 +2065,68 @@ fun VocalPitchCorrectionScreen(
                         PitchCentsGauge(centsDeviation = devCents)
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = { updateSelectedShift(activeShift - 1f, true) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Text("-1 st", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(onClick = { updateSelectedShift(activeShift - 0.1f, true) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Text("-10ct", fontSize = 11.sp, color = activeAccent, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(onClick = { updateSelectedShift(activeShift + 0.1f, true) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Text("+10ct", fontSize = 11.sp, color = activeAccent, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(onClick = { updateSelectedShift(activeShift + 1f, true) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Text("+1 st", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                            }
+                            PremiumButton(
+                                text = "-1 st",
+                                onClick = { updateSelectedShift(activeShift - 1f, true) },
+                                tier = PremiumButtonTier.SECONDARY,
+                                contentColor = Color.White,
+                                fontSize = 11.sp,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PremiumButton(
+                                text = "-10ct",
+                                onClick = { updateSelectedShift(activeShift - 0.1f, true) },
+                                tier = PremiumButtonTier.SECONDARY,
+                                accentColor = activeAccent,
+                                contentColor = activeAccent,
+                                fontSize = 11.sp,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PremiumButton(
+                                text = "+10ct",
+                                onClick = { updateSelectedShift(activeShift + 0.1f, true) },
+                                tier = PremiumButtonTier.SECONDARY,
+                                accentColor = activeAccent,
+                                contentColor = activeAccent,
+                                fontSize = 11.sp,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PremiumButton(
+                                text = "+1 st",
+                                onClick = { updateSelectedShift(activeShift + 1f, true) },
+                                tier = PremiumButtonTier.SECONDARY,
+                                contentColor = Color.White,
+                                fontSize = 11.sp,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
+                            PremiumButton(
+                                text = "Asli",
                                 onClick = { auditionSelectedNote(false) },
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Text("Asli Not", fontSize = 10.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
+                                tier = PremiumButtonTier.SECONDARY,
+                                contentColor = Color.White,
+                                fontSize = 10.5.sp,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.weight(0.85f)
+                            )
+                            PremiumButton(
+                                text = if (activeH != null) "Dengar" else "Koreksi",
                                 onClick = { auditionSelectedNote(true) },
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Icon(Icons.Default.GraphicEq, contentDescription = "Dengar nada koreksi", tint = activeAccent, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(3.dp))
-                                Text(if (activeH != null) "Dengar" else "Koreksi", fontSize = 10.5.sp, color = activeAccent, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
+                                tier = PremiumButtonTier.SECONDARY,
+                                leadingIcon = Icons.Default.GraphicEq,
+                                accentColor = activeAccent,
+                                contentColor = activeAccent,
+                                fontSize = 10.5.sp,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.weight(1.1f)
+                            )
+                            PremiumButton(
+                                text = if (activeH != null) "Auto" else "Reset",
                                 onClick = {
                                     if (activeH != null) {
                                         val autoVal = when {
@@ -1952,47 +2153,55 @@ fun VocalPitchCorrectionScreen(
                                         onShowMessage("Blob #${selectedSeg.id + 1} direset ke asli.")
                                     }
                                 },
-                                modifier = Modifier.height(48.dp).testTag("pitch_reset_blob_btn")
-                            ) {
-                                Text(if (activeH != null) "Auto" else "Reset", fontSize = 10.5.sp, color = PcMuted, fontWeight = FontWeight.Bold)
-                            }
-                            Button(
+                                tier = PremiumButtonTier.SECONDARY,
+                                contentColor = PcMuted,
+                                fontSize = 10.5.sp,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.weight(0.85f),
+                                testTag = "pitch_reset_blob_btn"
+                            )
+                            PremiumButton(
+                                text = "Rapi Nada",
                                 onClick = {
                                     val snapped = settings.scale.nearestMidiNote(activeMidi)
                                     val clamped = (snapped - selectedSeg.detectedMidi).coerceIn(if (activeH != null) -12f else -6f, if (activeH != null) 12f else 6f)
                                     updateSelectedShift(clamped, true)
+                                    if (!isPlaying) auditionSelectedNote(true)
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = PcCard, contentColor = PcGold),
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Text("Snap", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
+                                tier = PremiumButtonTier.PRIMARY,
+                                accentColor = PcGold,
+                                contentColor = Color(0xFF140D02),
+                                fontSize = 10.5.sp,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.weight(1.1f)
+                            )
                         }
                         if (activeH != null) {
                             val erasedHere = selectedSeg.id in activeH.mutedNoteIds
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(
+                                PremiumButton(
+                                    text = if (erasedHere) "Pulihkan Harmoni Not Ini" else "Hapus Harmoni Not Ini",
                                     onClick = { toggleHarmonyNoteMuted(selectedSeg.id) },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (erasedHere) MelTeal else MelTraceRed,
-                                        contentColor = Color.Black
-                                    ),
-                                    modifier = Modifier.weight(1.3f).height(48.dp).testTag("inspector_toggle_harm_erase_btn")
-                                ) {
-                                    Text(
-                                        if (erasedHere) "Pulihkan Harmoni Not Ini" else "Hapus Harmoni Not Ini",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Black,
-                                        maxLines = 1
-                                    )
-                                }
+                                    tier = if (erasedHere) PremiumButtonTier.SUCCESS else PremiumButtonTier.DANGER,
+                                    accentColor = if (erasedHere) MelTeal else MelTraceRed,
+                                    contentColor = Color.Black,
+                                    fontSize = 10.5.sp,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.weight(1.3f),
+                                    testTag = "inspector_toggle_harm_erase_btn"
+                                )
                                 if (activeH.mutedNoteIds.isNotEmpty()) {
-                                    OutlinedButton(
+                                    PremiumButton(
+                                        text = "Pulihkan (${activeH.mutedNoteIds.size})",
                                         onClick = { restoreAllHarmonyNotes() },
-                                        modifier = Modifier.weight(1f).height(48.dp).testTag("inspector_restore_all_harm_btn")
-                                    ) {
-                                        Text("Pulihkan (${activeH.mutedNoteIds.size})", fontSize = 10.sp, color = MelTeal, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
+                                        tier = PremiumButtonTier.SECONDARY,
+                                        accentColor = MelTeal,
+                                        contentColor = MelTeal,
+                                        fontSize = 10.sp,
+                                        cornerRadius = 10.dp,
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "inspector_restore_all_harm_btn"
+                                    )
                                 }
                             }
                         }
@@ -2001,23 +2210,29 @@ fun VocalPitchCorrectionScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                OutlinedButton(
+                                PremiumButton(
+                                    text = "-35 ms",
                                     onClick = { nudgeSelectedRegion(-35) },
                                     enabled = !isBusy,
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_nudge_left_btn")
-                                ) {
-                                    Text("-35 ms", fontSize = 10.5.sp, color = PcPurple, fontWeight = FontWeight.Bold)
-                                }
-                                Button(
+                                    tier = PremiumButtonTier.SECONDARY,
+                                    accentColor = PcPurple,
+                                    contentColor = PcPurple,
+                                    fontSize = 10.5.sp,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "pitch_nudge_left_btn"
+                                )
+                                PremiumButton(
+                                    text = "Pas Ketukan",
                                     onClick = {
                                         val nearestDrift = beatDrifts.minByOrNull { abs(it.onsetMs - selectedSeg.startMs) }
                                         val delta = if (nearestDrift != null && abs(nearestDrift.onsetMs - selectedSeg.startMs) <= 220L) {
                                             nearestDrift.shiftMs
                                         } else {
-                                            val g = beatGrid ?: return@Button
+                                            val g = beatGrid ?: return@PremiumButton
                                             val targets = if (beatDivision == BeatGridDivision.QUARTER) g.beatTimesMs else g.halfBeatTimesMs
                                             val songMs = selectedSeg.startMs + activeOffsetMs
-                                            val nearestBeat = targets.minByOrNull { abs(it - songMs) } ?: return@Button
+                                            val nearestBeat = targets.minByOrNull { abs(it - songMs) } ?: return@PremiumButton
                                             (nearestBeat - songMs).toInt()
                                         }
                                         if (abs(delta) < 10) {
@@ -2027,18 +2242,26 @@ fun VocalPitchCorrectionScreen(
                                         }
                                     },
                                     enabled = !isBusy,
-                                    colors = ButtonDefaults.buttonColors(containerColor = PcPurple.copy(alpha = 0.22f), contentColor = PcPurple),
-                                    modifier = Modifier.weight(1.15f).height(48.dp).testTag("pitch_nudge_snap_beat_btn")
-                                ) {
-                                    Text("Pas Beat", fontSize = 10.5.sp, fontWeight = FontWeight.Black)
-                                }
-                                OutlinedButton(
+                                    tier = PremiumButtonTier.ACTION,
+                                    accentColor = PcPurple,
+                                    contentColor = Color.White,
+                                    fontSize = 10.5.sp,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.weight(1.15f),
+                                    testTag = "pitch_nudge_snap_beat_btn"
+                                )
+                                PremiumButton(
+                                    text = "+35 ms",
                                     onClick = { nudgeSelectedRegion(35) },
                                     enabled = !isBusy,
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_nudge_right_btn")
-                                ) {
-                                    Text("+35 ms", fontSize = 10.5.sp, color = PcPurple, fontWeight = FontWeight.Bold)
-                                }
+                                    tier = PremiumButtonTier.SECONDARY,
+                                    accentColor = PcPurple,
+                                    contentColor = PcPurple,
+                                    fontSize = 10.5.sp,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "pitch_nudge_right_btn"
+                                )
                             }
                         }
                     }
@@ -2091,7 +2314,7 @@ fun VocalPitchCorrectionScreen(
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("pitch_auto_key_btn")
                         ) {
                             Text(
-                                "Auto Key",
+                                "Cari Kunci",
                                 color = PcAccent,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
@@ -2119,7 +2342,8 @@ fun VocalPitchCorrectionScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(
+                        PremiumButton(
+                            text = "Rapikan Meleset",
                             onClick = {
                                 val activeH = editingHarmony
                                 if (activeH != null) {
@@ -2154,12 +2378,16 @@ fun VocalPitchCorrectionScreen(
                                     onShowMessage("$fixed nada meleset dirapikan ke ${settings.scale.label}.")
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = activeAccent, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_snap_offkey_btn")
-                        ) {
-                            Text("Snap Meleset", fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                        }
-                        Button(
+                            tier = PremiumButtonTier.ACTION,
+                            accentColor = activeAccent,
+                            contentColor = Color.Black,
+                            fontSize = 11.sp,
+                            cornerRadius = 12.dp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "pitch_snap_offkey_btn"
+                        )
+                        PremiumButton(
+                            text = if (editingHarmony != null) "Ikut Kunci" else "Rapikan Semua",
                             onClick = {
                                 val activeH = editingHarmony
                                 if (activeH != null) {
@@ -2175,26 +2403,34 @@ fun VocalPitchCorrectionScreen(
                                     onShowMessage("Semua nada dirapikan ke ${settings.scale.label}.")
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = PcPurple, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_snap_all_btn")
-                        ) {
-                            Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (editingHarmony != null) "Auto Kunci" else "Semua", fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                        }
+                            tier = PremiumButtonTier.PRIMARY,
+                            leadingIcon = Icons.Default.AutoFixHigh,
+                            accentColor = PcPurple,
+                            contentColor = Color.Black,
+                            fontSize = 11.sp,
+                            cornerRadius = 12.dp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "pitch_snap_all_btn"
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
+                        PremiumButton(
+                            text = "Haluskan 65%",
                             onClick = {
                                 pushUndo()
                                 segments = segments.map { it.copy(shiftSemitones = it.shiftSemitones * 0.65f) }
                                 onShowMessage("Koreksi dihaluskan agar vokal tetap alami.")
                             },
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_soften_btn")
-                        ) {
-                            Text("Haluskan 65%", color = PcGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
+                            tier = PremiumButtonTier.SECONDARY,
+                            accentColor = PcGold,
+                            contentColor = PcGold,
+                            fontSize = 11.sp,
+                            cornerRadius = 12.dp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "pitch_soften_btn"
+                        )
+                        PremiumButton(
+                            text = if (editingHarmony != null) "Ulang Harmoni" else "Atur Ulang",
                             onClick = {
                                 val activeH = editingHarmony
                                 if (activeH != null) {
@@ -2211,15 +2447,16 @@ fun VocalPitchCorrectionScreen(
                                             isMuted = false
                                         )
                                     }
-                                    onShowMessage("Semua koreksi Melodyne direset.")
+                                    onShowMessage("Semua koreksi nada diatur ulang.")
                                 }
                             },
-                            modifier = Modifier.weight(1f).height(48.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Reset semua", tint = Color.White, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (editingHarmony != null) "Reset Harmony" else "Reset Semua", color = Color.White, fontSize = 11.sp)
-                        }
+                            tier = PremiumButtonTier.SECONDARY,
+                            leadingIcon = Icons.Default.Refresh,
+                            contentColor = Color.White,
+                            fontSize = 11.sp,
+                            cornerRadius = 12.dp,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -2461,7 +2698,7 @@ fun VocalPitchCorrectionScreen(
                                 onClick = { harmonyDuckingEnabled = !harmonyDuckingEnabled },
                                 label = {
                                     Text(
-                                        if (harmonyDuckingEnabled) "Ducking ON" else "Ducking OFF",
+                                        if (harmonyDuckingEnabled) "Redam Harmoni ON" else "Redam Harmoni OFF",
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -2499,44 +2736,56 @@ fun VocalPitchCorrectionScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    PremiumButton(
+                        text = "Asli",
                         onClick = { if (isPlaying && !isPreviewCorrected) { previewPlayer.stop(); isPlaying = false } else startAudition(false) },
                         enabled = !isBusy,
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(if (isPlaying && !isPreviewCorrected) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Asli", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Button(
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = if (isPlaying && !isPreviewCorrected) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        contentColor = Color.White,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PremiumButton(
+                        text = "Koreksi",
                         onClick = { if (isPlaying && isPreviewCorrected) { previewPlayer.stop(); isPlaying = false } else startAudition(true) },
                         enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = PcAccent, contentColor = Color.Black),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_audition_corrected_btn")
-                    ) {
-                        Icon(if (isPlaying && isPreviewCorrected) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Koreksi", fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    }
+                        tier = PremiumButtonTier.ACTION,
+                        leadingIcon = if (isPlaying && isPreviewCorrected) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        accentColor = PcAccent,
+                        contentColor = Color.Black,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.weight(1f),
+                        testTag = "pitch_audition_corrected_btn"
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    PremiumButton(
+                        text = "Simpan",
                         onClick = { saveAndProceed(false) },
                         enabled = !isBusy,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = null, tint = PcAccent, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Simpan", color = PcAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Button(
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = Icons.Default.Save,
+                        accentColor = PcAccent,
+                        contentColor = PcAccent,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp
+                    )
+                    PremiumButton(
+                        text = if (isBusy) "Memproses..." else "Simpan & Lanjut Mixing",
                         onClick = { saveAndProceed(true) },
                         enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = PcGold, contentColor = Color.Black),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_save_next_mix_btn")
-                    ) {
-                        Text(if (isBusy) "Memproses..." else "Simpan & Lanjut Mixing", fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    }
+                        isLoading = isBusy,
+                        tier = PremiumButtonTier.PRIMARY,
+                        accentColor = PcGold,
+                        contentColor = Color.Black,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.weight(1f),
+                        testTag = "pitch_save_next_mix_btn"
+                    )
                 }
             }
         }
@@ -2602,7 +2851,7 @@ fun VocalPitchCorrectionScreen(
             containerColor = Color(0xFF091347),
             titleContentColor = Color.White,
             textContentColor = Color(0xFFD5E1FF),
-            title = { Text("Audit Intonasi & Formant", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold) },
+            title = { Text("Cek Ketepatan Nada", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Skala Aktif: ${settings.scale.label}", color = MelTeal, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -2628,7 +2877,8 @@ fun VocalPitchCorrectionScreen(
                 }
             },
             confirmButton = {
-                Button(
+                PremiumButton(
+                    text = "Terapkan Rekomendasi",
                     onClick = {
                         val sp = rep.recommendedPreset
                         pushUndo()
@@ -2642,13 +2892,22 @@ fun VocalPitchCorrectionScreen(
                         showIntonationAuditDialog = false
                         onShowMessage("Preset '${sp.label}' diterapkan (Formant ${(sp.formantPreserve * 100).roundToInt()}%).")
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = PcAccent, contentColor = Color.Black)
-                ) {
-                    Text("Terapkan Rekomendasi", fontWeight = FontWeight.Bold)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    accentColor = PcAccent,
+                    contentColor = Color.Black,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp
+                )
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { showIntonationAuditDialog = false }) { Text("Tutup", color = Color.White) }
+                PremiumButton(
+                    text = "Tutup",
+                    onClick = { showIntonationAuditDialog = false },
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp
+                )
             }
         )
     }

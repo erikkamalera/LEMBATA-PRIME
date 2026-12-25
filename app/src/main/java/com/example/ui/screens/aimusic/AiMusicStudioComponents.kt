@@ -36,7 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import com.example.media.GuitarChordDiagram
+import com.example.ui.components.premiumPressFx
 import kotlin.math.max
 
 object AiStudioColors {
@@ -174,15 +177,40 @@ fun StudioPillButton(
     testTag: String? = null,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        color = if (selected) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+        interactionSource = interactionSource,
+        color = Color.Transparent,
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .minimumInteractiveComponentSize()
+            .premiumPressFx(
+                interactionSource = interactionSource,
+                shape = RoundedCornerShape(12.dp),
+                accentGlow = if (selected) accent else null,
+                isDark = true
+            )
+            .background(
+                brush = if (selected) {
+                    Brush.verticalGradient(
+                        listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.16f))
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.03f))
+                    )
+                },
+                shape = RoundedCornerShape(12.dp)
+            )
             .border(
                 1.dp,
-                if (selected) accent else Color.White.copy(alpha = 0.15f),
+                Brush.verticalGradient(
+                    listOf(
+                        if (selected) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.24f),
+                        if (selected) accent else Color.White.copy(alpha = 0.10f)
+                    )
+                ),
                 RoundedCornerShape(12.dp)
             )
             .let { if (testTag != null) it.testTag(testTag) else it }
@@ -193,7 +221,7 @@ fun StudioPillButton(
         ) {
             Text(
                 text,
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.78f),
+                color = if (selected) Color.White else Color.White.copy(alpha = 0.80f),
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1

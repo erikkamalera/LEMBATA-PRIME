@@ -82,7 +82,11 @@ import com.example.media.PitchNoteSegment
 import com.example.media.VocalBeatDrift
 import com.example.media.VocalHarmonyTrack
 import com.example.media.midiToHz
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.example.media.midiToNoteName
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
+import com.example.ui.components.premiumPressFx
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
@@ -104,13 +108,13 @@ internal val MelPurple = Color(0xFFD83AFF)
 internal val MelMuted = Color(0xFF9DB0EA)
 
 internal enum class MelodyneTool(val label: String, val icon: ImageVector) {
-    PITCH("Pitch", Icons.Default.Tune),
-    DRIFT("Mod/Drift", Icons.Default.Waves),
-    FORMANT("Formant", Icons.Default.LinearScale),
-    AMP("Amp", Icons.Default.GraphicEq),
-    TIMING("Timing", Icons.Default.OpenWith),
-    SPLIT("Split/Join", Icons.Default.CallSplit),
-    ERASE("Hapus Hrm", Icons.Default.VolumeOff)
+    PITCH("Nada", Icons.Default.Tune),
+    DRIFT("Goyang", Icons.Default.Waves),
+    FORMANT("Karakter", Icons.Default.LinearScale),
+    AMP("Volume", Icons.Default.GraphicEq),
+    TIMING("Ketukan", Icons.Default.OpenWith),
+    SPLIT("Potong/Gabung", Icons.Default.CallSplit),
+    ERASE("Bisu Harm.", Icons.Default.VolumeOff)
 }
 
 @Composable
@@ -132,15 +136,18 @@ internal fun MelodyneToolStrip(
         MelodyneTool.entries.forEach { tool ->
             val selected = tool == activeTool
             val tint = if (selected) Color(0xFF140D02) else Color.White.copy(alpha = 0.80f)
+            val toolInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = { onSelectTool(tool) },
+                interactionSource = toolInteraction,
                 color = if (selected) MelAmber else Color(0xFF0F1C5E),
                 shape = RoundedCornerShape(9.dp),
                 modifier = Modifier
                     .height(48.dp)
+                    .premiumPressFx(toolInteraction, RoundedCornerShape(9.dp), accentGlow = if (selected) MelAmber else null, isDark = true)
                     .border(
-                        width = if (selected) 0.dp else 0.6.dp,
-                        color = if (selected) Color.Transparent else Color.White.copy(alpha = 0.06f),
+                        width = if (selected) 1.dp else 0.75.dp,
+                        color = if (selected) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f),
                         shape = RoundedCornerShape(9.dp)
                     )
                     .testTag("melodyne_tool_${tool.name.lowercase()}")
@@ -195,12 +202,20 @@ internal fun MelodyneNoteReadoutBar(
                 val fmtSign = if (seg.formantShift > 0f) "+" else ""
                 val isHarmErased = editingHarmony != null && seg.id in editingHarmony.mutedNoteIds
                 val isMutedNow = seg.isMuted || isHarmErased
+                val nearestTarget = settings.scale.nearestMidiNote(activeMidi)
+                val devCents = ((activeMidi - nearestTarget) * 100f).roundToInt()
+                val devColor = when {
+                    abs(devCents) <= 15 -> Color(0xFF00F5D4)
+                    abs(devCents) <= 30 -> Color(0xFFFFC857)
+                    else -> Color(0xFFFF6B6B)
+                }
+                val devText = if (abs(devCents) <= 8) "PAS" else "${if (devCents > 0) "+" else ""}${devCents} ct"
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = when {
-                                isHarmErased -> "$note (DIHAPUS)"
-                                seg.isMuted -> "$note (MUTE)"
+                                isHarmErased -> "$note (BISU)"
+                                seg.isMuted -> "$note (BISU)"
                                 else -> "$note  ${String.format("%.1f", hz)} Hz"
                             },
                             color = if (isMutedNow) MelTraceRed else MelAmberBright,
@@ -209,56 +224,68 @@ internal fun MelodyneNoteReadoutBar(
                             fontWeight = FontWeight.Black,
                             maxLines = 1
                         )
-                        if (editingHarmony == null) {
+                        if (!isMutedNow) {
                             Text(
-                                text = "Fmt ${fmtSign}${String.format("%.1f", seg.formantShift)}st • ${if (ampDb >= 0) "+" else ""}${String.format("%.1f", ampDb)}dB",
-                                color = MelMuted,
-                                fontSize = 9.5.sp,
+                                text = devText,
+                                color = devColor,
+                                fontSize = 8.5.sp,
                                 fontFamily = FontFamily.Monospace,
-                                maxLines = 1
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(devColor.copy(alpha = 0.16f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
                     Text(
-                        text = if (editingHarmony != null) "Seret ↑↓ geser nada harmoni • Alat Hapus Hrm = hapus bagian tertentu"
-                        else "Seret blob ↑↓ geser nada • Ketuk 2× = Snap kunci • Vib ${(seg.vibratoScale * 100).roundToInt()}%",
+                        text = if (editingHarmony != null) "Seret ↑↓ geser nada harmoni • Alat Bisu Harm. = bisukan nada"
+                        else "Seret nada ↑↓ • Ketuk 2× = Kunci nada • Vib ${(seg.vibratoScale * 100).roundToInt()}%",
                         color = MelMuted.copy(alpha = 0.85f),
                         fontSize = 9.sp,
                         maxLines = 1
                     )
                 }
             } else {
-                Text("Pilih blob nada di bawah untuk geser ↑↓ & inspeksi Hz.", color = MelMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                Text("Pilih potongan nada di bawah untuk geser ↑↓ & cek ketepatan.", color = MelMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val snapInt = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onToggleSnapGrid,
+                    interactionSource = snapInt,
                     color = if (settings.snapToScaleGrid) MelTeal.copy(alpha = 0.18f) else MelCardBg,
                     shape = RoundedCornerShape(7.dp),
                     modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(snapInt, RoundedCornerShape(7.dp), accentGlow = if (settings.snapToScaleGrid) MelTeal else null, isDark = true)
                         .border(0.75.dp, if (settings.snapToScaleGrid) MelTeal.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f), RoundedCornerShape(7.dp))
                         .minimumInteractiveComponentSize()
                         .testTag("melodyne_snap_grid_toggle")
                 ) {
                     Text(
-                        if (settings.snapToScaleGrid) "GRID ON" else "BEBAS",
+                        if (settings.snapToScaleGrid) "KUNCI ON" else "BEBAS",
                         color = if (settings.snapToScaleGrid) MelTeal else MelMuted,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
+                val macroInt = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onOpenMacro,
+                    interactionSource = macroInt,
                     color = MelGold.copy(alpha = 0.18f),
                     shape = RoundedCornerShape(7.dp),
                     modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(macroInt, RoundedCornerShape(7.dp), accentGlow = MelGold, isDark = true)
                         .border(0.75.dp, MelGold.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
                         .minimumInteractiveComponentSize()
                         .testTag("melodyne_macro_btn")
                 ) {
                     Text(
-                        "Macro",
+                        "Otomatis",
                         color = MelGold,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Black,
@@ -282,7 +309,10 @@ internal fun MelodyneMacroControls(
     onSplitSelected: () -> Unit,
     onMergeSelected: () -> Unit,
     onToggleHarmonyNoteMuted: (Int) -> Unit = {},
-    onRestoreAllHarmonyNotes: () -> Unit = {}
+    onRestoreAllHarmonyNotes: () -> Unit = {},
+    onNudgeTiming: (Int) -> Unit = {},
+    onSnapToBeat: () -> Unit = {},
+    canSnapToBeat: Boolean = false
 ) {
     Surface(
         color = Color(0xFF060B32),
@@ -294,9 +324,42 @@ internal fun MelodyneMacroControls(
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
             when (activeTool) {
                 MelodyneTool.PITCH -> {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text("Pitch Center (Pusat Nada)", color = MelAmberBright, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                        Text("${(settings.strength * 100).roundToInt()}%", color = Color.White, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (selectedSeg != null && editingHarmony == null && abs(selectedSeg.shiftSemitones) > 0.05f) {
+                                val rstNoteInt = remember { MutableInteractionSource() }
+                                Surface(
+                                    onClick = { onUpdateSelectedNote { it.copy(shiftSemitones = 0f) } },
+                                    interactionSource = rstNoteInt,
+                                    color = MelTeal.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .premiumPressFx(rstNoteInt, RoundedCornerShape(6.dp), accentGlow = MelTeal, isDark = true)
+                                        .border(0.75.dp, MelTeal.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                        .testTag("melodyne_reset_selected_pitch_btn")
+                                ) {
+                                    Text(
+                                        "Reset 0 st",
+                                        color = MelTeal,
+                                        fontSize = 8.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            Text("${(settings.strength * 100).roundToInt()}%", color = Color.White, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                        }
                     }
                     Slider(
                         value = settings.strength,
@@ -366,7 +429,7 @@ internal fun MelodyneMacroControls(
                         )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Jaga Formant Global & Glide (${(settings.smoothing * 100).roundToInt()}%)", color = MelGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("Jaga Karakter Suara & Haluskan (${(settings.smoothing * 100).roundToInt()}%)", color = MelGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text("${(settings.formantPreserve * 100).roundToInt()}%", color = Color.White, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                     }
                     Slider(
@@ -386,7 +449,7 @@ internal fun MelodyneMacroControls(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            if (selectedSeg != null) "Level Blob #${selectedSeg.id + 1}" else "Level Vokal",
+                            if (selectedSeg != null) "Volume Nada #${selectedSeg.id + 1}" else "Volume Vokal",
                             color = MelAmberBright,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold
@@ -414,7 +477,7 @@ internal fun MelodyneMacroControls(
                                         tint = if (muted) MelTraceRed else Color.White,
                                         modifier = Modifier.size(14.dp)
                                     )
-                                    Text(if (muted) "Unmute" else "Mute", color = if (muted) MelTraceRed else Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (muted) "Bunyikan" else "Bisukan", color = if (muted) MelTraceRed else Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -428,38 +491,87 @@ internal fun MelodyneMacroControls(
                     )
                 }
                 MelodyneTool.TIMING -> {
-                    Text(
-                        "Mode Timing aktif: geser blob ke kiri/kanan langsung di kanvas atau pakai tombol -35ms / Pas Beat / +35ms untuk merapikan ketukan.",
-                        color = MelPurple,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(vertical = 5.dp)
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(vertical = 2.dp)) {
+                        Text(
+                            "Mode Ketukan: geser nada di kanvas atau pakai koreksi presisi di bawah.",
+                            color = MelPurple,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PremiumButton(
+                                text = "-35 ms",
+                                onClick = { onNudgeTiming(-35) },
+                                enabled = selectedSeg != null,
+                                tier = PremiumButtonTier.SECONDARY,
+                                accentColor = MelPurple,
+                                contentColor = MelPurple,
+                                fontSize = 10.5.sp,
+                                cornerRadius = 9.dp,
+                                modifier = Modifier.weight(1f),
+                                testTag = "melodyne_tool_nudge_left_btn"
+                            )
+                            PremiumButton(
+                                text = "Pas Ketukan",
+                                onClick = onSnapToBeat,
+                                enabled = selectedSeg != null && canSnapToBeat,
+                                tier = PremiumButtonTier.ACTION,
+                                accentColor = MelPurple,
+                                contentColor = Color.White,
+                                fontSize = 10.5.sp,
+                                cornerRadius = 9.dp,
+                                modifier = Modifier.weight(1.25f),
+                                testTag = "melodyne_tool_snap_beat_btn"
+                            )
+                            PremiumButton(
+                                text = "+35 ms",
+                                onClick = { onNudgeTiming(35) },
+                                enabled = selectedSeg != null,
+                                tier = PremiumButtonTier.SECONDARY,
+                                accentColor = MelPurple,
+                                contentColor = MelPurple,
+                                fontSize = 10.5.sp,
+                                cornerRadius = 9.dp,
+                                modifier = Modifier.weight(1f),
+                                testTag = "melodyne_tool_nudge_right_btn"
+                            )
+                        }
+                    }
                 }
                 MelodyneTool.SPLIT -> {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
+                        PremiumButton(
+                            text = "Potong Nada",
                             onClick = onSplitSelected,
                             enabled = selectedSeg != null && (selectedSeg.endMs - selectedSeg.startMs) >= 110L && editingHarmony == null,
-                            colors = ButtonDefaults.buttonColors(containerColor = MelAmber, contentColor = Color(0xFF140D02)),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("melodyne_split_blob_btn")
-                        ) {
-                            Icon(Icons.Default.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Pisah Blob", fontSize = 11.sp, fontWeight = FontWeight.Black)
-                        }
-                        OutlinedButton(
+                            tier = PremiumButtonTier.PRIMARY,
+                            leadingIcon = Icons.Default.CallSplit,
+                            accentColor = MelAmber,
+                            contentColor = Color(0xFF140D02),
+                            fontSize = 11.sp,
+                            cornerRadius = 10.dp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "melodyne_split_blob_btn"
+                        )
+                        PremiumButton(
+                            text = "Gabung Nada",
                             onClick = onMergeSelected,
                             enabled = canMergeNext && editingHarmony == null,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("melodyne_merge_blob_btn")
-                        ) {
-                            Icon(Icons.Default.JoinInner, contentDescription = null, tint = MelTeal, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Gabung Berikutnya", color = MelTeal, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
+                            tier = PremiumButtonTier.SECONDARY,
+                            leadingIcon = Icons.Default.JoinInner,
+                            accentColor = MelTeal,
+                            contentColor = MelTeal,
+                            fontSize = 10.5.sp,
+                            cornerRadius = 10.dp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "melodyne_merge_blob_btn"
+                        )
                     }
                 }
                 MelodyneTool.ERASE -> {
@@ -467,7 +579,7 @@ internal fun MelodyneMacroControls(
                     val erasedNow = harm != null && selectedSeg != null && selectedSeg.id in harm.mutedNoteIds
                     if (harm == null) {
                         Text(
-                            "Pilih salah satu track Harmony di atas kanvas terlebih dahulu, lalu ketuk blob yang ingin dihapus dari suara harmoni.",
+                            "Pilih salah satu jalur Harmoni di atas kanvas terlebih dahulu, lalu ketuk potongan nada yang ingin dibisukan.",
                             color = MelTraceRed,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -485,33 +597,30 @@ internal fun MelodyneMacroControls(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Button(
+                                PremiumButton(
+                                    text = if (erasedNow) "Pulihkan Not Ini" else "Hapus Not Ini",
                                     onClick = { if (selectedSeg != null) onToggleHarmonyNoteMuted(selectedSeg.id) },
                                     enabled = selectedSeg != null,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (erasedNow) MelTeal else MelTraceRed,
-                                        contentColor = Color.Black
-                                    ),
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("melodyne_erase_selected_harm_btn")
-                                ) {
-                                    Text(
-                                        if (erasedNow) "Pulihkan Not Ini" else "Hapus Not Ini",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Black
-                                    )
-                                }
-                                OutlinedButton(
+                                    tier = if (erasedNow) PremiumButtonTier.SUCCESS else PremiumButtonTier.DANGER,
+                                    accentColor = if (erasedNow) MelTeal else MelTraceRed,
+                                    contentColor = Color.Black,
+                                    fontSize = 11.sp,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "melodyne_erase_selected_harm_btn"
+                                )
+                                PremiumButton(
+                                    text = "Pulihkan Semua",
                                     onClick = onRestoreAllHarmonyNotes,
                                     enabled = harm.mutedNoteIds.isNotEmpty(),
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("melodyne_restore_all_harm_btn")
-                                ) {
-                                    Text(
-                                        "Pulihkan Semua",
-                                        color = if (harm.mutedNoteIds.isNotEmpty()) MelTeal else MelMuted,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                    tier = PremiumButtonTier.SECONDARY,
+                                    accentColor = MelTeal,
+                                    contentColor = if (harm.mutedNoteIds.isNotEmpty()) MelTeal else MelMuted,
+                                    fontSize = 10.5.sp,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "melodyne_restore_all_harm_btn"
+                                )
                             }
                         }
                     }
@@ -594,18 +703,26 @@ internal fun MelodyneCorrectPitchMacroDialog(
             }
         },
         confirmButton = {
-            Button(
+            PremiumButton(
+                text = "Terapkan",
                 onClick = { onApply(center, drift, vib, snapAll) },
-                colors = ButtonDefaults.buttonColors(containerColor = MelAmber, contentColor = Color(0xFF140D02)),
-                modifier = Modifier.testTag("melodyne_macro_apply_btn")
-            ) {
-                Text("Terapkan", fontWeight = FontWeight.Black)
-            }
+                tier = PremiumButtonTier.PRIMARY,
+                accentColor = MelAmber,
+                contentColor = Color(0xFF140D02),
+                fontSize = 12.sp,
+                cornerRadius = 10.dp,
+                testTag = "melodyne_macro_apply_btn"
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = MelMuted)
-            }
+            PremiumButton(
+                text = "Batal",
+                onClick = onDismiss,
+                tier = PremiumButtonTier.SECONDARY,
+                contentColor = MelMuted,
+                fontSize = 12.sp,
+                cornerRadius = 10.dp
+            )
         }
     )
 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,6 +68,8 @@ import com.example.ui.screens.aimusic.StudioInfoBanner
 import com.example.ui.screens.aimusic.StudioLabeledSlider
 import com.example.ui.screens.aimusic.StudioPillButton
 import com.example.ui.screens.aimusic.StudioSectionHeader
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -211,14 +214,23 @@ fun VideoPhotoEditorTab(
 
         StudioCard(accent = AiStudioColors.Green) {
             StudioSectionHeader("Photo Collage & Poster/Thumbnail Maker", subtitle = "${selectedPhotos.size} foto dipilih", accent = AiStudioColors.Green)
-            OutlinedButton(onClick = onPickPhotos, modifier = Modifier.fillMaxWidth().testTag("ve_pick_photos_btn")) {
-                Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = AiStudioColors.Cyan)
-                Spacer(Modifier.width(6.dp)); Text("Pilih 1–4 Foto (Android Photo Picker)", color = Color.White, fontSize = 12.sp)
-            }
+            PremiumButton(
+                text = "Pilih 1–4 Foto (Android Photo Picker)",
+                onClick = onPickPhotos,
+                tier = PremiumButtonTier.SECONDARY,
+                leadingIcon = Icons.Default.PhotoLibrary,
+                accentColor = AiStudioColors.Cyan,
+                contentColor = Color.White,
+                fontSize = 12.sp,
+                cornerRadius = 12.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ve_pick_photos_btn"
+            )
             OutlinedTextField(value = posterTitle, onValueChange = { posterTitle = it }, label = { Text("Judul Poster / Thumbnail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = posterSubtitle, onValueChange = { posterSubtitle = it }, label = { Text("Subjudul") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PremiumButton(
+                    text = "Ekspor Kolase",
                     onClick = {
                         scope.launch(Dispatchers.IO) {
                             val saved = saveCollagePng(context, selectedPhotos, state)
@@ -233,10 +245,16 @@ fun VideoPhotoEditorTab(
                         }
                     },
                     enabled = selectedPhotos.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Green, contentColor = Color(0xFF040720)),
-                    modifier = Modifier.weight(1f).testTag("ve_save_collage_btn")
-                ) { Text("Ekspor Kolase", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-                Button(
+                    tier = PremiumButtonTier.SUCCESS,
+                    accentColor = AiStudioColors.Green,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ve_save_collage_btn"
+                )
+                PremiumButton(
+                    text = "Ekspor Poster",
                     onClick = {
                         scope.launch(Dispatchers.IO) {
                             val saved = savePosterPng(context, posterTitle, posterSubtitle, selectedPhotos.firstOrNull(), state, customTypeface)
@@ -250,9 +268,14 @@ fun VideoPhotoEditorTab(
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Magenta),
-                    modifier = Modifier.weight(1f).testTag("ve_save_poster_btn")
-                ) { Text("Ekspor Poster", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                    tier = PremiumButtonTier.PRIMARY,
+                    accentColor = AiStudioColors.Magenta,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ve_save_poster_btn"
+                )
             }
         }
 
@@ -283,11 +306,17 @@ fun VideoTemplatesTab(
                             Text("${tpl.category} • ${tpl.title}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(tpl.subtitle, color = accent, fontSize = 11.sp)
                         }
-                        Button(
+                        PremiumButton(
+                            text = "Pakai",
                             onClick = { onApplyTemplate(tpl) },
-                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF040720)),
-                            modifier = Modifier.testTag("ve_tpl_${tpl.id}")
-                        ) { Text("Pakai", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            tier = PremiumButtonTier.PRIMARY,
+                            accentColor = accent,
+                            contentColor = Color(0xFF040720),
+                            fontSize = 11.sp,
+                            cornerRadius = 11.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            testTag = "ve_tpl_${tpl.id}"
+                        )
                     }
                 }
             }
@@ -337,24 +366,44 @@ fun VideoExportShareTab(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onSaveDraft, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.Save, contentDescription = null, tint = AiStudioColors.Gold)
-                    Spacer(Modifier.width(4.dp)); Text("Simpan Draft", color = Color.White, fontSize = 12.sp)
-                }
-                OutlinedButton(onClick = onDirectShare, modifier = Modifier.weight(1f).testTag("ve_share_btn")) {
-                    Icon(Icons.Default.Share, contentDescription = null, tint = AiStudioColors.Cyan)
-                    Spacer(Modifier.width(4.dp)); Text("Bagikan", color = Color.White, fontSize = 12.sp)
-                }
+                PremiumButton(
+                    text = "Simpan Draft",
+                    onClick = onSaveDraft,
+                    tier = PremiumButtonTier.SECONDARY,
+                    leadingIcon = Icons.Default.Save,
+                    accentColor = AiStudioColors.Gold,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                PremiumButton(
+                    text = "Bagikan",
+                    onClick = onDirectShare,
+                    tier = PremiumButtonTier.ACTION,
+                    leadingIcon = Icons.Default.Share,
+                    accentColor = AiStudioColors.Cyan,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f),
+                    testTag = "ve_share_btn"
+                )
             }
-            Button(
+            PremiumButton(
+                text = "Render & Simpan Video ke Perangkat",
                 onClick = onOpenRenderExport,
-                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Green, contentColor = Color(0xFF040720)),
-                modifier = Modifier.fillMaxWidth().testTag("ve_export_render_btn")
-            ) {
-                Icon(Icons.Default.Download, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Render & Simpan Video ke Perangkat", fontWeight = FontWeight.Bold)
-            }
+                tier = PremiumButtonTier.SUCCESS,
+                leadingIcon = Icons.Default.Download,
+                accentColor = AiStudioColors.Green,
+                contentColor = Color(0xFF040720),
+                fontSize = 13.sp,
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ve_export_render_btn"
+            )
         }
 
         com.example.cloud.CloudSyncCard(

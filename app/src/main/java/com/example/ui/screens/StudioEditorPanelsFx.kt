@@ -373,7 +373,7 @@ internal fun StudioOverlayPanel(
                     }
                 }
             }
-            Text("Bentuk Masker PiP", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Bentuk Potongan", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 EditorPipMask.entries.forEach { mask ->
                     StudioPillChip(mask.label, selectedPip.maskShape == mask, mask != EditorPipMask.ROUNDED) {
@@ -381,7 +381,7 @@ internal fun StudioOverlayPanel(
                     }
                 }
             }
-            Text("Mode Blend PiP", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Paduan Gambar", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 EditorPipBlendMode.entries.forEach { mode ->
                     StudioPillChip(mode.label, selectedPip.blendMode == mode, mode != EditorPipBlendMode.NORMAL) {
@@ -391,7 +391,7 @@ internal fun StudioOverlayPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
-                    Text("Chroma Key (Transparan Latar)", color = Color(0xFF00F5D4), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Hapus Latar Hijau", color = Color(0xFF00F5D4), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("Hapus warna latar hijau/solid pada overlay PiP.", color = PanelMuted, fontSize = 9.5.sp)
                 }
                 Switch(

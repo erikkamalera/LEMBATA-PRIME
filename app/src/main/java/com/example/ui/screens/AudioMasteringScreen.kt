@@ -72,6 +72,8 @@ import com.example.media.StudioMasteringPresets
 import com.example.media.StudioPcmPreviewPlayer
 import com.example.media.StudioSessionCodec
 import com.example.media.VocalTakeRecord
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -238,7 +240,7 @@ fun AudioMasteringScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Mastering Audio Pro", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                Text("Poles Akhir Audio", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
                 Text(
                     "Sumber: ${take.bestAudioForMasteringName}",
                     color = MsGold,
@@ -442,7 +444,7 @@ fun AudioMasteringScreen(
                     ) {
                         Row(modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             Icon(Icons.Default.Refresh, contentDescription = "Reset preset", tint = MsMuted, modifier = Modifier.size(11.dp))
-                            Text("Reset", color = MsMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            Text("Atur Ulang", color = MsMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -548,7 +550,7 @@ fun AudioMasteringScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "Pengaturan berubah — ketuk tombol Master untuk mendengar hasil terbaru",
+                            "Pengaturan berubah — ketuk tombol Sesudah untuk mendengar hasil terbaru",
                             color = MsGold,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -564,7 +566,7 @@ fun AudioMasteringScreen(
                     FilterChip(
                         selected = matchLoudness,
                         onClick = { matchLoudness = !matchLoudness },
-                        label = { Text(if (matchLoudness) "Match Vol ON" else "Match Vol", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text(if (matchLoudness) "Samakan Vol ON" else "Samakan Vol", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MsGreen,
                             selectedLabelColor = Color.Black,
@@ -575,7 +577,7 @@ fun AudioMasteringScreen(
                     FilterChip(
                         selected = monoCheck,
                         onClick = { monoCheck = !monoCheck },
-                        label = { Text(if (monoCheck) "Mono Check ON" else "Mono Check", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text(if (monoCheck) "Cek Mono ON" else "Cek Mono", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MsPurple,
                             selectedLabelColor = Color.Black,
@@ -585,36 +587,46 @@ fun AudioMasteringScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    PremiumButton(
+                        text = "Sebelum",
                         onClick = { if (isPlaying && isBypassMode) { previewPlayer.stop(); isPlaying = false } else audition(true) },
                         enabled = !isBusy,
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(if (isPlaying && isBypassMode) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Asli", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Button(
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = if (isPlaying && isBypassMode) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        contentColor = Color.White,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PremiumButton(
+                        text = "Sesudah",
                         onClick = { if (isPlaying && !isBypassMode) { previewPlayer.stop(); isPlaying = false } else audition(false) },
                         enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = MsCyan, contentColor = Color.Black),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("mastering_audition_btn")
-                    ) {
-                        Icon(if (isPlaying && !isBypassMode) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Master", fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    }
+                        tier = PremiumButtonTier.ACTION,
+                        leadingIcon = if (isPlaying && !isBypassMode) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        accentColor = MsCyan,
+                        contentColor = Color.Black,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.weight(1f),
+                        testTag = "mastering_audition_btn"
+                    )
                 }
-                Button(
+                PremiumButton(
+                    text = if (isBusy) "Merender Master Final..." else "Ekspor Master Final WAV (44.1 kHz)",
                     onClick = { exportMaster() },
                     enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = MsGold, contentColor = Color.Black),
-                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("mastering_export_btn")
-                ) {
-                    Icon(Icons.Default.Save, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (isBusy) "Merender Master Final..." else "Ekspor Master Final WAV (44.1 kHz)", fontSize = 13.sp, fontWeight = FontWeight.Black)
-                }
+                    isLoading = isBusy,
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.Save,
+                    accentColor = MsGold,
+                    contentColor = Color.Black,
+                    fontSize = 13.sp,
+                    cornerRadius = 14.dp,
+                    minHeight = 50.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "mastering_export_btn"
+                )
             }
         }
     }

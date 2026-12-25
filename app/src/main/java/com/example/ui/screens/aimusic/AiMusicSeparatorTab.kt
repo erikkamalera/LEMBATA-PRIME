@@ -60,10 +60,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.Brush
 import com.example.media.BackingTrackPreset
 import com.example.media.CustomBackingPreset
 import com.example.media.QuadSeparationResult
 import com.example.media.QuadStemChannelMix
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
+import com.example.ui.components.premiumGlassSurface
+import com.example.ui.components.premiumPressFx
 
 @Composable
 fun AiMusicSeparatorTab(
@@ -109,12 +115,16 @@ fun AiMusicSeparatorTab(
     currentBeatIndex: Int = 0,
     onToggleMetronome: () -> Unit = {},
     onToggleCountIn: () -> Unit = {},
+    onHalveBpm: () -> Unit = {},
+    onDoubleBpm: () -> Unit = {},
     onMetronomeVolumeChange: (Float) -> Unit = {},
     onExportClickTrack: () -> Unit = {},
     onResetMixer: () -> Unit = {},
     hasExportedAudio: Boolean = false,
     exportedAudioLabel: String? = null,
-    onShareLastExport: () -> Unit = {}
+    onShareLastExport: () -> Unit = {},
+    isSendingToPitch: Boolean = false,
+    onSendVocalToPitchCorrection: () -> Unit = {}
 ) {
     var presetName by remember { mutableStateOf("") }
     var showIsolationSettings by remember { mutableStateOf(quadResult == null) }
@@ -152,12 +162,20 @@ fun AiMusicSeparatorTab(
                     }
                 }
                 Spacer(Modifier.width(6.dp))
+                val stemPlayInteraction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onTogglePlay,
-                    color = MoisesPalette.Master,
+                    interactionSource = stemPlayInteraction,
+                    color = Color.Transparent,
                     shape = CircleShape,
                     modifier = Modifier
                         .size(48.dp)
+                        .premiumPressFx(stemPlayInteraction, CircleShape, accentGlow = MoisesPalette.Master, isDark = true)
+                        .background(
+                            Brush.verticalGradient(listOf(Color(0xFF56FFD4), MoisesPalette.Master, Color(0xFF00A880))),
+                            CircleShape
+                        )
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.65f), MoisesPalette.Master)), CircleShape)
                         .testTag("ai_stem_play_btn")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -168,6 +186,36 @@ fun AiMusicSeparatorTab(
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                }
+            }
+
+            // Signature Moises 1-Tap Quick Practice Presets directly above the stem mixer
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    BackingTrackPreset.KARAOKE to "Karaoke",
+                    BackingTrackPreset.ACAPELLA to "Vokal Saja",
+                    BackingTrackPreset.NO_DRUMS to "Tanpa Drum",
+                    BackingTrackPreset.NO_BASS to "Tanpa Bass",
+                    BackingTrackPreset.FULL_MIX to "Semua Suara"
+                ).forEach { (preset, shortName) ->
+                    val isMatched = kotlin.math.abs(vocalsMix.gain - preset.vocalsGain) < 0.05f &&
+                        kotlin.math.abs(drumsMix.gain - preset.drumsGain) < 0.05f &&
+                        kotlin.math.abs(bassMix.gain - preset.bassGain) < 0.05f &&
+                        kotlin.math.abs(otherMix.gain - preset.otherGain) < 0.05f &&
+                        auditionMode == "MIX"
+                    StudioPillButton(
+                        text = shortName,
+                        selected = isMatched,
+                        accent = MoisesPalette.Gold,
+                        testTag = "ai_quick_preset_${preset.name.lowercase()}",
+                        onClick = { onApplyPreset(preset) }
+                    )
                 }
             }
 
@@ -213,6 +261,22 @@ fun AiMusicSeparatorTab(
                 onExport = { onExportStem("other", "Other") }
             )
 
+            // Direct Studio Bridge: Send separated vocal stem straight to Melodyne Pitch Correction & Auto Harmony
+            PremiumButton(
+                text = if (isSendingToPitch) "Menyiapkan Vokal..." else "Kirim Vokal ke Pitch & Harmoni",
+                onClick = onSendVocalToPitchCorrection,
+                enabled = !isSendingToPitch,
+                isLoading = isSendingToPitch,
+                tier = PremiumButtonTier.PRIMARY,
+                leadingIcon = Icons.Default.Mic,
+                accentColor = MoisesPalette.Vocals,
+                contentColor = Color.White,
+                fontSize = 12.sp,
+                cornerRadius = 12.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ai_send_vocal_to_pitch_btn"
+            )
+
             // Signature 5th channel strip: Smart Metronome Click Track
             SmartMetronomeMixerRow(
                 bpm = metronomeBpm,
@@ -223,49 +287,62 @@ fun AiMusicSeparatorTab(
                 currentBeatIndex = currentBeatIndex,
                 onToggle = onToggleMetronome,
                 onToggleCountIn = onToggleCountIn,
+                onHalveBpm = onHalveBpm,
+                onDoubleBpm = onDoubleBpm,
                 onVolumeChange = onMetronomeVolumeChange,
                 onExportClick = onExportClickTrack
             )
 
             // Quick Master / Reset / Export row
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PremiumButton(
+                    text = "Simpan Campuran",
                     onClick = onExportCustomMix,
-                    colors = ButtonDefaults.buttonColors(containerColor = MoisesPalette.Master, contentColor = Color(0xFF041510)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("ai_export_custom_mix_btn")
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Ekspor Mix", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
+                    tier = PremiumButtonTier.SUCCESS,
+                    leadingIcon = Icons.Default.Download,
+                    accentColor = MoisesPalette.Master,
+                    contentColor = Color(0xFF041510),
+                    fontSize = 11.5.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_export_custom_mix_btn"
+                )
+                PremiumButton(
+                    text = "Simpan 4 Jalur",
                     onClick = onExportAllStems,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("ai_export_all_stems_btn")
-                ) {
-                    Text("Ekspor 4 Stem", fontSize = 12.sp, color = Color.White)
-                }
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_export_all_stems_btn"
+                )
+                val resetInteraction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onResetMixer,
+                    interactionSource = resetInteraction,
                     color = MoisesPalette.RowBg,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .size(48.dp)
-                        .border(1.dp, MoisesPalette.Hairline, RoundedCornerShape(12.dp))
+                        .premiumPressFx(resetInteraction, RoundedCornerShape(12.dp), accentGlow = null, isDark = true)
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), MoisesPalette.Hairline)), RoundedCornerShape(12.dp))
                         .testTag("ai_reset_mixer_btn")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.RestartAlt, contentDescription = "Reset semua stem ke 100%", tint = Color.White)
                     }
                 }
+                val masterInteraction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = { showMasterCard = !showMasterCard },
+                    interactionSource = masterInteraction,
                     color = MoisesPalette.RowBg,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .size(48.dp)
-                        .border(1.dp, MoisesPalette.Hairline, RoundedCornerShape(12.dp))
+                        .premiumPressFx(masterInteraction, RoundedCornerShape(12.dp), accentGlow = if (showMasterCard) MoisesPalette.Master else null, isDark = true)
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), if (showMasterCard) MoisesPalette.Master else MoisesPalette.Hairline)), RoundedCornerShape(12.dp))
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -307,21 +384,17 @@ fun AiMusicSeparatorTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Button(
+                        PremiumButton(
+                            text = "Bagikan",
                             onClick = onShareLastExport,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MoisesPalette.Master,
-                                contentColor = Color(0xFF041510)
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("ai_share_exported_btn")
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Bagikan", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
+                            tier = PremiumButtonTier.SUCCESS,
+                            leadingIcon = Icons.Default.Share,
+                            accentColor = MoisesPalette.Master,
+                            contentColor = Color(0xFF041510),
+                            fontSize = 12.sp,
+                            cornerRadius = 10.dp,
+                            testTag = "ai_share_exported_btn"
+                        )
                     }
                 }
             }
@@ -386,18 +459,21 @@ fun AiMusicSeparatorTab(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    Button(
+                    PremiumButton(
+                        text = "Simpan",
                         onClick = {
                             if (presetName.isNotBlank()) {
                                 onSaveCustomPreset(presetName.trim())
                                 presetName = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MoisesPalette.Gold, contentColor = Color(0xFF1A1202)),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = "Simpan Preset")
-                    }
+                        tier = PremiumButtonTier.PRIMARY,
+                        leadingIcon = Icons.Default.Save,
+                        accentColor = MoisesPalette.Gold,
+                        contentColor = Color(0xFF1A1202),
+                        fontSize = 11.5.sp,
+                        cornerRadius = 12.dp
+                    )
                 }
             }
         }
@@ -470,23 +546,20 @@ fun AiMusicSeparatorTab(
                     StudioInfoBanner(text = "Pemrosesan gagal: $errorMessage", accent = AiStudioColors.Red)
                 }
 
-                Button(
+                PremiumButton(
+                    text = if (quadResult == null) "Pisahkan 4 Stem Sekarang" else "Proses Ulang 4 Stem",
                     onClick = onStartSeparate,
                     enabled = hasActiveTrack && !isSeparating,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (quadResult == null) MoisesPalette.Vocals else MoisesPalette.RowBg,
-                        contentColor = if (quadResult == null) Color(0xFF140624) else Color.White
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("ai_studio_separate_btn")
-                ) {
-                    Icon(Icons.Default.GraphicEq, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (quadResult == null) "Pisahkan 4 Stem Sekarang" else "Proses Ulang 4 Stem",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                    isLoading = isSeparating,
+                    tier = if (quadResult == null) PremiumButtonTier.PRIMARY else PremiumButtonTier.ACTION,
+                    leadingIcon = Icons.Default.GraphicEq,
+                    accentColor = if (quadResult == null) MoisesPalette.Vocals else MoisesPalette.RowBg,
+                    contentColor = if (quadResult == null) Color(0xFF140624) else Color.White,
+                    fontSize = 13.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "ai_studio_separate_btn"
+                )
             }
         }
     }
@@ -558,25 +631,57 @@ private fun MoisesStemTrackRow(
                             fontSize = 13.sp,
                             maxLines = 1
                         )
-                        Text(
-                            text = "${(mix.gain * 100).toInt()}%" + when {
-                                mix.pan < -0.1f -> " • L${(-mix.pan * 100).toInt()}"
-                                mix.pan > 0.1f -> " • R${(mix.pan * 100).toInt()}"
-                                else -> ""
-                            },
-                            color = accent.copy(alpha = if (mix.muted) 0.45f else 0.9f),
-                            fontSize = 9.5.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        val dbText = if (mix.gain <= 0.01f) "-∞ dB" else {
+                            val db = 20.0 * kotlin.math.log10(mix.gain.toDouble())
+                            String.format(java.util.Locale.US, "%+.1f dB", db)
+                        }
+                        val isGainChanged = kotlin.math.abs(mix.gain - 1f) > 0.03f || kotlin.math.abs(mix.pan) > 0.05f
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = "${(mix.gain * 100).toInt()}% • $dbText" + when {
+                                    mix.pan < -0.1f -> " • L${(-mix.pan * 100).toInt()}"
+                                    mix.pan > 0.1f -> " • R${(mix.pan * 100).toInt()}"
+                                    else -> ""
+                                },
+                                color = accent.copy(alpha = if (mix.muted) 0.45f else 0.9f),
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isGainChanged) {
+                                Text(
+                                    text = "0dB",
+                                    color = accent,
+                                    fontSize = 8.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(accent.copy(alpha = 0.16f))
+                                        .clickable { onChange(mix.copy(gain = 1f, pan = 0f, muted = false)) }
+                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        .testTag("ai_stem_reset_${name.lowercase()}")
+                                )
+                            }
+                        }
                     }
                     // M (Mute) circular button with 48.dp touch target
+                    val muteInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(30.dp)
+                            .premiumPressFx(muteInteraction, CircleShape, accentGlow = if (mix.muted) AiStudioColors.Red else null, isDark = true)
                             .clip(CircleShape)
                             .background(if (mix.muted) AiStudioColors.Red else Color.White.copy(alpha = 0.08f))
-                            .clickable { onChange(mix.copy(muted = !mix.muted)) },
+                            .border(0.75.dp, if (mix.muted) Color.White.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.14f), CircleShape)
+                            .clickable(interactionSource = muteInteraction, indication = null) { onChange(mix.copy(muted = !mix.muted)) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -587,13 +692,16 @@ private fun MoisesStemTrackRow(
                         )
                     }
                     // S (Solo) circular button with 48.dp touch target
+                    val soloInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(30.dp)
+                            .premiumPressFx(soloInteraction, CircleShape, accentGlow = if (mix.solo) MoisesPalette.Drums else null, isDark = true)
                             .clip(CircleShape)
                             .background(if (mix.solo) MoisesPalette.Drums else Color.White.copy(alpha = 0.08f))
-                            .clickable { onChange(mix.copy(solo = !mix.solo)) },
+                            .border(0.75.dp, if (mix.solo) Color.White.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.14f), CircleShape)
+                            .clickable(interactionSource = soloInteraction, indication = null) { onChange(mix.copy(solo = !mix.solo)) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -665,6 +773,8 @@ private fun SmartMetronomeMixerRow(
     currentBeatIndex: Int,
     onToggle: () -> Unit,
     onToggleCountIn: () -> Unit,
+    onHalveBpm: () -> Unit = {},
+    onDoubleBpm: () -> Unit = {},
     onVolumeChange: (Float) -> Unit,
     onExportClick: () -> Unit
 ) {
@@ -740,15 +850,18 @@ private fun SmartMetronomeMixerRow(
                             }
                         }
                     }
+                    val countInInteraction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = onToggleCountIn,
+                        interactionSource = countInInteraction,
                         color = if (countInEnabled) MoisesPalette.Master.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .premiumPressFx(countInInteraction, RoundedCornerShape(10.dp), accentGlow = if (countInEnabled) MoisesPalette.Master else null, isDark = true)
                             .border(
                                 1.dp,
-                                if (countInEnabled) MoisesPalette.Master else Color.Transparent,
+                                if (countInEnabled) MoisesPalette.Master else Color.White.copy(alpha = 0.14f),
                                 RoundedCornerShape(10.dp)
                             )
                             .testTag("ai_mixer_countin_toggle")
@@ -761,12 +874,20 @@ private fun SmartMetronomeMixerRow(
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
                         )
                     }
+                    val metroToggleInteraction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = onToggle,
+                        interactionSource = metroToggleInteraction,
                         color = if (isRunning) accent else Color.White.copy(alpha = 0.08f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .premiumPressFx(metroToggleInteraction, RoundedCornerShape(10.dp), accentGlow = if (isRunning) accent else null, isDark = true)
+                            .border(
+                                1.dp,
+                                if (isRunning) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                                RoundedCornerShape(10.dp)
+                            )
                             .testTag("ai_mixer_metronome_toggle")
                     ) {
                         Text(
@@ -786,17 +907,65 @@ private fun SmartMetronomeMixerRow(
                         )
                     }
                 }
-                Slider(
-                    value = volume.coerceIn(0f, 1f),
-                    onValueChange = onVolumeChange,
-                    valueRange = 0f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isRunning) accent else MoisesPalette.Muted,
-                        activeTrackColor = if (isRunning) accent else MoisesPalette.Muted,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.1f)
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(28.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val halfInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onHalveBpm,
+                        interactionSource = halfInteraction,
+                        color = Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .premiumPressFx(halfInteraction, RoundedCornerShape(8.dp), accentGlow = null, isDark = true)
+                            .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                            .testTag("ai_mixer_bpm_half_btn")
+                    ) {
+                        Text(
+                            text = "½×",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                    val doubleInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onDoubleBpm,
+                        interactionSource = doubleInteraction,
+                        color = Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .premiumPressFx(doubleInteraction, RoundedCornerShape(8.dp), accentGlow = null, isDark = true)
+                            .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                            .testTag("ai_mixer_bpm_double_btn")
+                    ) {
+                        Text(
+                            text = "2×",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                    Slider(
+                        value = volume.coerceIn(0f, 1f),
+                        onValueChange = onVolumeChange,
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (isRunning) accent else MoisesPalette.Muted,
+                            activeTrackColor = if (isRunning) accent else MoisesPalette.Muted,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.1f)
+                        ),
+                        modifier = Modifier.weight(1f).height(28.dp)
+                    )
+                }
             }
         }
     }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +44,8 @@ import com.example.media.DevicePerformanceReport
 import com.example.media.MusicTheoryUtil
 import com.example.media.StudioPerfTier
 import com.example.media.formatStudioTimecode
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import kotlin.math.roundToInt
 
 @Composable
@@ -100,19 +103,23 @@ fun AiMusicProjectsTab(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
-                Button(
+                PremiumButton(
+                    text = "Simpan",
                     onClick = {
                         onSaveCurrentProject(newTitle.trim(), newFolder.trim().ifBlank { "Umum" })
                         newTitle = ""
                     },
                     enabled = hasActiveTrack,
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                    modifier = Modifier.testTag("ai_save_project_btn")
-                ) {
-                    Icon(Icons.Default.Save, contentDescription = "Simpan")
-                    Spacer(Modifier.width(4.dp))
-                    Text("Simpan", fontWeight = FontWeight.Bold)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.Save,
+                    accentColor = AiStudioColors.Cyan,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 12.5.sp,
+                    cornerRadius = 12.dp,
+                    minHeight = 52.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    testTag = "ai_save_project_btn"
+                )
             }
             OutlinedTextField(
                 value = search,

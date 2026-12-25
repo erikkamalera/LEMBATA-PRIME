@@ -14,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
@@ -61,6 +63,8 @@ import com.example.media.MusicTheoryUtil
 import com.example.media.PracticeLogEntry
 import com.example.media.SetlistItem
 import com.example.media.TunerReading
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -250,7 +254,8 @@ fun AiMusicPracticeTab(
                 }
             }
 
-            Button(
+            PremiumButton(
+                text = if (tunerActive) "Matikan Tuner" else "Aktifkan Tuner Mikrofon",
                 onClick = {
                     if (tunerActive) {
                         tunerActive = false
@@ -259,16 +264,15 @@ fun AiMusicPracticeTab(
                         if (granted) tunerActive = true else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (tunerActive) AiStudioColors.Red else AiStudioColors.Cyan,
-                    contentColor = if (tunerActive) Color.White else Color(0xFF040720)
-                ),
-                modifier = Modifier.fillMaxWidth().testTag("ai_tuner_toggle_btn")
-            ) {
-                Icon(if (tunerActive) Icons.Default.Stop else Icons.Default.GraphicEq, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text(if (tunerActive) "Matikan Tuner" else "Aktifkan Tuner Mikrofon", fontWeight = FontWeight.Bold)
-            }
+                tier = if (tunerActive) PremiumButtonTier.DANGER else PremiumButtonTier.PRIMARY,
+                leadingIcon = if (tunerActive) Icons.Default.Stop else Icons.Default.GraphicEq,
+                accentColor = if (tunerActive) AiStudioColors.Red else AiStudioColors.Cyan,
+                contentColor = if (tunerActive) Color.White else Color(0xFF040720),
+                fontSize = 13.sp,
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ai_tuner_toggle_btn"
+            )
         }
 
         // Chord Library + Diagrams
@@ -330,16 +334,19 @@ fun AiMusicPracticeTab(
             val secs = elapsedSec % 60L
             Text(String.format(Locale.US, "%02d:%02d", mins, secs), fontSize = 28.sp, fontWeight = FontWeight.Black, color = AiStudioColors.Green)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PremiumButton(
+                    text = if (timerRunning) "Jeda" else "Mulai",
                     onClick = { timerRunning = !timerRunning },
-                    colors = ButtonDefaults.buttonColors(containerColor = if (timerRunning) AiStudioColors.Gold else AiStudioColors.Green, contentColor = Color(0xFF040720)),
+                    tier = if (timerRunning) PremiumButtonTier.ACTION else PremiumButtonTier.SUCCESS,
+                    leadingIcon = if (timerRunning) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    accentColor = if (timerRunning) AiStudioColors.Gold else AiStudioColors.Green,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 12.5.sp,
+                    cornerRadius = 12.dp,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(if (timerRunning) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (timerRunning) "Jeda" else "Mulai", fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
+                )
+                PremiumButton(
+                    text = "Simpan",
                     onClick = {
                         if (elapsedSec > 0L) {
                             onSavePracticeLog(activeTrackTitle.ifBlank { "Sesi Latihan" }, elapsedSec, detectedBpm)
@@ -347,11 +354,27 @@ fun AiMusicPracticeTab(
                             timerRunning = false
                         }
                     },
-                    enabled = elapsedSec > 0L
-                ) {
-                    Icon(Icons.Default.Timer, contentDescription = "Simpan Sesi", tint = Color.White)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Simpan", color = Color.White)
+                    enabled = elapsedSec > 0L,
+                    tier = PremiumButtonTier.SECONDARY,
+                    leadingIcon = Icons.Default.Timer,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                )
+                if (elapsedSec > 0L && !timerRunning) {
+                    PremiumButton(
+                        text = "Reset",
+                        onClick = { elapsedSec = 0L },
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = Icons.Default.Refresh,
+                        accentColor = AiStudioColors.Gold,
+                        contentColor = AiStudioColors.Gold,
+                        fontSize = 11.5.sp,
+                        cornerRadius = 12.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        testTag = "ai_practice_timer_reset_btn"
+                    )
                 }
             }
             practiceLogs.take(5).forEach { log ->
@@ -367,22 +390,29 @@ fun AiMusicPracticeTab(
         StudioCard(accent = AiStudioColors.Blue) {
             StudioSectionHeader("Setlist Manager (Latihan & Panggung)", accent = AiStudioColors.Blue, badge = "${setlist.size} lagu")
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                PremiumButton(
+                    text = "Tambah Lagu Aktif",
                     onClick = onAddCurrentToSetlist,
                     enabled = activeTrackUri.isNotBlank(),
+                    tier = PremiumButtonTier.SECONDARY,
+                    leadingIcon = Icons.Default.Add,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Tambah Lagu Aktif", color = Color.White, fontSize = 12.sp)
-                }
-                Button(
+                )
+                PremiumButton(
+                    text = "Mode Panggung",
                     onClick = onLaunchLiveMode,
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Blue, contentColor = Color(0xFF040720)),
-                    modifier = Modifier.testTag("ai_practice_live_mode_btn")
-                ) {
-                    Text("Live Mode", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    accentColor = AiStudioColors.Blue,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    testTag = "ai_practice_live_mode_btn"
+                )
             }
             setlist.forEachIndexed { idx, item ->
                 Surface(

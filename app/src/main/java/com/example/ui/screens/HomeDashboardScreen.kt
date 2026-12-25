@@ -57,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +74,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.example.ui.components.premiumPressFx
 import coil.compose.AsyncImage
 import com.example.core.database.DownloadItemEntity
 import com.example.core.database.MediaItemEntity
@@ -439,12 +442,18 @@ fun HomeDashboardScreen(
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val audioCardInteraction = remember { MutableInteractionSource() }
                 Surface(
                     modifier = Modifier
                         .weight(1f)
+                        .premiumPressFx(audioCardInteraction, RoundedCornerShape(18.dp), accentGlow = NeonMagenta, isDark = true)
                         .clip(RoundedCornerShape(18.dp))
-                        .border(1.dp, NeonMagenta.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                        .clickable { onNavigate(Routes.AUDIO_STUDIO) }
+                        .border(
+                            1.1.dp,
+                            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), NeonMagenta.copy(alpha = 0.55f))),
+                            RoundedCornerShape(18.dp)
+                        )
+                        .clickable(interactionSource = audioCardInteraction, indication = null) { onNavigate(Routes.AUDIO_STUDIO) }
                         .testTag("home_audio_studio_card"),
                     color = Color(0xDD14134F)
                 ) {
@@ -456,7 +465,8 @@ fun HomeDashboardScreen(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(11.dp))
-                                .background(Brush.linearGradient(listOf(NeonMagenta, NeonPurple))),
+                                .background(Brush.linearGradient(listOf(NeonMagenta, NeonPurple)))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(11.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -464,16 +474,22 @@ fun HomeDashboardScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Audio Studio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
-                            Text("Pitch & Harmony", color = Color(0xFFC5B4FF), fontSize = 10.sp, maxLines = 1)
+                            Text("Rekam, Nada & Harmoni", color = Color(0xFFC5B4FF), fontSize = 10.sp, maxLines = 1)
                         }
                     }
                 }
+                val videoCardInteraction = remember { MutableInteractionSource() }
                 Surface(
                     modifier = Modifier
                         .weight(1f)
+                        .premiumPressFx(videoCardInteraction, RoundedCornerShape(18.dp), accentGlow = ElectricBlue, isDark = true)
                         .clip(RoundedCornerShape(18.dp))
-                        .border(1.dp, ElectricBlue.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                        .clickable { onNavigate(Routes.MEDIA_EDITOR) }
+                        .border(
+                            1.1.dp,
+                            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), ElectricBlue.copy(alpha = 0.55f))),
+                            RoundedCornerShape(18.dp)
+                        )
+                        .clickable(interactionSource = videoCardInteraction, indication = null) { onNavigate(Routes.MEDIA_EDITOR) }
                         .testTag("home_media_editor_card"),
                     color = Color(0xDD0C1E5C)
                 ) {
@@ -485,7 +501,8 @@ fun HomeDashboardScreen(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(11.dp))
-                                .background(Brush.linearGradient(listOf(ElectricBlue, Color(0xFF125BFF)))),
+                                .background(Brush.linearGradient(listOf(ElectricBlue, Color(0xFF125BFF))))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(11.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Default.ContentCut, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
@@ -493,7 +510,7 @@ fun HomeDashboardScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Video Editor", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
-                            Text("32+ LUT & FX Pro", color = Color(0xFFB5D4FF), fontSize = 10.sp, maxLines = 1)
+                            Text("Filter, Efek & Potong", color = Color(0xFFB5D4FF), fontSize = 10.sp, maxLines = 1)
                         }
                     }
                 }

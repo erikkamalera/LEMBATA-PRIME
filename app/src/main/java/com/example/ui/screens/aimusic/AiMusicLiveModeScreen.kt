@@ -66,6 +66,8 @@ import com.example.media.QuadStemChannelMix
 import com.example.media.SetlistItem
 import com.example.media.SongSection
 import com.example.media.formatStudioTimecode
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -326,9 +328,15 @@ private fun LiveTransportPanel(
             }
             // Live Key Stepper
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { onShiftSemitone(-1) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                    Text("Key -1", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                PremiumButton(
+                    text = "Key -1",
+                    onClick = { onShiftSemitone(-1) },
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f)
+                )
                 Text(
                     if (semitoneShift > 0) "+$semitoneShift st" else "$semitoneShift st",
                     color = MoisesPalette.Vocals,
@@ -336,33 +344,42 @@ private fun LiveTransportPanel(
                     fontWeight = FontWeight.Black,
                     fontSize = 13.sp
                 )
-                OutlinedButton(onClick = { onShiftSemitone(1) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                    Text("Key +1", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                PremiumButton(
+                    text = "Key +1",
+                    onClick = { onShiftSemitone(1) },
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f)
+                )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+                PremiumButton(
+                    text = if (isPlaying) "STOP" else "PLAY",
                     onClick = onTogglePlay,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isPlaying) AiStudioColors.Red else MoisesPalette.Master,
-                        contentColor = Color(0xFF041510)
-                    ),
-                    modifier = Modifier.weight(1f).height(62.dp).testTag("ai_live_play_btn")
-                ) {
-                    Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(30.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (isPlaying) "STOP" else "PLAY", fontSize = 18.sp, fontWeight = FontWeight.Black)
-                }
-                Button(
+                    tier = if (isPlaying) PremiumButtonTier.DANGER else PremiumButtonTier.PRIMARY,
+                    leadingIcon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    accentColor = if (isPlaying) AiStudioColors.Red else MoisesPalette.Master,
+                    contentColor = if (isPlaying) Color.White else Color(0xFF041510),
+                    fontSize = 17.sp,
+                    cornerRadius = 16.dp,
+                    minHeight = 62.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_live_play_btn"
+                )
+                PremiumButton(
+                    text = if (metronomeRunning) "KLIK ON" else "KLIK OFF",
                     onClick = onToggleMetronome,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (metronomeRunning) MoisesPalette.Gold else MoisesPalette.RowBg,
-                        contentColor = if (metronomeRunning) Color(0xFF1A1202) else Color.White
-                    ),
-                    modifier = Modifier.weight(1f).height(62.dp).testTag("ai_live_metro_btn")
-                ) {
-                    Text(if (metronomeRunning) "KLIK ON" else "KLIK OFF", fontSize = 15.sp, fontWeight = FontWeight.Black)
-                }
+                    tier = if (metronomeRunning) PremiumButtonTier.PRIMARY else PremiumButtonTier.SECONDARY,
+                    accentColor = if (metronomeRunning) MoisesPalette.Gold else MoisesPalette.RowBg,
+                    contentColor = if (metronomeRunning) Color(0xFF1A1202) else Color.White,
+                    fontSize = 15.sp,
+                    cornerRadius = 16.dp,
+                    minHeight = 62.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_live_metro_btn"
+                )
             }
         }
     }

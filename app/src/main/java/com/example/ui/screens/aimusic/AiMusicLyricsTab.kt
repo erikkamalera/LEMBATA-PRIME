@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
@@ -47,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import com.example.media.ChordEvent
 import com.example.media.LyricLine
 import com.example.media.formatStudioTimecode
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 
 @Composable
 fun AiMusicLyricsTab(
@@ -169,24 +173,41 @@ fun AiMusicLyricsTab(
                     val targetSyncLine = sorted.getOrNull(syncCursorIdx.coerceIn(0, sorted.lastIndex))
                     if (targetSyncLine != null) {
                         Spacer(Modifier.height(4.dp))
-                        Button(
-                            onClick = {
-                                onStampLineNow(targetSyncLine.id)
-                                syncCursorIdx = (syncCursorIdx + 1).coerceAtMost(sorted.lastIndex)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MoisesPalette.Master,
-                                contentColor = Color(0xFF041510)
-                            ),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("ai_lyrics_stamp_next_btn")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Schedule, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                "Stem & Lanjut #${syncCursorIdx.coerceIn(0, sorted.lastIndex) + 1} (${formatStudioTimecode(currentPositionMs)})",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                            PremiumButton(
+                                text = "Tandai & Lanjut #${syncCursorIdx.coerceIn(0, sorted.lastIndex) + 1} (${formatStudioTimecode(currentPositionMs)})",
+                                onClick = {
+                                    onStampLineNow(targetSyncLine.id)
+                                    syncCursorIdx = (syncCursorIdx + 1).coerceAtMost(sorted.lastIndex)
+                                },
+                                tier = PremiumButtonTier.PRIMARY,
+                                leadingIcon = Icons.Default.Schedule,
+                                accentColor = MoisesPalette.Master,
+                                contentColor = Color(0xFF041510),
+                                fontSize = 11.5.sp,
+                                cornerRadius = 12.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f),
+                                testTag = "ai_lyrics_stamp_next_btn"
                             )
+                            if (syncCursorIdx > 0) {
+                                PremiumButton(
+                                    text = "Reset Awal",
+                                    onClick = { syncCursorIdx = 0 },
+                                    tier = PremiumButtonTier.SECONDARY,
+                                    leadingIcon = Icons.Default.Refresh,
+                                    accentColor = MoisesPalette.Gold,
+                                    contentColor = MoisesPalette.Gold,
+                                    fontSize = 11.sp,
+                                    cornerRadius = 12.dp,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    testTag = "ai_lyrics_reset_cursor_btn"
+                                )
+                            }
                         }
                     }
                 }
@@ -206,37 +227,53 @@ fun AiMusicLyricsTab(
                     StudioPillButton(c, textColorPreset == c, MoisesPalette.Master) { textColorPreset = c }
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onImportLyrics, modifier = Modifier.weight(1f).testTag("ai_lyrics_import_btn")) {
-                    Icon(Icons.Default.UploadFile, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Impor", color = Color.White, fontSize = 12.sp)
-                }
-                Button(
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PremiumButton(
+                    text = "Impor Lirik",
+                    onClick = onImportLyrics,
+                    tier = PremiumButtonTier.SECONDARY,
+                    leadingIcon = Icons.Default.UploadFile,
+                    contentColor = Color.White,
+                    fontSize = 11.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_lyrics_import_btn"
+                )
+                PremiumButton(
+                    text = "Unduh TXT",
                     onClick = onExportTxt,
                     enabled = sorted.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                    modifier = Modifier.weight(1f).testTag("ai_lyrics_export_txt_btn")
-                ) {
-                    Text("TXT", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                Button(
+                    tier = PremiumButtonTier.ACTION,
+                    accentColor = AiStudioColors.Cyan,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 11.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_lyrics_export_txt_btn"
+                )
+                PremiumButton(
+                    text = "Unduh SRT",
                     onClick = onExportSrt,
                     enabled = sorted.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Magenta),
-                    modifier = Modifier.weight(1f).testTag("ai_lyrics_export_srt_btn")
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("SRT", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.Download,
+                    accentColor = AiStudioColors.Magenta,
+                    contentColor = Color.White,
+                    fontSize = 11.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_lyrics_export_srt_btn"
+                )
             }
         }
 
         // Editor
         StudioCard(accent = AiStudioColors.Magenta) {
             StudioSectionHeader(
-                title = "Editor Lirik & Stem Timestamp",
+                title = "Editor Lirik & Penanda Waktu",
                 subtitle = "Tambahkan baris lirik lalu ketuk ikon jam saat lagu berputar",
                 accent = AiStudioColors.Magenta
             )
@@ -255,19 +292,24 @@ fun AiMusicLyricsTab(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
-                Button(
+                PremiumButton(
+                    text = "Tambah",
                     onClick = {
                         if (newLineText.isNotBlank()) {
                             onAddLine(newLineText.trim(), singerTag.trim(), currentPositionMs)
                             newLineText = ""
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Magenta),
-                    modifier = Modifier.height(52.dp).testTag("ai_lyrics_add_btn")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Tambah Lirik")
-                    Text("Tambah")
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.Add,
+                    accentColor = AiStudioColors.Magenta,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    minHeight = 52.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    testTag = "ai_lyrics_add_btn"
+                )
             }
 
             Spacer(Modifier.height(4.dp))

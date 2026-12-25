@@ -4,13 +4,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class AiMusicTab(val title: String, val shortTitle: String) {
-    SEPARATOR("Separator & Backing", "Stem"),
-    ANALYZER("Music Analyzer", "Analisis"),
-    PITCH_TEMPO("Pitch, Tempo & Metro", "Pitch/BPM"),
-    LYRICS("Lyrics & Karaoke", "Lirik"),
-    EDITOR_FX("Editor, FX & Vokal", "Editor/FX"),
-    PRACTICE("Practice Tools", "Latihan"),
-    PROJECTS("Proyek & Ekspor", "Proyek")
+    SEPARATOR("Pemisah & Mixer", "Mixer"),
+    ANALYZER("Analisis Lagu", "Analisis"),
+    PITCH_TEMPO("Nada & Tempo", "Nada/BPM"),
+    LYRICS("Lirik & Karaoke", "Lirik"),
+    EDITOR_FX("Edit & Efek", "Edit/Efek"),
+    PRACTICE("Alat Latihan", "Latihan"),
+    PROJECTS("Proyek & Simpan", "Proyek")
 }
 
 enum class StudioPerfTier(val label: String, val subtitle: String, val maxDecodeSeconds: Int, val spectrogramFrames: Int) {
@@ -48,11 +48,11 @@ enum class BackingTrackPreset(
     NO_BASS("no_bass", "Tanpa Bass", "Latihan bassist dengan drum & harmoni", 1f, 1f, 0f, 1f),
     NO_OTHER("no_other", "Tanpa Instrumen Lain", "Latihan gitar/piano dengan rhythm", 1f, 1f, 1f, 0f),
     ACAPELLA("acapella", "Acapella (Vokal Saja)", "Isolasi vokal untuk analisis/remix", 1f, 0f, 0f, 0f),
-    DRUM_TRACK("drum_only", "Drum Track", "Hanya jalur perkusi/drum", 0f, 1.1f, 0f, 0f),
-    BASS_TRACK("bass_only", "Bass Track", "Hanya jalur bassline", 0f, 0f, 1.15f, 0f),
-    OTHER_TRACK("other_only", "Gitar/Keys Backing", "Fokus instrumen harmonik/melodik", 0f, 0f, 0f, 1.1f),
-    DRUM_BASS("rhythm_section", "Rhythm Section", "Drum + Bass untuk jamming", 0f, 1f, 1f, 0f),
-    FULL_MIX("full_mix", "Full Mix", "Semua jalur seimbang", 1f, 1f, 1f, 1f)
+    DRUM_TRACK("drum_only", "Khusus Drum", "Hanya jalur perkusi/drum", 0f, 1.1f, 0f, 0f),
+    BASS_TRACK("bass_only", "Khusus Bass", "Hanya jalur bassline", 0f, 0f, 1.15f, 0f),
+    OTHER_TRACK("other_only", "Gitar & Piano", "Fokus instrumen pengiring", 0f, 0f, 0f, 1.1f),
+    DRUM_BASS("rhythm_section", "Drum + Bass", "Drum dan Bass untuk latihan", 0f, 1f, 1f, 0f),
+    FULL_MIX("full_mix", "Semua Suara", "Semua jalur seimbang", 1f, 1f, 1f, 1f)
 }
 
 data class CustomBackingPreset(

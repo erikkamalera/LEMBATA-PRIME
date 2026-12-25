@@ -44,6 +44,8 @@ import com.example.media.AiMusicAnalysisResult
 import com.example.media.MusicTheoryUtil
 import com.example.media.SongSection
 import com.example.media.formatStudioTimecode
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import java.util.Locale
 
 @Composable
@@ -84,16 +86,20 @@ fun AiMusicAnalyzerTab(
                 Text(progressMessage, color = AiStudioColors.Cyan, fontSize = 12.sp)
             }
 
-            Button(
+            PremiumButton(
+                text = if (analysis == null) "Analisis Lagu Lengkap" else "Analisis Ulang",
                 onClick = onStartAnalyze,
                 enabled = hasActiveTrack && !isAnalyzing,
-                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                modifier = Modifier.fillMaxWidth().testTag("ai_studio_analyze_btn")
-            ) {
-                Icon(Icons.Default.Analytics, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (analysis == null) "Analisis Lagu Lengkap" else "Analisis Ulang", fontWeight = FontWeight.Bold)
-            }
+                isLoading = isAnalyzing,
+                tier = PremiumButtonTier.PRIMARY,
+                leadingIcon = Icons.Default.Analytics,
+                accentColor = AiStudioColors.Cyan,
+                contentColor = Color(0xFF040720),
+                fontSize = 13.sp,
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ai_studio_analyze_btn"
+            )
         }
 
         if (analysis != null) {
@@ -214,7 +220,7 @@ fun AiMusicAnalyzerTab(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Text("Capo Kalkulator (Fret $capoFret):", color = MoisesPalette.Muted, fontSize = 10.5.sp)
+                                Text("Saran Capo (Fret $capoFret):", color = MoisesPalette.Muted, fontSize = 10.5.sp)
                                 Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -312,21 +318,29 @@ fun AiMusicAnalyzerTab(
                 StudioSpectrogramCanvas(frames = analysis.spectrogram)
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    PremiumButton(
+                        text = "Unduh CSV",
                         onClick = onExportCsv,
-                        colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Blue, contentColor = Color(0xFF040720)),
-                        modifier = Modifier.weight(1f).testTag("ai_export_csv_btn")
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("CSV", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
+                        tier = PremiumButtonTier.ACTION,
+                        leadingIcon = Icons.Default.Download,
+                        accentColor = AiStudioColors.Blue,
+                        contentColor = Color(0xFF040720),
+                        fontSize = 12.5.sp,
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.weight(1f),
+                        testTag = "ai_export_csv_btn"
+                    )
+                    PremiumButton(
+                        text = "Unduh PDF",
                         onClick = onExportPdf,
-                        modifier = Modifier.weight(1f).testTag("ai_export_pdf_btn")
-                    ) {
-                        Text("Laporan PDF", color = Color.White)
-                    }
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = Icons.Default.Download,
+                        contentColor = Color.White,
+                        fontSize = 12.5.sp,
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.weight(1f),
+                        testTag = "ai_export_pdf_btn"
+                    )
                 }
             }
         }

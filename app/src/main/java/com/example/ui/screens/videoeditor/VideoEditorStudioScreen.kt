@@ -862,6 +862,10 @@ fun VideoEditorStudioScreen(
             keyframeActive = state.keyframeZoomEnd > 1.01f,
             canUndo = undoStack.isNotEmpty(),
             canRedo = redoStack.isNotEmpty(),
+            hasActiveClip = state.clips.isNotEmpty(),
+            clipCount = state.clips.size,
+            selectedClipIdx = state.selectedClipIdx,
+            beatSyncActive = state.beatSyncEnabled && state.detectedBpm > 30f,
             onPlayPause = {
                 if (state.clips.isEmpty()) {
                     onShowMessage("Tambahkan klip media terlebih dahulu.")
@@ -869,6 +873,55 @@ fun VideoEditorStudioScreen(
                     isPlaying = !isPlaying
                 }
             },
+            onSeekStepMs = { deltaMs ->
+                isPlaying = false
+                val targetMs = (playheadMs + deltaMs).coerceIn(0L, totalTimelineMs.coerceAtLeast(0L))
+                val pxPerMs = (effectiveDpPerSec * density.density) / 1000f
+                val targetPx = (targetMs * pxPerMs).toInt().coerceIn(0, timelineScrollState.maxValue)
+                scope.launch { timelineScrollState.animateScrollTo(targetPx) }
+            },
+            onJumpStart = {
+                isPlaying = false
+                scope.launch { timelineScrollState.animateScrollTo(0) }
+                onShowMessage("Kembali ke awal video.")
+            },
+            onJumpNextBeat = {
+                if (state.detectedBpm > 30f) {
+                    isPlaying = false
+                    val beatMs = (60_000f / state.detectedBpm).toLong().coerceAtLeast(250L)
+                    val nextBeatIdx = (playheadMs / beatMs) + 1L
+                    val targetMs = (nextBeatIdx * beatMs).coerceIn(0L, totalTimelineMs.coerceAtLeast(0L))
+                    val pxPerMs = (effectiveDpPerSec * density.density) / 1000f
+                    val targetPx = (targetMs * pxPerMs).toInt().coerceIn(0, timelineScrollState.maxValue)
+                    scope.launch { timelineScrollState.animateScrollTo(targetPx) }
+                    onShowMessage("Lompat ke beat #${nextBeatIdx + 1} (${state.detectedBpm.toInt()} BPM).")
+                }
+            },
+            onPrevClip = {
+                val targetIdx = (state.selectedClipIdx - 1).coerceAtLeast(0)
+                if (targetIdx != state.selectedClipIdx && targetIdx in state.clips.indices) {
+                    isPlaying = false
+                    state = state.copy(selectedClipIdx = targetIdx)
+                    isClipSelectedMode = true
+                    val startMs = state.clips.take(targetIdx).sumOf { it.activeDurationMs }
+                    val pxPerMs = (effectiveDpPerSec * density.density) / 1000f
+                    val targetPx = (startMs * pxPerMs).toInt().coerceIn(0, timelineScrollState.maxValue)
+                    scope.launch { timelineScrollState.animateScrollTo(targetPx) }
+                }
+            },
+            onNextClip = {
+                val targetIdx = (state.selectedClipIdx + 1).coerceAtMost((state.clips.size - 1).coerceAtLeast(0))
+                if (targetIdx != state.selectedClipIdx && targetIdx in state.clips.indices) {
+                    isPlaying = false
+                    state = state.copy(selectedClipIdx = targetIdx)
+                    isClipSelectedMode = true
+                    val startMs = state.clips.take(targetIdx).sumOf { it.activeDurationMs }
+                    val pxPerMs = (effectiveDpPerSec * density.density) / 1000f
+                    val targetPx = (startMs * pxPerMs).toInt().coerceIn(0, timelineScrollState.maxValue)
+                    scope.launch { timelineScrollState.animateScrollTo(targetPx) }
+                }
+            },
+            onQuickSplit = { splitActiveClipAtPlayhead() },
             onToggleKeyframe = {
                 val activeKf = state.keyframeZoomEnd > 1.01f
                 pushState { it.copy(keyframeZoomStart = 1f, keyframeZoomEnd = if (activeKf) 1f else 1.22f) }
@@ -969,6 +1022,15 @@ fun VideoEditorStudioScreen(
                 isClipSelectedMode = false
                 activeSection = VideoStudioSection.TEXT_LYRICS
                 isDrawerExpanded = true
+            },
+            onSelectTextMs = { textStartMs ->
+                isPlaying = false
+                isClipSelectedMode = false
+                activeSection = VideoStudioSection.TEXT_LYRICS
+                isDrawerExpanded = true
+                val pxPerMs = (effectiveDpPerSec * density.density) / 1000f
+                val targetPx = (textStartMs.coerceIn(0L, totalTimelineMs) * pxPerMs).toInt().coerceIn(0, timelineScrollState.maxValue)
+                scope.launch { timelineScrollState.animateScrollTo(targetPx) }
             }
         )
 

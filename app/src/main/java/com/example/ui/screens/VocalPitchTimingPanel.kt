@@ -2,8 +2,10 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,8 +33,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -44,6 +48,9 @@ import com.example.media.BeatGridDivision
 import com.example.media.BeatGridResult
 import com.example.media.BeatQuantizeSummary
 import com.example.media.VocalBeatDrift
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
+import com.example.ui.components.premiumPressFx
 import kotlin.math.roundToInt
 
 private val PtPanel = Color(0xFF151D29)
@@ -133,11 +140,18 @@ fun PitchBeatSyncPanel(
                         )
                     }
                 }
+                val pickMusicInt = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onPickMusic,
+                    interactionSource = pickMusicInt,
                     color = PtPurple.copy(alpha = 0.18f),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.minimumInteractiveComponentSize().testTag("pitch_pick_music_btn")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(0.75.dp, PtPurple.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .premiumPressFx(pickMusicInt, RoundedCornerShape(8.dp), accentGlow = PtPurple)
+                        .testTag("pitch_pick_music_btn")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
@@ -247,25 +261,34 @@ fun PitchBeatSyncPanel(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
+                        PremiumButton(
+                            text = "Cari Ketukan",
                             onClick = onDetectBeats,
                             enabled = !isBusy,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_detect_beat_btn")
-                        ) {
-                            Icon(Icons.Default.Timer, contentDescription = null, tint = PtAccent, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Deteksi Beat", color = PtAccent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Button(
+                            tier = PremiumButtonTier.SECONDARY,
+                            leadingIcon = Icons.Default.Timer,
+                            accentColor = PtAccent,
+                            contentColor = PtAccent,
+                            fontSize = 10.5.sp,
+                            cornerRadius = 11.dp,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f),
+                            testTag = "pitch_detect_beat_btn"
+                        )
+                        PremiumButton(
+                            text = "Rapikan Auto",
                             onClick = onAutoQuantize,
                             enabled = !isBusy && beatGrid != null,
-                            colors = ButtonDefaults.buttonColors(containerColor = PtAccent, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_auto_quantize_btn")
-                        ) {
-                            Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Rapikan Auto", fontSize = 10.5.sp, fontWeight = FontWeight.Black)
-                        }
+                            tier = PremiumButtonTier.PRIMARY,
+                            leadingIcon = Icons.Default.AutoFixHigh,
+                            accentColor = PtAccent,
+                            contentColor = Color.Black,
+                            fontSize = 10.5.sp,
+                            cornerRadius = 11.dp,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f),
+                            testTag = "pitch_auto_quantize_btn"
+                        )
                     }
 
                     if (beatGrid != null && offBeatCount > 0) {
@@ -274,22 +297,34 @@ fun PitchBeatSyncPanel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedButton(
+                            PremiumButton(
+                                text = "Lari Sblm",
                                 onClick = { onJumpOffBeat(false) },
                                 enabled = !isBusy,
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_prev_offbeat_btn")
-                            ) {
-                                Icon(Icons.Default.ChevronLeft, contentDescription = "Ketukan lari sebelumnya", tint = PtCoral, modifier = Modifier.size(16.dp))
-                                Text("Lari Sblm", color = PtCoral, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
+                                tier = PremiumButtonTier.SECONDARY,
+                                leadingIcon = Icons.Default.ChevronLeft,
+                                accentColor = PtCoral,
+                                contentColor = PtCoral,
+                                fontSize = 10.sp,
+                                cornerRadius = 11.dp,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f),
+                                testTag = "pitch_prev_offbeat_btn"
+                            )
+                            PremiumButton(
+                                text = "Lari Brkt",
                                 onClick = { onJumpOffBeat(true) },
                                 enabled = !isBusy,
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("pitch_next_offbeat_btn")
-                            ) {
-                                Text("Lari Brkt", color = PtCoral, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Icon(Icons.Default.ChevronRight, contentDescription = "Ketukan lari berikutnya", tint = PtCoral, modifier = Modifier.size(16.dp))
-                            }
+                                tier = PremiumButtonTier.SECONDARY,
+                                leadingIcon = Icons.Default.ChevronRight,
+                                accentColor = PtCoral,
+                                contentColor = PtCoral,
+                                fontSize = 10.sp,
+                                cornerRadius = 11.dp,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f),
+                                testTag = "pitch_next_offbeat_btn"
+                            )
                         }
                     }
 
@@ -308,11 +343,17 @@ fun PitchBeatSyncPanel(
                             )
                         }
                         if (!isLockedToRecord) {
+                            val lockInt = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = onLockRecordedOffset,
+                                interactionSource = lockInt,
                                 color = PtGreen.copy(alpha = 0.16f),
                                 shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .border(0.75.dp, PtGreen.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                    .premiumPressFx(lockInt, RoundedCornerShape(6.dp), accentGlow = PtGreen)
                             ) {
                                 Text(
                                     "Asli",
@@ -326,23 +367,34 @@ fun PitchBeatSyncPanel(
                     }
 
                     if (isTimingModified) {
-                        OutlinedButton(
+                        PremiumButton(
+                            text = "Kembalikan Timing Rekaman Asli",
                             onClick = onResetTiming,
                             enabled = !isBusy,
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, tint = PtMuted, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Kembalikan Timing Rekaman Asli", color = PtMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                        }
+                            tier = PremiumButtonTier.SECONDARY,
+                            leadingIcon = Icons.Default.Refresh,
+                            accentColor = PtMuted,
+                            contentColor = PtMuted,
+                            fontSize = 10.5.sp,
+                            cornerRadius = 11.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
 
                     if (lastSummary != null && kotlin.math.abs(lastSummary.recommendedGlobalOffsetDeltaMs) >= 22) {
+                        val autoOffInt = remember { MutableInteractionSource() }
                         Surface(
                             onClick = onAutoAlignGlobalOffset,
+                            interactionSource = autoOffInt,
                             color = PtGold.copy(alpha = 0.16f),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("pitch_auto_offset_btn")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(0.75.dp, PtGold.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .premiumPressFx(autoOffInt, RoundedCornerShape(8.dp), accentGlow = PtGold)
+                                .testTag("pitch_auto_offset_btn")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),

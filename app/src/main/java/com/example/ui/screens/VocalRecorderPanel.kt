@@ -95,6 +95,8 @@ import com.example.media.VocalRecorderEngine
 import com.example.media.VocalTakeRecord
 import com.example.media.VocalTakeSessionStore
 import com.example.media.isHeadsetOutputConnected
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -682,31 +684,24 @@ internal fun VocalRecorderPanel(
                 }
 
                 // Primary Record / Stop Button inside booth monitor card
-                Button(
+                PremiumButton(
+                    text = when {
+                        telemetry.isRecording -> "Berhenti Merekam"
+                        karaokeTrack != null -> "Mulai Rekam Karaoke"
+                        else -> "Mulai Rekam (${selectedMode.shortLabel})"
+                    },
                     onClick = if (telemetry.isRecording) onStopClicked else onStartClicked,
                     enabled = !isDecodingKaraoke,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (telemetry.isRecording) VrRed else VrAccent,
-                        contentColor = if (telemetry.isRecording) Color.White else Color(0xFF140A02)
-                    ),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.fillMaxWidth().height(54.dp).testTag("vocal_record_toggle_btn")
-                ) {
-                    Icon(
-                        if (telemetry.isRecording) Icons.Default.Stop else Icons.Default.Mic,
-                        contentDescription = null
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        when {
-                            telemetry.isRecording -> "Berhenti Merekam"
-                            karaokeTrack != null -> "Mulai Rekam Karaoke"
-                            else -> "Mulai Rekam (${selectedMode.shortLabel})"
-                        },
-                        fontWeight = FontWeight.Black,
-                        fontSize = 14.sp
-                    )
-                }
+                    tier = if (telemetry.isRecording) PremiumButtonTier.DANGER else PremiumButtonTier.PRIMARY,
+                    leadingIcon = if (telemetry.isRecording) Icons.Default.Stop else Icons.Default.Mic,
+                    accentColor = if (telemetry.isRecording) VrRed else VrAccent,
+                    contentColor = if (telemetry.isRecording) Color.White else Color(0xFF140A02),
+                    fontSize = 14.sp,
+                    cornerRadius = 99.dp,
+                    minHeight = 54.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "vocal_record_toggle_btn"
+                )
             }
         }
 
@@ -721,7 +716,7 @@ internal fun VocalRecorderPanel(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Isolasi Jarak Vokal (STFT)", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Text("Penyaring Jarak Vokal", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         Text(
                             distancePreset.label,
                             color = VrGreen,
@@ -772,29 +767,20 @@ internal fun VocalRecorderPanel(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(
+                        PremiumButton(
+                            text = if (isCalibrating) "Mengukur Bising (2d)..." else "Ukur Bising Ruangan (2d)",
                             onClick = onCalibrateClicked,
                             enabled = !telemetry.isRecording && !isCalibrating,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = VrCyan.copy(alpha = 0.18f),
-                                contentColor = VrCyan
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .border(1.dp, VrCyan.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                                .testTag("vocal_calibrate_room_btn")
-                        ) {
-                            Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (isCalibrating) "Mengukur Bising (2d)..." else "Kalibrasi Bising (2d)",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
+                            isLoading = isCalibrating,
+                            tier = PremiumButtonTier.SECONDARY,
+                            leadingIcon = Icons.Default.Shield,
+                            accentColor = VrCyan,
+                            contentColor = VrCyan,
+                            fontSize = 11.sp,
+                            cornerRadius = 10.dp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "vocal_calibrate_room_btn"
+                        )
                         if (calibratedFloorDb != null) {
                             Surface(
                                 onClick = {
@@ -863,17 +849,19 @@ internal fun VocalRecorderPanel(
                             fontSize = 11.sp
                         )
                     }
-                    Button(
+                    PremiumButton(
+                        text = if (recorder.hasKaraokeInTake) "Simpan 2" else "Simpan WAV",
                         onClick = { showSaveDialog = true },
                         enabled = !isSaving,
-                        colors = ButtonDefaults.buttonColors(containerColor = VrGreen, contentColor = Color(0xFF041410)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.height(48.dp).testTag("vocal_save_wav_btn")
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(if (recorder.hasKaraokeInTake) "Simpan 2" else "Simpan WAV", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
+                        isLoading = isSaving,
+                        tier = PremiumButtonTier.SUCCESS,
+                        leadingIcon = Icons.Default.Save,
+                        accentColor = VrGreen,
+                        contentColor = Color(0xFF041410),
+                        fontSize = 12.sp,
+                        cornerRadius = 12.dp,
+                        testTag = "vocal_save_wav_btn"
+                    )
                 }
             }
         }
@@ -1079,21 +1067,29 @@ internal fun VocalRecorderPanel(
                 }
             },
             confirmButton = {
-                Button(
+                PremiumButton(
+                    text = "Mulai Rekam (${selectedMode.shortLabel})",
                     onClick = {
                         showModeDialog = false
                         startCapture(selectedMode)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = VrAccent, contentColor = Color(0xFF140A02)),
-                    modifier = Modifier.testTag("vocal_confirm_start_btn")
-                ) {
-                    Text("Mulai Rekam (${selectedMode.shortLabel})", fontWeight = FontWeight.Bold)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    accentColor = VrAccent,
+                    contentColor = Color(0xFF140A02),
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    testTag = "vocal_confirm_start_btn"
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showModeDialog = false }) {
-                    Text("Batal", color = Color.White.copy(alpha = 0.7f))
-                }
+                PremiumButton(
+                    text = "Batal",
+                    onClick = { showModeDialog = false },
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White.copy(alpha = 0.85f),
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp
+                )
             }
         )
     }
@@ -1284,8 +1280,8 @@ private fun VocalTakeRecordCard(
                         DropdownMenuItem(
                             text = {
                                 Column {
-                                    Text("Pitch Correction (Manual)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("YIN <2 ct, Auto Key & piano-roll presisi", color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp)
+                                    Text("Perbaiki Nada Vokal", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("Atur nada fals, kunci lagu & harmoni otomatis", color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp)
                                 }
                             },
                             leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, tint = VrCyan) },
@@ -1298,8 +1294,8 @@ private fun VocalTakeRecordCard(
                         DropdownMenuItem(
                             text = {
                                 Column {
-                                    Text("Mixing Vokal Pro", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("4-Band EQ, Comp dB, Allpass Reverb + Auto Balance", color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp)
+                                    Text("Campur Vokal & Musik", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("Atur bass/treble, gema & seimbangkan otomatis", color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp)
                                 }
                             },
                             leadingIcon = { Icon(Icons.Default.Equalizer, contentDescription = null, tint = VrAccent) },
@@ -1312,8 +1308,8 @@ private fun VocalTakeRecordCard(
                         DropdownMenuItem(
                             text = {
                                 Column {
-                                    Text("Mastering Audio Pro", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("K-Weighted LUFS, Multiband & Lookahead Limiter", color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp)
+                                    Text("Poles Akhir Audio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("Rapikan kenyaringan & kejelasan suara akhir", color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp)
                                 }
                             },
                             leadingIcon = { Icon(Icons.Default.GraphicEq, contentDescription = null, tint = VrGold) },

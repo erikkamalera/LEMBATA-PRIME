@@ -3,10 +3,14 @@ package com.example.ui.screens.videoeditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -43,7 +47,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.remember
 import com.example.media.DevicePerformanceReport
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
+import com.example.ui.components.premiumPressFx
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -134,6 +142,64 @@ internal fun VideoEditorCapCutExportSheet(
             }
 
             HorizontalDivider(color = CapCutPalette.Hairline, thickness = 0.7.dp)
+
+            // 1-Tap CapCut-style Export Presets
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                data class ExportPreset(val label: String, val res: String, val fps: Int, val bitrate: Int)
+                val presets = listOf(
+                    ExportPreset("Hemat WA", "720p", 30, 6),
+                    ExportPreset("Standar HD", "1080p", 30, 12),
+                    ExportPreset("Reels / TikTok", "1080p", 60, 18),
+                    if (deviceReport.supports4KExport) {
+                        ExportPreset("Master 4K", "4K", 60, 28)
+                    } else {
+                        ExportPreset("Studio HD+", "1080p", 50, 20)
+                    }
+                )
+                presets.forEach { preset ->
+                    val selected = state.exportResolution == preset.res &&
+                        state.exportFps == preset.fps &&
+                        state.exportBitrateMbps == preset.bitrate
+                    val presetInt = remember(preset.label) { MutableInteractionSource() }
+                    Surface(
+                        onClick = {
+                            onUpdateState {
+                                it.copy(
+                                    exportResolution = preset.res,
+                                    exportFps = preset.fps,
+                                    exportBitrateMbps = preset.bitrate
+                                )
+                            }
+                        },
+                        interactionSource = presetInt,
+                        color = if (selected) CapCutPalette.Accent.copy(alpha = 0.18f) else CapCutPalette.TrackBg,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                                1.dp,
+                                if (selected) CapCutPalette.Accent else CapCutPalette.Hairline,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .premiumPressFx(presetInt, RoundedCornerShape(10.dp), accentGlow = if (selected) CapCutPalette.Accent else null)
+                    ) {
+                        Text(
+                            text = preset.label,
+                            color = if (selected) CapCutPalette.Accent else Color.White.copy(alpha = 0.88f),
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
 
             // Resolution Step Slider
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -284,53 +350,57 @@ internal fun VideoEditorCapCutExportSheet(
 
             // Secondary actions
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                PremiumButton(
+                    text = "Simpan Draf",
                     onClick = { onSaveDraft(); onDismiss() },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Default.Save, contentDescription = null, tint = Color(0xFFF5B942))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Draft", color = Color.White, fontSize = 12.sp)
-                }
-                OutlinedButton(
+                    tier = PremiumButtonTier.SECONDARY,
+                    leadingIcon = Icons.Default.Save,
+                    accentColor = Color(0xFFF5B942),
+                    contentColor = Color.White,
+                    fontSize = 11.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                PremiumButton(
+                    text = "Cadangkan",
                     onClick = { onOpenCloudSyncTab(); onDismiss() },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Default.CloudUpload, contentDescription = null, tint = CapCutPalette.Accent)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Cloud", color = Color.White, fontSize = 12.sp)
-                }
-                OutlinedButton(
+                    tier = PremiumButtonTier.SECONDARY,
+                    leadingIcon = Icons.Default.CloudUpload,
+                    accentColor = CapCutPalette.Accent,
+                    contentColor = Color.White,
+                    fontSize = 11.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                PremiumButton(
+                    text = "Bagikan",
                     onClick = { onDirectShare(); onDismiss() },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Bagikan", color = Color.White, fontSize = 12.sp)
-                }
+                    tier = PremiumButtonTier.ACTION,
+                    leadingIcon = Icons.Default.Share,
+                    contentColor = Color.White,
+                    fontSize = 11.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             // Primary Export CTA
-            Button(
+            PremiumButton(
+                text = "Ekspor Video ${state.exportResolution} • ${state.exportFps}fps",
                 onClick = { onDismiss(); onRenderMp4() },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CapCutPalette.Accent,
-                    contentColor = CapCutPalette.AccentInk
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .testTag("ve_sheet_render_mp4_btn")
-            ) {
-                Icon(Icons.Default.Download, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Ekspor Video ${state.exportResolution} • ${state.exportFps}fps",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Black
-                )
-            }
+                tier = PremiumButtonTier.PRIMARY,
+                leadingIcon = Icons.Default.Download,
+                accentColor = CapCutPalette.Accent,
+                contentColor = CapCutPalette.AccentInk,
+                fontSize = 14.sp,
+                cornerRadius = 14.dp,
+                minHeight = 50.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ve_sheet_render_mp4_btn"
+            )
 
             Spacer(Modifier.height(6.dp))
         }

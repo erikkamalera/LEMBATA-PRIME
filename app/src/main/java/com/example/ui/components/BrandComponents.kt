@@ -84,16 +84,14 @@ fun LuxuryTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
-            IconButton(
+            PremiumIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
                 onClick = onBack,
+                tint = if (ext.isDark) Color.White else ext.goldAccent,
+                accentColor = ext.electricBlue,
                 modifier = Modifier.testTag("top_bar_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = if (ext.isDark) Color.White else ext.goldAccent
-                )
-            }
+            )
             Spacer(Modifier.width(4.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -238,14 +236,15 @@ fun LuxuryEmptyState(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
-            Button(
+            PremiumButton(
+                text = actionLabel,
                 onClick = onAction,
-                shape = RoundedCornerShape(99.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
-                modifier = Modifier.testTag("empty_state_action_button")
-            ) {
-                Text(actionLabel, color = Color.White, fontWeight = FontWeight.Bold)
-            }
+                tier = PremiumButtonTier.PRIMARY,
+                accentColor = ext.goldAccent,
+                contentColor = Color.White,
+                cornerRadius = 99.dp,
+                testTag = "empty_state_action_button"
+            )
         }
     }
 }
@@ -343,11 +342,18 @@ fun MiniMusicPlayerBar(
                 IconButton(onClick = onTogglePlay, modifier = Modifier.testTag("mini_player_play_pause")) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
+                            .size(36.dp)
+                            .premiumGlassSurface(
+                                cornerRadius = 18.dp,
+                                accentColor = Color(0xFF126BFF),
+                                glowEnabled = true,
+                                isDark = ext.isDark
+                            )
                             .background(
-                                Brush.linearGradient(listOf(Color(0xFF28C3FF), Color(0xFF126BFF)))
-                            ),
+                                Brush.linearGradient(listOf(Color(0xFF28C3FF), Color(0xFF126BFF))),
+                                CircleShape
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -501,12 +507,22 @@ fun RenameMediaDialog(
             )
         },
         confirmButton = {
-            Button(
+            PremiumButton(
+                text = "Simpan",
                 onClick = { if (name.isNotBlank()) onConfirm(name); onDismiss() },
-                modifier = Modifier.testTag("rename_confirm_button")
-            ) { Text("Simpan") }
+                tier = PremiumButtonTier.PRIMARY,
+                minHeight = 44.dp,
+                testTag = "rename_confirm_button"
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+        dismissButton = {
+            PremiumButton(
+                text = "Batal",
+                onClick = onDismiss,
+                tier = PremiumButtonTier.SECONDARY,
+                minHeight = 44.dp
+            )
+        }
     )
 }
 
@@ -521,13 +537,23 @@ fun ConfirmDeleteDialog(
         title = { Text("Konfirmasi Hapus") },
         text = { Text("Yakin ingin menghapus \"$itemName\"? Tindakan ini memerlukan persetujuan Anda dan tidak dapat dibatalkan.") },
         confirmButton = {
-            Button(
+            PremiumButton(
+                text = "Hapus",
                 onClick = { onConfirm(); onDismiss() },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.testTag("confirm_delete_button")
-            ) { Text("Hapus") }
+                tier = PremiumButtonTier.DANGER,
+                accentColor = MaterialTheme.colorScheme.error,
+                minHeight = 44.dp,
+                testTag = "confirm_delete_button"
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+        dismissButton = {
+            PremiumButton(
+                text = "Batal",
+                onClick = onDismiss,
+                tier = PremiumButtonTier.SECONDARY,
+                minHeight = 44.dp
+            )
+        }
     )
 }
 
@@ -570,12 +596,22 @@ fun AddToPlaylistDialog(
         },
         confirmButton = {
             if (newName.isNotBlank()) {
-                Button(onClick = { onCreateNew(newName.trim()); newName = "" }) {
-                    Text("Buat")
-                }
+                PremiumButton(
+                    text = "Buat",
+                    onClick = { onCreateNew(newName.trim()); newName = "" },
+                    tier = PremiumButtonTier.PRIMARY,
+                    minHeight = 44.dp
+                )
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Tutup") } }
+        dismissButton = {
+            PremiumButton(
+                text = "Tutup",
+                onClick = onDismiss,
+                tier = PremiumButtonTier.SECONDARY,
+                minHeight = 44.dp
+            )
+        }
     )
 }
 

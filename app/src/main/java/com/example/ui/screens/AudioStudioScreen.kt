@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.example.core.database.MediaItemEntity
 import com.example.media.VocalTakeRecord
 import com.example.media.VocalTakeSessionStore
+import com.example.ui.components.premiumPressFx
 import com.example.ui.screens.aimusic.AiMusicStudioScreen
 import com.example.ui.theme.LocalLembataColors
 import kotlinx.coroutines.launch
@@ -77,8 +84,47 @@ fun AudioStudioScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var activeTool by remember { mutableStateOf(AudioStudioTool.HUB) }
+    var pitchBackTool by remember { mutableStateOf(AudioStudioTool.HUB) }
     var activeVocalTake by remember { mutableStateOf<VocalTakeRecord?>(null) }
     var recorderRefreshKey by remember { mutableIntStateOf(0) }
+
+    val directPitchAudioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val fileName = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Vokal_Impor.wav"
+        val durationMs = runCatching {
+            android.media.MediaMetadataRetriever().use { mmr ->
+                mmr.setDataSource(context, uri)
+                mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            }
+        }.getOrNull() ?: 0L
+        val record = VocalTakeRecord(
+            id = "import_${System.currentTimeMillis()}",
+            vocalUri = uri.toString(),
+            vocalFileName = fileName,
+            durationMs = durationMs,
+            modeLabel = "Impor Langsung"
+        )
+        scope.launch {
+            VocalTakeSessionStore.upsert(context, record)
+            recorderRefreshKey++
+            onPauseMainPlayer()
+            pitchBackTool = AudioStudioTool.HUB
+            activeVocalTake = record
+            activeTool = AudioStudioTool.PITCH_CORRECTION
+        }
+    }
 
     when (activeTool) {
         AudioStudioTool.AI_MUSIC_STUDIO -> AiMusicStudioScreen(
@@ -89,6 +135,13 @@ fun AudioStudioScreen(
             onOpenVoiceRecorder = {
                 onPauseMainPlayer()
                 activeTool = AudioStudioTool.VOCAL_RECORDER
+            },
+            onOpenPitchCorrection = { record ->
+                onPauseMainPlayer()
+                pitchBackTool = AudioStudioTool.AI_MUSIC_STUDIO
+                activeVocalTake = record
+                recorderRefreshKey++
+                activeTool = AudioStudioTool.PITCH_CORRECTION
             },
             onMediaLibraryUpdated = onMediaLibraryUpdated,
             onShowMessage = onShowMessage
@@ -108,6 +161,7 @@ fun AudioStudioScreen(
             },
             onOpenPitchCorrection = { record ->
                 onPauseMainPlayer()
+                pitchBackTool = AudioStudioTool.VOCAL_RECORDER
                 activeVocalTake = record
                 activeTool = AudioStudioTool.PITCH_CORRECTION
             },
@@ -127,11 +181,11 @@ fun AudioStudioScreen(
         AudioStudioTool.PITCH_CORRECTION -> {
             val take = activeVocalTake
             if (take == null) {
-                activeTool = AudioStudioTool.VOCAL_RECORDER
+                activeTool = pitchBackTool
             } else {
                 VocalPitchCorrectionScreen(
                     take = take,
-                    onBack = { activeTool = AudioStudioTool.VOCAL_RECORDER },
+                    onBack = { activeTool = pitchBackTool },
                     onSaved = { updated, goToMixing ->
                         scope.launch {
                             VocalTakeSessionStore.upsert(context, updated)
@@ -141,7 +195,7 @@ fun AudioStudioScreen(
                             activeTool = if (goToMixing) {
                                 AudioStudioTool.VOCAL_MIXING
                             } else {
-                                AudioStudioTool.VOCAL_RECORDER
+                                pitchBackTool
                             }
                         }
                     },
@@ -205,10 +259,38 @@ fun AudioStudioScreen(
                 initialTrackName = initialTrack?.displayName,
                 onBack = onBack,
                 onOpenTool = { tool ->
-                    if (tool == AudioStudioTool.VOCAL_RECORDER || tool == AudioStudioTool.AI_MUSIC_STUDIO) {
-                        onPauseMainPlayer()
+                    if (tool == AudioStudioTool.PITCH_CORRECTION) {
+                        scope.launch {
+                            val latestTake = VocalTakeSessionStore.loadAll(context).firstOrNull()
+                            if (latestTake != null) {
+                                onPauseMainPlayer()
+                                pitchBackTool = AudioStudioTool.HUB
+                                activeVocalTake = latestTake
+                                activeTool = AudioStudioTool.PITCH_CORRECTION
+                            } else if (initialTrack != null) {
+                                val rec = VocalTakeRecord(
+                                    id = "track_${System.currentTimeMillis()}",
+                                    vocalUri = initialTrack.uri,
+                                    vocalFileName = initialTrack.displayName,
+                                    durationMs = initialTrack.durationMs,
+                                    modeLabel = "Lagu Aktif"
+                                )
+                                VocalTakeSessionStore.upsert(context, rec)
+                                onPauseMainPlayer()
+                                pitchBackTool = AudioStudioTool.HUB
+                                activeVocalTake = rec
+                                activeTool = AudioStudioTool.PITCH_CORRECTION
+                            } else {
+                                onShowMessage("Pilih file audio vokal untuk dibuka di Pitch Correction & Auto Harmony.")
+                                directPitchAudioPicker.launch(arrayOf("audio/*"))
+                            }
+                        }
+                    } else {
+                        if (tool == AudioStudioTool.VOCAL_RECORDER || tool == AudioStudioTool.AI_MUSIC_STUDIO) {
+                            onPauseMainPlayer()
+                        }
+                        activeTool = tool
                     }
-                    activeTool = tool
                 }
             )
         }
@@ -390,6 +472,18 @@ private fun AudioStudioHubContent(
                 onClick = { onOpenTool(AudioStudioTool.VOCAL_RECORDER) }
             )
 
+            // 3. Pitch Correction & Auto Vocal Harmony (Direct Link)
+            AudioStudioFeatureCard(
+                numberBadge = "03",
+                title = "Pitch Correction & Harmoni",
+                subtitle = "Editor nada presisi ala Melodyne dengan 7 alat blob, Auto-Tune & Snap Skala, plus Auto Vocal Harmony duet/trio/choir bebas benturan dalam 1 ketuk.",
+                badges = listOf("Gaya Melodyne", "Auto Harmony", "Akses Cepat"),
+                icon = Icons.Default.Tune,
+                accentColor = Color(0xFFF59E42),
+                testTag = "audio_studio_pitch_harmony_card",
+                onClick = { onOpenTool(AudioStudioTool.PITCH_CORRECTION) }
+            )
+
             Spacer(Modifier.height(20.dp))
         }
     }
@@ -406,12 +500,15 @@ private fun AudioStudioFeatureCard(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val cardInteraction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = cardInteraction,
         color = Color(0xFF161922),
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .premiumPressFx(cardInteraction, RoundedCornerShape(20.dp), accentGlow = accentColor, isDark = true)
             .border(
                 1.dp,
                 Brush.linearGradient(listOf(accentColor.copy(alpha = 0.6f), Color(0xFF282C3A))),

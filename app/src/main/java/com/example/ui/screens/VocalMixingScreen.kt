@@ -76,6 +76,8 @@ import com.example.media.VocalMixTelemetry
 import com.example.media.VocalMixingEngine
 import com.example.media.VocalPitchCorrectionEngine
 import com.example.media.VocalTakeRecord
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -300,8 +302,8 @@ fun VocalMixingScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Mixing Vokal Pro", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                Text("Dual-Track • 4-Band EQ • Abbey Road FX • Ratio De-Esser", color = MxAccent, fontSize = 11.sp)
+                Text("Campur Vokal & Musik", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                Text("2 Jalur • Atur Bass/Treble • Gema & Kejernihan", color = MxAccent, fontSize = 11.sp)
             }
             Icon(Icons.Default.Equalizer, contentDescription = null, tint = MxAccent, modifier = Modifier.padding(end = 12.dp))
         }
@@ -379,7 +381,7 @@ fun VocalMixingScreen(
                             ) {
                                 Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = MxGreen, modifier = Modifier.size(12.dp))
-                                    Text("Auto Balance", color = MxGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text("Seimbangkan Otomatis", color = MxGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Surface(
@@ -621,7 +623,7 @@ fun VocalMixingScreen(
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier.testTag("mixing_tap_tempo_btn")
                         ) {
-                            Text("TAP BPM", color = MxCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                            Text("Ketuk Tempo", color = MxCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                         }
                     }
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -660,7 +662,7 @@ fun VocalMixingScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "Efek berubah — ketuk Putar Mix untuk mendengar hasil terbaru",
+                            "Efek berubah — ketuk Putar Hasil untuk mendengar terbaru",
                             color = MxGold,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -684,52 +686,64 @@ fun VocalMixingScreen(
                     Text(formatKaraokeTime(totalDurationMs), color = MxMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    PremiumButton(
+                        text = "Suara Asli",
                         onClick = {
                             if (isPlaying && audition == VocalMixingEngine.AuditionMode.DRY_BYPASS) {
                                 previewPlayer.stop(); isPlaying = false
                             } else auditionMix(VocalMixingEngine.AuditionMode.DRY_BYPASS)
                         },
                         enabled = !isBusy,
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(if (isPlaying && audition == VocalMixingEngine.AuditionMode.DRY_BYPASS) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Asli (Dry)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Button(
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = if (isPlaying && audition == VocalMixingEngine.AuditionMode.DRY_BYPASS) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        contentColor = Color.White,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PremiumButton(
+                        text = "Putar Hasil",
                         onClick = {
                             if (isPlaying && audition == VocalMixingEngine.AuditionMode.FULL_MIX) {
                                 previewPlayer.stop(); isPlaying = false
                             } else auditionMix(VocalMixingEngine.AuditionMode.FULL_MIX)
                         },
                         enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = MxAccent, contentColor = Color.Black),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("mixing_audition_btn")
-                    ) {
-                        Icon(if (isPlaying && audition == VocalMixingEngine.AuditionMode.FULL_MIX) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Putar Mix", fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    }
+                        tier = PremiumButtonTier.ACTION,
+                        leadingIcon = if (isPlaying && audition == VocalMixingEngine.AuditionMode.FULL_MIX) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        accentColor = MxAccent,
+                        contentColor = Color.Black,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.weight(1f),
+                        testTag = "mixing_audition_btn"
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    PremiumButton(
+                        text = "Simpan",
                         onClick = { saveAndProceed(false) },
                         enabled = !isBusy,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = null, tint = MxAccent, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Simpan", color = MxAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Button(
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = Icons.Default.Save,
+                        accentColor = MxAccent,
+                        contentColor = MxAccent,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp
+                    )
+                    PremiumButton(
+                        text = if (isBusy) "Merender..." else "Simpan & Lanjut Mastering",
                         onClick = { saveAndProceed(true) },
                         enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = MxGold, contentColor = Color.Black),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("mixing_save_next_master_btn")
-                    ) {
-                        Text(if (isBusy) "Merender..." else "Simpan & Lanjut Mastering", fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    }
+                        isLoading = isBusy,
+                        tier = PremiumButtonTier.PRIMARY,
+                        accentColor = MxGold,
+                        contentColor = Color.Black,
+                        fontSize = 12.sp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.weight(1f),
+                        testTag = "mixing_save_next_master_btn"
+                    )
                 }
             }
         }

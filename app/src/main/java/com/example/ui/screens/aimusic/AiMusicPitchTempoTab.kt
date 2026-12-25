@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +52,8 @@ import com.example.media.MetronomeSound
 import com.example.media.MusicTheoryUtil
 import com.example.media.SongSection
 import com.example.media.formatStudioTimecode
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -148,14 +151,38 @@ fun AiMusicPitchTempoTab(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                PremiumButton(
+                    text = "−1 Nada",
                     onClick = { onSemitoneChange((semitoneShift - 1).coerceIn(-12, 12)) },
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) { Text("−1 Semitone", color = Color.White, fontWeight = FontWeight.Bold) }
-                OutlinedButton(
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_pitch_down_btn"
+                )
+                PremiumButton(
+                    text = "0 st",
+                    onClick = { onSemitoneChange(0); onCentsChange(0) },
+                    enabled = semitoneShift != 0 || centsShift != 0,
+                    tier = PremiumButtonTier.SECONDARY,
+                    accentColor = AiStudioColors.Magenta,
+                    contentColor = if (semitoneShift != 0 || centsShift != 0) AiStudioColors.Magenta else Color.White.copy(alpha = 0.45f),
+                    fontSize = 11.5.sp,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.weight(0.68f),
+                    testTag = "ai_pitch_reset_btn"
+                )
+                PremiumButton(
+                    text = "+1 Nada",
                     onClick = { onSemitoneChange((semitoneShift + 1).coerceIn(-12, 12)) },
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) { Text("+1 Semitone", color = Color.White, fontWeight = FontWeight.Bold) }
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_pitch_up_btn"
+                )
             }
             if (semitoneShift > 0) {
                 Text(
@@ -169,11 +196,11 @@ fun AiMusicPitchTempoTab(
             StudioLabeledSlider("Fine Pitch (Cents)", "${if (centsShift > 0) "+" else ""}$centsShift ct", centsShift.toFloat(), -50f..50f, AiStudioColors.Cyan, { onCentsChange(it.roundToInt()) })
 
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Formant Preservation (Suara Natural)", color = Color.White, fontSize = 12.sp)
+                Text("Jaga Karakter Suara Asli", color = Color.White, fontSize = 12.sp)
                 Switch(checked = preserveFormant, onCheckedChange = onPreserveFormantChange)
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Bandingkan A/B (Asli vs Olahan)", color = Color.White, fontSize = 12.sp)
+                Text("Bandingkan Asli & Hasil", color = Color.White, fontSize = 12.sp)
                 Switch(checked = compareOriginalAB, onCheckedChange = onCompareABChange)
             }
         }
@@ -194,14 +221,24 @@ fun AiMusicPitchTempoTab(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                PremiumButton(
+                    text = "−5% Lambat",
                     onClick = { onSpeedPercentChange((speedPercent - 5).coerceIn(50, 200)) },
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) { Text("−5% Lambat", color = Color.White, fontWeight = FontWeight.Bold) }
-                OutlinedButton(
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.weight(1f)
+                )
+                PremiumButton(
+                    text = "+5% Cepat",
                     onClick = { onSpeedPercentChange((speedPercent + 5).coerceIn(50, 200)) },
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) { Text("+5% Cepat", color = Color.White, fontWeight = FontWeight.Bold) }
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             StudioLabeledSlider("Kecepatan Latihan (%)", "$speedPercent%", speedPercent.toFloat(), 50f..200f, AiStudioColors.Cyan, { onSpeedPercentChange(it.roundToInt()) })
@@ -213,20 +250,41 @@ fun AiMusicPitchTempoTab(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PremiumButton(
+                    text = if (isRendering) "Merender..." else "Terapkan & Putar",
                     onClick = onRenderPreviewPitchTempo,
                     enabled = hasActiveTrack && !isRendering,
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Magenta),
-                    modifier = Modifier.weight(1f).testTag("ai_render_pitch_tempo_btn")
-                ) {
-                    Text(if (isRendering) "Merender..." else "Terapkan & Putar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(onClick = onExportPitchTempo, enabled = hasActiveTrack && !isRendering) {
-                    Icon(Icons.Default.Download, contentDescription = "Ekspor Pitch/Tempo", tint = Color.White)
-                }
-                OutlinedButton(onClick = onResetPitchTempo) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Reset", tint = AiStudioColors.Gold)
-                }
+                    isLoading = isRendering,
+                    tier = PremiumButtonTier.PRIMARY,
+                    accentColor = AiStudioColors.Magenta,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_render_pitch_tempo_btn"
+                )
+                PremiumButton(
+                    text = "Simpan",
+                    onClick = onExportPitchTempo,
+                    enabled = hasActiveTrack && !isRendering,
+                    tier = PremiumButtonTier.SUCCESS,
+                    leadingIcon = Icons.Default.Download,
+                    accentColor = AiStudioColors.Cyan,
+                    contentColor = Color(0xFF041510),
+                    fontSize = 11.sp,
+                    cornerRadius = 12.dp,
+                    testTag = "ai_export_pitch_tempo_btn"
+                )
+                PremiumButton(
+                    text = "Reset",
+                    onClick = onResetPitchTempo,
+                    tier = PremiumButtonTier.SECONDARY,
+                    accentColor = AiStudioColors.Gold,
+                    contentColor = AiStudioColors.Gold,
+                    fontSize = 11.sp,
+                    cornerRadius = 12.dp,
+                    testTag = "ai_reset_pitch_tempo_btn"
+                )
             }
         }
 
@@ -238,7 +296,7 @@ fun AiMusicPitchTempoTab(
                 accent = AiStudioColors.Gold
             )
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Aktifkan Loop A–B", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Ulangi Bagian (A–B)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Switch(checked = loopEnabled, onCheckedChange = { onLoopChange(it, loopStartFrac, loopEndFrac, loopRepeats) })
             }
             RangeSlider(
@@ -292,16 +350,20 @@ fun AiMusicPitchTempoTab(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        PremiumButton(
+                            text = if (metronomeRunning) "Stop" else "Mulai",
                             onClick = onToggleMetronome,
-                            colors = ButtonDefaults.buttonColors(containerColor = if (metronomeRunning) AiStudioColors.Red else AiStudioColors.Green, contentColor = Color(0xFF040720)),
-                            modifier = Modifier.weight(1f).testTag("ai_metronome_toggle_btn")
-                        ) {
-                            Icon(if (metronomeRunning) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (metronomeRunning) "Stop" else "Mulai", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
+                            tier = if (metronomeRunning) PremiumButtonTier.DANGER else PremiumButtonTier.SUCCESS,
+                            leadingIcon = if (metronomeRunning) Icons.Default.Stop else Icons.Default.PlayArrow,
+                            accentColor = if (metronomeRunning) AiStudioColors.Red else AiStudioColors.Green,
+                            contentColor = if (metronomeRunning) Color.White else Color(0xFF040720),
+                            fontSize = 12.5.sp,
+                            cornerRadius = 12.dp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "ai_metronome_toggle_btn"
+                        )
+                        PremiumButton(
+                            text = "Ketuk",
                             onClick = {
                                 val now = System.currentTimeMillis()
                                 if (now - lastTapReset > 2500L) tapTimes.clear()
@@ -316,12 +378,15 @@ fun AiMusicPitchTempoTab(
                                     }
                                 }
                             },
-                            modifier = Modifier.testTag("ai_tap_tempo_btn")
-                        ) {
-                            Icon(Icons.Default.TouchApp, contentDescription = "Tap Tempo", tint = AiStudioColors.Gold)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Tap", color = Color.White)
-                        }
+                            tier = PremiumButtonTier.SECONDARY,
+                            leadingIcon = Icons.Default.TouchApp,
+                            accentColor = AiStudioColors.Gold,
+                            contentColor = Color.White,
+                            fontSize = 12.sp,
+                            cornerRadius = 12.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            testTag = "ai_tap_tempo_btn"
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(2, 3, 4, 5, 6).forEach { b ->
@@ -353,18 +418,29 @@ fun AiMusicPitchTempoTab(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onMetronomeBpmChange(detectedBpm.coerceIn(40f, 240f)) }, modifier = Modifier.weight(1f)) {
-                    Text("Sinkron BPM Lagu", fontSize = 12.sp, color = Color.White)
-                }
-                Button(
+                PremiumButton(
+                    text = "Ikut Tempo Lagu",
+                    onClick = { onMetronomeBpmChange(detectedBpm.coerceIn(40f, 240f)) },
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                PremiumButton(
+                    text = "Simpan Ketukan",
                     onClick = onExportClickTrack,
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Gold, contentColor = Color(0xFF040720)),
-                    modifier = Modifier.weight(1f).testTag("ai_export_click_btn")
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Click WAV", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.Download,
+                    accentColor = AiStudioColors.Gold,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 11.5.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f),
+                    testTag = "ai_export_click_btn"
+                )
             }
         }
     }

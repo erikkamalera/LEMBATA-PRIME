@@ -57,6 +57,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.material3.ripple
+import com.example.ui.components.premiumPressFx
 import com.example.media.StudioDraftSummary
 import com.example.media.formatStudioTimecode
 import java.text.SimpleDateFormat
@@ -136,13 +140,18 @@ internal fun VideoEditorProjectHubScreen(
                     fontSize = 10.5.sp
                 )
             }
+            val editorInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = onResumeActiveEditor,
+                interactionSource = editorInteraction,
                 color = CapCutPalette.TrackBg,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .padding(end = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(0.8.dp, CapCutPalette.Accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                    .premiumPressFx(editorInteraction, RoundedCornerShape(10.dp), accentGlow = CapCutPalette.Accent)
                     .testTag("ve_home_open_editor_btn")
             ) {
                 Text(
@@ -164,6 +173,7 @@ internal fun VideoEditorProjectHubScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // Signature Hero "+ Proyek Baru" Banner
+            val heroInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -174,7 +184,13 @@ internal fun VideoEditorProjectHubScreen(
                             colors = listOf(Color(0xFF00F2EA), Color(0xFF4BE6F7), Color(0xFFE9FFFF))
                         )
                     )
-                    .clickable(onClick = onCreateNewProject)
+                    .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                    .premiumPressFx(heroInteraction, RoundedCornerShape(20.dp), accentGlow = CapCutPalette.Accent, isDark = false)
+                    .clickable(
+                        interactionSource = heroInteraction,
+                        indication = ripple(color = CapCutPalette.AccentInk),
+                        onClick = onCreateNewProject
+                    )
                     .testTag("ve_home_new_project_btn"),
                 contentAlignment = Alignment.Center
             ) {
@@ -219,15 +235,20 @@ internal fun VideoEditorProjectHubScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 quickTools.forEach { tool ->
+                    val toolInteraction = remember(tool.label) { MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .width(66.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                if (tool.openRenderEngine) onOpenFullRenderEngine()
-                                else tool.section?.let(onOpenSection)
-                            }
+                            .clickable(
+                                interactionSource = toolInteraction,
+                                indication = ripple(),
+                                onClick = {
+                                    if (tool.openRenderEngine) onOpenFullRenderEngine()
+                                    else tool.section?.let(onOpenSection)
+                                }
+                            )
                             .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -237,7 +258,8 @@ internal fun VideoEditorProjectHubScreen(
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(CapCutPalette.Surface)
-                                .border(0.8.dp, tool.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                                .border(0.8.dp, tool.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .premiumPressFx(toolInteraction, RoundedCornerShape(14.dp), accentGlow = tool.accent),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -268,13 +290,17 @@ internal fun VideoEditorProjectHubScreen(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
+                val resumeInteraction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onResumeActiveEditor,
+                    interactionSource = resumeInteraction,
                     color = CapCutPalette.Surface,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
                         .border(1.dp, CapCutPalette.Accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .premiumPressFx(resumeInteraction, RoundedCornerShape(16.dp), accentGlow = CapCutPalette.Accent)
                         .testTag("ve_home_resume_card")
                 ) {
                     Row(
@@ -531,7 +557,7 @@ internal fun VideoEditorProjectHubScreen(
                 onClick = { onOpenSection(VideoStudioSection.AI_VIDEO) }
             )
             HubNavTab(
-                label = "Render",
+                label = "Hasil Jadi",
                 icon = Icons.Default.PlayArrow,
                 selected = false,
                 onClick = onOpenFullRenderEngine

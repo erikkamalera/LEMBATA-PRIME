@@ -25,20 +25,20 @@ enum class HarmonyStackPreset(
     val voices: List<HarmonyVoiceType>
 ) {
     DUET_THIRD(
-        title = "Duet 3rd",
+        title = "Duet 2 Suara",
         shortLabel = "+3 / -3",
         subtitle = "Seimbang kiri-kanan",
         voices = listOf(HarmonyVoiceType.HIGH_THIRD, HarmonyVoiceType.LOW_THIRD)
     ),
     TRIO_POP(
-        title = "Trio Pop",
+        title = "Trio 3 Suara",
         shortLabel = "+3 / -3 / +5",
         subtitle = "Reff lebar & penuh",
         voices = listOf(HarmonyVoiceType.HIGH_THIRD, HarmonyVoiceType.LOW_THIRD, HarmonyVoiceType.HIGH_FIFTH)
     ),
     CHOIR_WIDE(
-        title = "Choir 4 Suara",
-        shortLabel = "4 Voice",
+        title = "Paduan 4 Suara",
+        shortLabel = "4 Suara",
         subtitle = "Paduan suara studio",
         voices = listOf(
             HarmonyVoiceType.HIGH_THIRD,
@@ -48,8 +48,8 @@ enum class HarmonyStackPreset(
         )
     ),
     DOUBLE_WIDE(
-        title = "Double Lebar",
-        shortLabel = "Stereo L/R",
+        title = "Ganda Tebal",
+        shortLabel = "Kiri/Kanan",
         subtitle = "Penebal vokal studio",
         voices = listOf(HarmonyVoiceType.HIGH_THIRD, HarmonyVoiceType.LOW_THIRD)
     )

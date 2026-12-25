@@ -62,7 +62,11 @@ import com.example.media.HarmonyStackPreset
 import com.example.media.HarmonyVoiceType
 import com.example.media.MusicKeyDetectionResult
 import com.example.media.PitchNoteSegment
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.example.media.PitchScalePreset
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
+import com.example.ui.components.premiumPressFx
 import com.example.media.VocalHarmonyTrack
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -179,11 +183,17 @@ fun HarmonyCreateDialog(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (activeScale != detectedKey.scale) {
+                                val useKeyInt = remember { MutableInteractionSource() }
                                 Surface(
                                     onClick = { activeScale = detectedKey.scale },
+                                    interactionSource = useKeyInt,
                                     color = HmLead.copy(alpha = 0.22f),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .premiumPressFx(useKeyInt, RoundedCornerShape(8.dp), accentGlow = HmLead, isDark = true)
+                                        .border(0.75.dp, HmLead.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                                 ) {
                                     Text(
                                         "Pakai ${detectedKey.scale.label}",
@@ -194,11 +204,17 @@ fun HarmonyCreateDialog(
                                     )
                                 }
                             }
+                            val changeKeyInt = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = { showKeyPicker = !showKeyPicker },
+                                interactionSource = changeKeyInt,
                                 color = HmCard,
                                 shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .premiumPressFx(changeKeyInt, RoundedCornerShape(8.dp), accentGlow = HmLead, isDark = true)
+                                    .border(0.75.dp, HmLead.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                             ) {
                                 Text(
                                     if (showKeyPicker) "Tutup" else "Ubah",
@@ -239,15 +255,18 @@ fun HarmonyCreateDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val highSelected = chooseHigh
+                    val highInteraction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = {
                             chooseHigh = true
                             activeType = HarmonyVoiceType.HIGH_THIRD
                         },
+                        interactionSource = highInteraction,
                         color = if (highSelected) HmHigh.copy(alpha = 0.22f) else HmCard,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
+                            .premiumPressFx(highInteraction, RoundedCornerShape(12.dp), accentGlow = if (highSelected) HmHigh else null, isDark = true)
                             .border(1.5.dp, if (highSelected) HmHigh else Color.Transparent, RoundedCornerShape(12.dp))
                             .minimumInteractiveComponentSize()
                             .testTag("harmony_dir_high_btn")
@@ -263,15 +282,18 @@ fun HarmonyCreateDialog(
                         }
                     }
                     val lowSelected = !chooseHigh
+                    val lowInteraction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = {
                             chooseHigh = false
                             activeType = HarmonyVoiceType.LOW_THIRD
                         },
+                        interactionSource = lowInteraction,
                         color = if (lowSelected) HmLow.copy(alpha = 0.22f) else HmCard,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
+                            .premiumPressFx(lowInteraction, RoundedCornerShape(12.dp), accentGlow = if (lowSelected) HmLow else null, isDark = true)
                             .border(1.5.dp, if (lowSelected) HmLow else Color.Transparent, RoundedCornerShape(12.dp))
                             .minimumInteractiveComponentSize()
                             .testTag("harmony_dir_low_btn")
@@ -293,14 +315,18 @@ fun HarmonyCreateDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     options.forEach { vt ->
                         val isSel = activeType == vt
+                        val vtInt = remember(vt) { MutableInteractionSource() }
                         Surface(
                             onClick = { activeType = vt },
+                            interactionSource = vtInt,
                             color = if (isSel) accent.copy(alpha = 0.16f) else HmCard,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, if (isSel) accent else Color.Transparent, RoundedCornerShape(10.dp))
                                 .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, if (isSel) accent else Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                                .premiumPressFx(vtInt, RoundedCornerShape(10.dp), accentGlow = if (isSel) accent else null)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -372,13 +398,17 @@ fun HarmonyCreateDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         HarmonyStackPreset.entries.forEach { preset ->
+                            val presetInt = remember(preset) { MutableInteractionSource() }
                             Surface(
                                 onClick = { onCreatePreset(preset, activeScale, useChordSmart) },
+                                interactionSource = presetInt,
                                 color = HmGold.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
-                                    .border(0.9.dp, HmGold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                                     .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(0.9.dp, HmGold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .premiumPressFx(presetInt, RoundedCornerShape(10.dp), accentGlow = HmGold)
                                     .testTag("harmony_preset_${preset.name.lowercase()}")
                             ) {
                                 Column(
@@ -402,22 +432,28 @@ fun HarmonyCreateDialog(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    PremiumButton(
+                        text = "Batal",
                         onClick = onDismiss,
-                        modifier = Modifier.weight(0.9f).height(48.dp)
-                    ) {
-                        Text("Batal", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Button(
+                        tier = PremiumButtonTier.SECONDARY,
+                        contentColor = Color.White,
+                        fontSize = 12.sp,
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.weight(0.9f)
+                    )
+                    PremiumButton(
+                        text = "Buat Track Harmony",
                         onClick = { onCreate(activeType, activeScale, useChordSmart) },
                         enabled = existingCount < 4,
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
-                        modifier = Modifier.weight(1.4f).height(48.dp).testTag("harmony_confirm_create_btn")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Buat Track Harmony", fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    }
+                        tier = PremiumButtonTier.PRIMARY,
+                        leadingIcon = Icons.Default.Add,
+                        accentColor = accent,
+                        contentColor = Color.Black,
+                        fontSize = 12.sp,
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.weight(1.4f),
+                        testTag = "harmony_confirm_create_btn"
+                    )
                 }
             }
         }
@@ -496,6 +532,10 @@ fun HarmonyTracksPanel(
     onUpdateTrack: (String, (VocalHarmonyTrack) -> VocalHarmonyTrack) -> Unit = { _, _ -> },
     onTransposeTrack: (String, Int) -> Unit = { _, _ -> },
     onReharmonizeChord: (String) -> Unit = {},
+    onApplyCharacterPreset: (String) -> Unit = {},
+    onAutoSpreadPan: () -> Unit = {},
+    onSelectLead: () -> Unit = {},
+    onToggleMuteAll: () -> Unit = {},
     hasKaraoke: Boolean = false
 ) {
     var expandedTrackId by remember { mutableStateOf<String?>(null) }
@@ -520,29 +560,95 @@ fun HarmonyTracksPanel(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.5.sp
                     )
+                    val activeCount = harmonyTracks.count { !it.isMuted }
                     Text(
-                        "Ketuk track untuk mengedit nada harmony secara manual",
+                        "$activeCount aktif • Ketuk track untuk edit nada manual",
                         color = HmMuted,
                         fontSize = 10.sp
                     )
                 }
-                if (harmonyTracks.size < 4) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val allMuted = harmonyTracks.isNotEmpty() && harmonyTracks.all { it.isMuted }
+                    val muteAllInt = remember { MutableInteractionSource() }
                     Surface(
-                        onClick = onOpenAddDialog,
-                        color = HmGold.copy(alpha = 0.16f),
+                        onClick = onToggleMuteAll,
+                        interactionSource = muteAllInt,
+                        color = if (allMuted) HmDanger.copy(alpha = 0.20f) else HmCard,
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("harmony_add_more_btn")
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(
+                                0.75.dp,
+                                if (allMuted) HmDanger.copy(alpha = 0.65f) else HmLead.copy(alpha = 0.35f),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .premiumPressFx(muteAllInt, RoundedCornerShape(8.dp), accentGlow = if (allMuted) HmDanger else HmLead, isDark = true)
+                            .testTag("harmony_mute_all_btn")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Tambah harmony", tint = HmGold, modifier = Modifier.size(14.dp))
-                            Text("Tambah", color = HmGold, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                            Icon(
+                                if (allMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (allMuted) "Aktifkan semua harmony" else "Bisukan semua harmony",
+                                tint = if (allMuted) HmDanger else HmLead,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                if (allMuted) "Aktifkan" else "Bisu A/B",
+                                color = if (allMuted) HmDanger else HmLead,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+                    if (harmonyTracks.size < 4) {
+                        val addMoreInt = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = onOpenAddDialog,
+                            interactionSource = addMoreInt,
+                            color = HmGold.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(0.75.dp, HmGold.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .premiumPressFx(addMoreInt, RoundedCornerShape(8.dp), accentGlow = HmGold)
+                                .testTag("harmony_add_more_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Tambah harmony", tint = HmGold, modifier = Modifier.size(14.dp))
+                                Text("Tambah", color = HmGold, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                            }
                         }
                     }
                 }
+            }
+
+            // Direct Link back to Lead Vocal Pitch Correction whenever editing harmony
+            if (editingHarmonyId != null) {
+                PremiumButton(
+                    text = "Kembali ke Pitch Correction (Vokal Utama)",
+                    onClick = onSelectLead,
+                    tier = PremiumButtonTier.SECONDARY,
+                    leadingIcon = Icons.Default.Edit,
+                    accentColor = HmLead,
+                    contentColor = HmLead,
+                    fontSize = 11.sp,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "harmony_back_to_pitch_btn"
+                )
             }
 
             // Quick batch actions: Re-detect key from music & sync all harmonies to current scale
@@ -550,14 +656,18 @@ fun HarmonyTracksPanel(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val redetectInt = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onRedetectKey,
+                    interactionSource = redetectInt,
                     color = HmLead.copy(alpha = 0.12f),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .border(0.75.dp, HmLead.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                         .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(0.75.dp, HmLead.copy(alpha = 0.42f), RoundedCornerShape(8.dp))
+                        .premiumPressFx(redetectInt, RoundedCornerShape(8.dp), accentGlow = HmLead)
                         .testTag("harmony_redetect_key_btn")
                 ) {
                     Row(
@@ -570,14 +680,18 @@ fun HarmonyTracksPanel(
                         Text("Deteksi Ulang Kunci", color = HmLead, fontSize = 9.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
                     }
                 }
+                val syncAllInt = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onSyncAllKeys,
+                    interactionSource = syncAllInt,
                     color = HmGold.copy(alpha = 0.12f),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .border(0.75.dp, HmGold.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                         .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(0.75.dp, HmGold.copy(alpha = 0.42f), RoundedCornerShape(8.dp))
+                        .premiumPressFx(syncAllInt, RoundedCornerShape(8.dp), accentGlow = HmGold)
                         .testTag("harmony_sync_all_btn")
                 ) {
                     Row(
@@ -589,6 +703,63 @@ fun HarmonyTracksPanel(
                         Spacer(Modifier.width(4.dp))
                         Text("Selaraskan Semua", color = HmGold, fontSize = 9.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
                     }
+                }
+            }
+
+            // 1-Tap Harmony Character Presets & Symmetric Stereo Spread
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    "HALUS" to "Halus",
+                    "POP_STEREO" to "Pop Stereo",
+                    "PADUAN" to "Paduan",
+                    "REFF_TEBAL" to "Reff Tebal"
+                ).forEach { (id, lbl) ->
+                    val charInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = { onApplyCharacterPreset(id) },
+                        interactionSource = charInteraction,
+                        color = HmCard,
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .premiumPressFx(charInteraction, RoundedCornerShape(7.dp), accentGlow = HmGold, isDark = true)
+                            .border(0.75.dp, HmGold.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
+                            .testTag("harmony_char_${id.lowercase()}")
+                    ) {
+                        Text(
+                            text = lbl,
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+                val spreadInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = onAutoSpreadPan,
+                    interactionSource = spreadInteraction,
+                    color = HmLead.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .premiumPressFx(spreadInteraction, RoundedCornerShape(7.dp), accentGlow = HmLead, isDark = true)
+                        .border(0.75.dp, HmLead.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                        .testTag("harmony_auto_spread_btn")
+                ) {
+                    Text(
+                        text = "Sebar L/R",
+                        color = HmLead,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
                 }
             }
 
@@ -655,6 +826,18 @@ fun HarmonyTracksPanel(
                                                     .padding(horizontal = 4.dp, vertical = 1.dp)
                                             )
                                         }
+                                        if (track.mutedNoteIds.isNotEmpty()) {
+                                            Text(
+                                                "${track.mutedNoteIds.size} BISU",
+                                                color = HmDanger,
+                                                fontSize = 7.5.sp,
+                                                fontWeight = FontWeight.Black,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(HmDanger.copy(alpha = 0.16f))
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                            )
+                                        }
                                     }
                                     val editedLbl = if (track.isManuallyEdited) " • Manual" else " • Auto"
                                     val voicedIntervals = leadSegments.filter { it.isVoiced && !it.isMuted }.map { s ->
@@ -674,12 +857,15 @@ fun HarmonyTracksPanel(
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                val soloTrackInteraction = remember { MutableInteractionSource() }
                                 Surface(
                                     onClick = { onToggleSolo(track.id) },
+                                    interactionSource = soloTrackInteraction,
                                     color = if (isSolo) HmGold else Color.Transparent,
                                     shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
+                                        .premiumPressFx(soloTrackInteraction, RoundedCornerShape(6.dp), accentGlow = if (isSolo) HmGold else null, isDark = true)
                                         .border(1.dp, if (isSolo) HmGold else HmMuted.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
                                 ) {
                                     Text(
@@ -732,11 +918,15 @@ fun HarmonyTracksPanel(
                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                 listOf(-0.55f to "L", 0f to "C", 0.55f to "R").forEach { (p, lbl) ->
                                     val pSel = abs(track.pan - p) < 0.12f
+                                    val panInteraction = remember { MutableInteractionSource() }
                                     Surface(
                                         onClick = { onPanChange(track.id, p) },
+                                        interactionSource = panInteraction,
                                         color = if (pSel) col else HmPanel,
                                         shape = RoundedCornerShape(6.dp),
-                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .premiumPressFx(panInteraction, RoundedCornerShape(6.dp), accentGlow = if (pSel) col else null, isDark = true)
                                     ) {
                                         Text(
                                             lbl,
@@ -757,11 +947,14 @@ fun HarmonyTracksPanel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val isFxOpen = expandedTrackId == track.id
+                            val fxInteraction = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = { expandedTrackId = if (isFxOpen) null else track.id },
+                                interactionSource = fxInteraction,
                                 color = if (isFxOpen) HmGold.copy(alpha = 0.22f) else HmPanel,
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
+                                    .premiumPressFx(fxInteraction, RoundedCornerShape(8.dp), accentGlow = if (isFxOpen) HmGold else null, isDark = true)
                                     .border(0.75.dp, if (isFxOpen) HmGold else Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
                                     .minimumInteractiveComponentSize()
                                     .testTag("harmony_fx_toggle_${track.id}")
@@ -774,11 +967,16 @@ fun HarmonyTracksPanel(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                 )
                             }
+                            val editInteraction = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = { onEditTrack(track.id) },
+                                interactionSource = editInteraction,
                                 color = if (isEditing) col else col.copy(alpha = 0.16f),
                                 shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .premiumPressFx(editInteraction, RoundedCornerShape(8.dp), accentGlow = col, isDark = true)
+                                    .border(0.75.dp, if (isEditing) Color.White.copy(alpha = 0.45f) else col.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -809,46 +1007,110 @@ fun HarmonyTracksPanel(
                                     modifier = Modifier.padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Text(
-                                        if (track.isChordAware) "KARAKTER STUDIO • MODE CHORD PINTAR" else "KARAKTER STUDIO • MODE DIATONIS",
-                                        color = col,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 0.4.sp
-                                    )
+                                    val fxModified = abs(track.formantShift) > 0.05f ||
+                                        abs(track.humanize - 0.45f) > 0.02f ||
+                                        abs(track.warmth - 0.38f) > 0.02f ||
+                                        abs(track.reverbSend - 0.22f) > 0.02f
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            if (track.isChordAware) "KARAKTER STUDIO • MODE CHORD PINTAR" else "KARAKTER STUDIO • MODE DIATONIS",
+                                            color = col,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            letterSpacing = 0.4.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (fxModified) {
+                                            val resetFxInt = remember(track.id) { MutableInteractionSource() }
+                                            Surface(
+                                                onClick = {
+                                                    onUpdateTrack(track.id) {
+                                                        it.copy(
+                                                            formantShift = 0f,
+                                                            humanize = 0.45f,
+                                                            warmth = 0.38f,
+                                                            reverbSend = 0.22f
+                                                        )
+                                                    }
+                                                },
+                                                interactionSource = resetFxInt,
+                                                color = HmCard,
+                                                shape = RoundedCornerShape(7.dp),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .border(0.75.dp, col.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                                                    .premiumPressFx(resetFxInt, RoundedCornerShape(7.dp), accentGlow = col)
+                                                    .testTag("harmony_reset_fx_${track.id}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Refresh, contentDescription = "Reset karakter", tint = col, modifier = Modifier.size(11.dp))
+                                                    Text("Reset FX", color = col, fontSize = 8.5.sp, fontWeight = FontWeight.Black)
+                                                }
+                                            }
+                                        }
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
+                                        val octDownInt = remember(track.id) { MutableInteractionSource() }
                                         Surface(
                                             onClick = { onTransposeTrack(track.id, -12) },
+                                            interactionSource = octDownInt,
                                             color = HmCard,
                                             shape = RoundedCornerShape(7.dp),
-                                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+                                                .premiumPressFx(octDownInt, RoundedCornerShape(7.dp), accentGlow = col)
                                         ) {
                                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)) {
                                                 Text("-1 Okt", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
+                                        val octUpInt = remember(track.id) { MutableInteractionSource() }
                                         Surface(
                                             onClick = { onTransposeTrack(track.id, 12) },
+                                            interactionSource = octUpInt,
                                             color = HmCard,
                                             shape = RoundedCornerShape(7.dp),
-                                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+                                                .premiumPressFx(octUpInt, RoundedCornerShape(7.dp), accentGlow = col)
                                         ) {
                                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)) {
                                                 Text("+1 Okt", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                         if (hasKaraoke) {
+                                            val chordSmartInt = remember(track.id) { MutableInteractionSource() }
                                             Surface(
                                                 onClick = { onReharmonizeChord(track.id) },
+                                                interactionSource = chordSmartInt,
                                                 color = HmLead.copy(alpha = 0.16f),
                                                 shape = RoundedCornerShape(7.dp),
                                                 modifier = Modifier
                                                     .weight(1.35f)
-                                                    .border(0.75.dp, HmLead.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
                                                     .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .border(0.75.dp, HmLead.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
+                                                    .premiumPressFx(chordSmartInt, RoundedCornerShape(7.dp), accentGlow = HmLead)
                                             ) {
                                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 7.dp, vertical = 7.dp)) {
                                                     Text("Chord Pintar", color = HmLead, fontSize = 9.5.sp, fontWeight = FontWeight.Black)

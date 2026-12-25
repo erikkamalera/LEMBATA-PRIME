@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +66,8 @@ import com.example.ui.screens.aimusic.StudioInfoBanner
 import com.example.ui.screens.aimusic.StudioLabeledSlider
 import com.example.ui.screens.aimusic.StudioPillButton
 import com.example.ui.screens.aimusic.StudioSectionHeader
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -96,28 +99,41 @@ fun VideoTimelineTab(
                 accent = AiStudioColors.Cyan
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onNewProject, modifier = Modifier.weight(1f).testTag("ve_new_project_btn")) {
-                    Text("Proyek Baru", color = Color.White, fontSize = 12.sp)
-                }
-                Button(
+                PremiumButton(
+                    text = "Proyek Baru",
+                    onClick = onNewProject,
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ve_new_project_btn"
+                )
+                PremiumButton(
+                    text = "Tambah Klip",
                     onClick = onAddClip,
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                    modifier = Modifier.weight(1f).testTag("ve_add_clip_btn")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Tambah Klip", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.Add,
+                    accentColor = AiStudioColors.Cyan,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ve_add_clip_btn"
+                )
             }
-            Button(
+            PremiumButton(
+                text = "Buka Canvas Timeline & Ekspor Video (ExoPlayer/Media3)",
                 onClick = onOpenFullEngine,
-                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Magenta),
-                modifier = Modifier.fillMaxWidth().testTag("ve_open_full_engine_btn")
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Buka Canvas Timeline & Ekspor Video (ExoPlayer/Media3)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
+                tier = PremiumButtonTier.PRIMARY,
+                leadingIcon = Icons.Default.PlayArrow,
+                accentColor = AiStudioColors.Magenta,
+                contentColor = Color.White,
+                fontSize = 12.sp,
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ve_open_full_engine_btn"
+            )
 
             // Multi-track strip overview
             if (state.clips.isEmpty()) {
@@ -172,24 +188,57 @@ fun VideoTimelineTab(
             StudioCard(accent = AiStudioColors.Magenta) {
                 StudioSectionHeader("Aksi Klip: ${active.name}", accent = AiStudioColors.Magenta)
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onSplitClip) {
-                        Icon(Icons.Default.ContentCut, contentDescription = null, tint = Color.White)
-                        Spacer(Modifier.width(4.dp)); Text("Split", color = Color.White, fontSize = 12.sp)
-                    }
-                    OutlinedButton(onClick = onDuplicateClip) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, tint = Color.White)
-                        Spacer(Modifier.width(4.dp)); Text("Duplicate", color = Color.White, fontSize = 12.sp)
-                    }
-                    OutlinedButton(onClick = onReplaceClip) {
-                        Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = Color.White)
-                        Spacer(Modifier.width(4.dp)); Text("Replace", color = Color.White, fontSize = 12.sp)
-                    }
-                    OutlinedButton(onClick = onFreezeClip) {
-                        Text("Freeze", color = AiStudioColors.Cyan, fontSize = 12.sp)
-                    }
-                    OutlinedButton(onClick = onDeleteClip) {
-                        Icon(Icons.Default.Delete, contentDescription = "Hapus klip", tint = AiStudioColors.Red)
-                    }
+                    PremiumButton(
+                        text = "Potong",
+                        onClick = onSplitClip,
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = Icons.Default.ContentCut,
+                        contentColor = Color.White,
+                        fontSize = 11.5.sp,
+                        cornerRadius = 11.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                    PremiumButton(
+                        text = "Gandakan",
+                        onClick = onDuplicateClip,
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = Icons.Default.ContentCopy,
+                        contentColor = Color.White,
+                        fontSize = 11.5.sp,
+                        cornerRadius = 11.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                    PremiumButton(
+                        text = "Ganti",
+                        onClick = onReplaceClip,
+                        tier = PremiumButtonTier.SECONDARY,
+                        leadingIcon = Icons.Default.SwapHoriz,
+                        contentColor = Color.White,
+                        fontSize = 11.5.sp,
+                        cornerRadius = 11.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                    PremiumButton(
+                        text = "Bekukan",
+                        onClick = onFreezeClip,
+                        tier = PremiumButtonTier.SECONDARY,
+                        accentColor = AiStudioColors.Cyan,
+                        contentColor = AiStudioColors.Cyan,
+                        fontSize = 11.5.sp,
+                        cornerRadius = 11.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                    PremiumButton(
+                        text = "Hapus",
+                        onClick = onDeleteClip,
+                        tier = PremiumButtonTier.DANGER,
+                        leadingIcon = Icons.Default.Delete,
+                        accentColor = AiStudioColors.Red,
+                        contentColor = Color.White,
+                        fontSize = 11.5.sp,
+                        cornerRadius = 11.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    )
                 }
 
                 // Trim (strictly guarded so start <= end on every frame)
@@ -224,13 +273,13 @@ fun VideoTimelineTab(
                 }
 
                 // Mask & Blend
-                Text("Mask Shape", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
+                Text("Bentuk Potongan", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MaskShape.entries.forEach { m ->
                         StudioPillButton(m.label, active.maskShape == m, AiStudioColors.Gold) { onUpdateClip { it.copy(maskShape = m) } }
                     }
                 }
-                Text("Blend Mode", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
+                Text("Paduan Gambar", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BlendModePreset.entries.forEach { b ->
                         StudioPillButton(b.label, active.blendMode == b, AiStudioColors.Blue) { onUpdateClip { it.copy(blendMode = b) } }
@@ -239,7 +288,7 @@ fun VideoTimelineTab(
 
                 // Chroma Key
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Chroma Key (Green Screen)", color = Color.White, fontSize = 12.sp)
+                    Text("Hapus Latar Hijau", color = Color.White, fontSize = 12.sp)
                     Switch(checked = active.chromaKeyEnabled, onCheckedChange = { en -> onUpdateClip { it.copy(chromaKeyEnabled = en) } })
                 }
                 if (active.chromaKeyEnabled) {
@@ -282,23 +331,34 @@ fun VideoAiAutomationTab(
 
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader("AutoCut, Auto Reframe & Clip Generator", subtitle = "Otomatisasi lokal di perangkat", accent = AiStudioColors.Cyan, badge = "LOKAL")
-            Button(
+            PremiumButton(
+                text = "AutoCut Sinkron Musik (${if (state.detectedBpm > 0) "${state.detectedBpm.roundToInt()} BPM" else "4 ketukan/klip"})",
                 onClick = onRunAutoCutBeat,
                 enabled = state.clips.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_autocut_btn")
-            ) {
-                Text("AutoCut Sinkron Musik (${if (state.detectedBpm > 0) "${state.detectedBpm.roundToInt()} BPM" else "4 ketukan/klip"})", fontWeight = FontWeight.Bold)
-            }
+                tier = PremiumButtonTier.PRIMARY,
+                accentColor = AiStudioColors.Cyan,
+                contentColor = Color(0xFF040720),
+                fontSize = 12.5.sp,
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ve_autocut_btn"
+            )
             Text("AI Auto Reframe Cepat:", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(EditorAspectRatio.TIKTOK_9_16, EditorAspectRatio.YOUTUBE_16_9, EditorAspectRatio.INSTAGRAM_1_1, EditorAspectRatio.PORTRAIT_4_5).forEach { r ->
                     StudioPillButton("Reframe ${r.label}", state.ratio == r, AiStudioColors.Gold) { onAutoReframe(r) }
                 }
             }
-            OutlinedButton(onClick = onGenerateShortClipCut, enabled = state.clips.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Buat Highlight Klip Pendek (≤15 detik)", color = Color.White)
-            }
+            PremiumButton(
+                text = "Buat Highlight Klip Pendek (≤15 detik)",
+                onClick = onGenerateShortClipCut,
+                enabled = state.clips.isNotEmpty(),
+                tier = PremiumButtonTier.SECONDARY,
+                contentColor = Color.White,
+                fontSize = 12.sp,
+                cornerRadius = 12.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         StudioCard(accent = AiStudioColors.Magenta) {
@@ -321,7 +381,7 @@ fun VideoAiAutomationTab(
                         Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(desc, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
                     }
-                    Text("Cloud", color = AiStudioColors.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("Online", color = AiStudioColors.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -350,24 +410,39 @@ fun VideoAudioMusicTab(
                 accent = AiStudioColors.Green
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PremiumButton(
+                    text = "Tambah Musik",
                     onClick = onAddMusic,
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Green, contentColor = Color(0xFF040720)),
-                    modifier = Modifier.weight(1f).testTag("ve_add_music_btn")
-                ) {
-                    Icon(Icons.Default.MusicNote, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add Music", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                OutlinedButton(onClick = onExtractAudio, modifier = Modifier.weight(1f)) {
-                    Text("Extract Audio", color = Color.White, fontSize = 12.sp)
-                }
+                    tier = PremiumButtonTier.SUCCESS,
+                    leadingIcon = Icons.Default.MusicNote,
+                    accentColor = AiStudioColors.Green,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ve_add_music_btn"
+                )
+                PremiumButton(
+                    text = "Ambil Audio",
+                    onClick = onExtractAudio,
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f)
+                )
             }
-            OutlinedButton(onClick = onOpenVoiceover, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.RecordVoiceOver, contentDescription = null, tint = AiStudioColors.Cyan)
-                Spacer(Modifier.width(6.dp))
-                Text("Rekam Voiceover / Vocal Isolation", color = Color.White, fontSize = 12.sp)
-            }
+            PremiumButton(
+                text = "Rekam Suara / Pisah Vokal",
+                onClick = onOpenVoiceover,
+                tier = PremiumButtonTier.SECONDARY,
+                leadingIcon = Icons.Default.RecordVoiceOver,
+                accentColor = AiStudioColors.Cyan,
+                contentColor = Color.White,
+                fontSize = 12.sp,
+                cornerRadius = 12.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             StudioLabeledSlider("Volume Audio", "${(state.audioVolume * 100).toInt()}%", state.audioVolume, 0f..1.5f, AiStudioColors.Green, { v -> onUpdateState { it.copy(audioVolume = v) } })
             StudioLabeledSlider("Fade In", "${state.audioFadeInMs} ms", state.audioFadeInMs.toFloat(), 0f..5000f, AiStudioColors.Cyan, { f -> onUpdateState { it.copy(audioFadeInMs = f.roundToInt().toLong()) } })
@@ -375,14 +450,14 @@ fun VideoAudioMusicTab(
             StudioLabeledSlider("Noise Reduction", "${(state.noiseReduction * 100).toInt()}%", state.noiseReduction, 0f..1f, AiStudioColors.Amber, { n -> onUpdateState { it.copy(noiseReduction = n) } })
             StudioLabeledSlider("Voice Enhancement", "${(state.voiceEnhance * 100).toInt()}%", state.voiceEnhance, 0f..1f, AiStudioColors.Magenta, { e -> onUpdateState { it.copy(voiceEnhance = e) } })
 
-            Text("Voice Changer Preset", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
+            Text("Pengubah Suara", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VoiceChangerPreset.entries.forEach { vc ->
                     StudioPillButton(vc.label, state.voiceChanger == vc, AiStudioColors.Magenta) { onUpdateState { it.copy(voiceChanger = vc) } }
                 }
             }
 
-            Text("Sound Effects (Generator SFX Nyata)", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
+            Text("Efek Suara", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EditorSfxPreset.entries.forEach { sfx ->
                     StudioPillButton(sfx.label, false, AiStudioColors.Gold) { onApplySfx(sfx) }
@@ -394,16 +469,20 @@ fun VideoAudioMusicTab(
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader("Beat Detection & Beat Sync", accent = AiStudioColors.Cyan, badge = if (state.detectedBpm > 0) "${state.detectedBpm.roundToInt()} BPM" else "-")
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
+                PremiumButton(
+                    text = if (isDetectingBeat) "Mendeteksi..." else "Deteksi BPM",
                     onClick = onDetectBeat,
                     enabled = state.audioTitle.isNotBlank() && !isDetectingBeat,
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                    modifier = Modifier.weight(1f).testTag("ve_detect_beat_btn")
-                ) {
-                    Icon(Icons.Default.GraphicEq, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isDetectingBeat) "Mendeteksi..." else "Deteksi BPM", fontWeight = FontWeight.Bold)
-                }
+                    isLoading = isDetectingBeat,
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.GraphicEq,
+                    accentColor = AiStudioColors.Cyan,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 12.5.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.weight(1f),
+                    testTag = "ve_detect_beat_btn"
+                )
                 Switch(checked = state.beatSyncEnabled, onCheckedChange = { en -> onUpdateState { it.copy(beatSyncEnabled = en) } })
             }
             Text("Beat Sync menyelaraskan potongan AutoCut dengan tempo musik yang terdeteksi.", fontSize = 11.sp, color = Color.White.copy(alpha = 0.65f))
@@ -419,13 +498,17 @@ fun VideoAudioMusicTab(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
-            Button(
+            PremiumButton(
+                text = "Bacakan Teks (Suara)",
                 onClick = { if (ttsText.isNotBlank()) onSpeakTts(ttsText.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Blue, contentColor = Color(0xFF040720)),
-                modifier = Modifier.fillMaxWidth().testTag("ve_tts_speak_btn")
-            ) {
-                Text("Putar Narasi Text to Speech", fontWeight = FontWeight.Bold)
-            }
+                tier = PremiumButtonTier.PRIMARY,
+                accentColor = AiStudioColors.Blue,
+                contentColor = Color(0xFF040720),
+                fontSize = 12.5.sp,
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ve_tts_speak_btn"
+            )
         }
 
         StudioInfoBanner(
@@ -492,35 +575,63 @@ fun VideoTextLyricsTab(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PremiumButton(
+                    text = "Tambah Teks",
                     onClick = {
                         if (inputText.isNotBlank()) {
                             onAddText(inputText.trim(), selectedTemplate, selectedAnim, selectedEffect, karaokeMode)
                             inputText = ""
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Magenta),
-                    modifier = Modifier.weight(1f).testTag("ve_add_text_btn")
-                ) { Text("Add Text", fontWeight = FontWeight.Bold) }
-                OutlinedButton(
+                    tier = PremiumButtonTier.PRIMARY,
+                    accentColor = AiStudioColors.Magenta,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f),
+                    testTag = "ve_add_text_btn"
+                )
+                PremiumButton(
+                    text = "Subtitle Otomatis",
                     onClick = {
                         if (inputText.isNotBlank()) {
                             onAutoCaptionFromScript(inputText)
                             inputText = ""
                         }
                     },
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f)
-                ) { Text("Auto Caption", color = Color.White, fontSize = 12.sp) }
+                )
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onImportFont, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.UploadFile, contentDescription = null, tint = AiStudioColors.Gold)
-                    Spacer(Modifier.width(4.dp)); Text("Font (.ttf)", color = Color.White, fontSize = 12.sp)
-                }
-                OutlinedButton(onClick = onImportSrt, modifier = Modifier.weight(1f)) {
-                    Text("Impor SRT/LRC", color = Color.White, fontSize = 12.sp)
-                }
+                PremiumButton(
+                    text = "Font (.ttf)",
+                    onClick = onImportFont,
+                    tier = PremiumButtonTier.SECONDARY,
+                    leadingIcon = Icons.Default.UploadFile,
+                    accentColor = AiStudioColors.Gold,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                PremiumButton(
+                    text = "Impor Lirik/Sub",
+                    onClick = onImportSrt,
+                    tier = PremiumButtonTier.SECONDARY,
+                    contentColor = Color.White,
+                    fontSize = 11.5.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f)
+                )
             }
             if (state.texts.isNotEmpty()) {
                 state.texts.forEach { t ->
@@ -562,25 +673,24 @@ fun VideoTextLyricsTab(
                     StudioPillButton(lang, targetLang == lang, AiStudioColors.Cyan) { targetLang = lang }
                 }
             }
-            Button(
+            val isTranslating = translateState is AiTranslateUiState.Loading
+            PremiumButton(
+                text = if (isTranslating) "Menerjemahkan..." else "Terjemahkan ${state.texts.size} Baris ke $targetLang",
                 onClick = {
                     val lines = state.texts.map { it.text }.filter { it.isNotBlank() }
                     aiViewModel.translateSubtitleLines(lines, targetLang)
                 },
-                enabled = state.texts.isNotEmpty() && translateState !is AiTranslateUiState.Loading,
-                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_ai_translate_btn")
-            ) {
-                if (translateState is AiTranslateUiState.Loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color(0xFF040720), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Menerjemahkan...", fontWeight = FontWeight.Bold)
-                } else {
-                    Icon(Icons.Default.Translate, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Terjemahkan ${state.texts.size} Baris ke $targetLang", fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
+                enabled = state.texts.isNotEmpty() && !isTranslating,
+                isLoading = isTranslating,
+                tier = PremiumButtonTier.PRIMARY,
+                leadingIcon = Icons.Default.Translate,
+                accentColor = AiStudioColors.Cyan,
+                contentColor = Color(0xFF040720),
+                fontSize = 12.5.sp,
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ve_ai_translate_btn"
+            )
             when (val tr = translateState) {
                 is AiTranslateUiState.Error -> Text(tr.message, color = AiStudioColors.Red, fontSize = 12.sp)
                 is AiTranslateUiState.Success -> {
@@ -596,16 +706,20 @@ fun VideoTextLyricsTab(
                             Text("• $line", color = Color.White, fontSize = 12.sp)
                         }
                         Spacer(Modifier.height(4.dp))
-                        Button(
+                        PremiumButton(
+                            text = "Ganti Subtitle di Timeline",
                             onClick = {
                                 onApplyTranslatedSubtitles(tr.lines)
                                 aiViewModel.clearTranslateState()
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Green, contentColor = Color(0xFF040720)),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_ai_apply_translate_btn")
-                        ) {
-                            Text("Ganti Subtitle di Timeline", fontWeight = FontWeight.Bold)
-                        }
+                            tier = PremiumButtonTier.SUCCESS,
+                            accentColor = AiStudioColors.Green,
+                            contentColor = Color(0xFF040720),
+                            fontSize = 12.5.sp,
+                            cornerRadius = 12.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "ve_ai_apply_translate_btn"
+                        )
                     }
                 }
                 else -> Unit

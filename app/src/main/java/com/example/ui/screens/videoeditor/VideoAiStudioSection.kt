@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,6 +74,8 @@ import com.example.ui.screens.aimusic.AiStudioColors
 import com.example.ui.screens.aimusic.StudioCard
 import com.example.ui.screens.aimusic.StudioInfoBanner
 import com.example.ui.screens.aimusic.StudioPillButton
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import com.example.ui.screens.aimusic.StudioSectionHeader
 import kotlin.math.roundToInt
 
@@ -157,20 +160,21 @@ fun VideoAiStudioSection(
                 StudioPillButton("$cnt klip", sceneCount == cnt, AiStudioColors.Gold) { sceneCount = cnt }
             }
         }
-        Button(
+        val isPlanBusy = planState is AiPlanUiState.Loading || planState is AiPlanUiState.Streaming
+        PremiumButton(
+            text = if (isPlanBusy) "Menyusun Storyboard AI..." else "Buat Hook, Skrip & Storyboard AI",
             onClick = { viewModel.generateStoryboardPlan(topic, selectedStyle, sceneCount, activeRatio) },
-            enabled = planState !is AiPlanUiState.Loading && planState !is AiPlanUiState.Streaming,
-            colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_ai_plan_btn")
-        ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (planState is AiPlanUiState.Loading || planState is AiPlanUiState.Streaming) "Menyusun Storyboard AI..."
-                else "Buat Hook, Skrip & Storyboard AI",
-                fontWeight = FontWeight.Bold
-            )
-        }
+            enabled = !isPlanBusy,
+            isLoading = isPlanBusy,
+            tier = PremiumButtonTier.PRIMARY,
+            leadingIcon = Icons.Default.AutoAwesome,
+            accentColor = AiStudioColors.Cyan,
+            contentColor = Color(0xFF040720),
+            fontSize = 13.sp,
+            cornerRadius = 14.dp,
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "ve_ai_plan_btn"
+        )
 
         when (val st = planState) {
             is AiPlanUiState.Loading -> {
@@ -209,23 +213,32 @@ fun VideoAiStudioSection(
                     }
                     Text("Mood Musik: ${plan.musicMood}", color = AiStudioColors.Green, fontSize = 11.sp)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
+                        PremiumButton(
+                            text = "Pasang Subtitle",
                             onClick = { onApplyPlanCaptions(plan) },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("ve_ai_apply_captions_btn")
-                        ) {
-                            Icon(Icons.Default.Subtitles, contentDescription = null, tint = AiStudioColors.Cyan)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Pasang Subtitle", color = Color.White, fontSize = 11.sp, maxLines = 1)
-                        }
+                            tier = PremiumButtonTier.SECONDARY,
+                            leadingIcon = Icons.Default.Subtitles,
+                            accentColor = AiStudioColors.Cyan,
+                            contentColor = Color.White,
+                            fontSize = 11.sp,
+                            cornerRadius = 12.dp,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f),
+                            testTag = "ve_ai_apply_captions_btn"
+                        )
                         if (plan.viralHook.isNotBlank()) {
-                            OutlinedButton(
+                            PremiumButton(
+                                text = "Baca Hook",
                                 onClick = { onSpeakHook(plan.viralHook) },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            ) {
-                                Icon(Icons.Default.RecordVoiceOver, contentDescription = null, tint = AiStudioColors.Gold)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Baca Hook", color = Color.White, fontSize = 11.sp, maxLines = 1)
-                            }
+                                tier = PremiumButtonTier.SECONDARY,
+                                leadingIcon = Icons.Default.RecordVoiceOver,
+                                accentColor = AiStudioColors.Gold,
+                                contentColor = Color.White,
+                                fontSize = 11.sp,
+                                cornerRadius = 12.dp,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
 
@@ -262,22 +275,33 @@ fun VideoAiStudioSection(
             minLines = 2
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+            PremiumButton(
+                text = if (editRefPhotoUri != null) "Foto Terpilih" else "Foto Referensi",
                 onClick = { editPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-            ) {
-                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = AiStudioColors.Gold)
-                Spacer(Modifier.width(4.dp))
-                Text(if (editRefPhotoUri != null) "Foto Terpilih" else "Foto Referensi", color = Color.White, fontSize = 11.sp, maxLines = 1)
-            }
-            Button(
+                tier = PremiumButtonTier.SECONDARY,
+                leadingIcon = Icons.Default.AddPhotoAlternate,
+                accentColor = AiStudioColors.Gold,
+                contentColor = Color.White,
+                fontSize = 11.sp,
+                cornerRadius = 12.dp,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f)
+            )
+            val isImgBusy = customImgState is AiImageUiState.Loading
+            PremiumButton(
+                text = if (editRefPhotoUri != null) "Edit Foto AI" else "Buat Gambar AI",
                 onClick = { viewModel.generateCustomImage(customImgPrompt, activeRatio, editRefPhotoUri) },
-                enabled = customImgState !is AiImageUiState.Loading,
-                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Magenta),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("ve_ai_img_btn")
-            ) {
-                Text(if (editRefPhotoUri != null) "Edit Foto AI" else "Buat Gambar AI", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            }
+                enabled = !isImgBusy,
+                isLoading = isImgBusy,
+                tier = PremiumButtonTier.PRIMARY,
+                accentColor = AiStudioColors.Magenta,
+                contentColor = Color.White,
+                fontSize = 12.sp,
+                cornerRadius = 12.dp,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f),
+                testTag = "ve_ai_img_btn"
+            )
         }
         when (val im = customImgState) {
             is AiImageUiState.Loading -> {
@@ -301,12 +325,16 @@ fun VideoAiStudioSection(
                         .border(1.dp, AiStudioColors.Magenta.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                 )
                 im.savedUri?.let { saved ->
-                    OutlinedButton(
+                    PremiumButton(
+                        text = "Tambahkan Gambar AI ke Timeline",
                         onClick = { onAddImageClipToTimeline(saved.toString(), "AI_Image", 4) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) {
-                        Text("Tambahkan Gambar AI ke Timeline", color = Color.White, fontSize = 12.sp)
-                    }
+                        tier = PremiumButtonTier.SECONDARY,
+                        accentColor = AiStudioColors.Magenta,
+                        contentColor = Color.White,
+                        fontSize = 12.sp,
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
             is AiImageUiState.Idle -> Unit
@@ -330,16 +358,21 @@ fun VideoAiStudioSection(
             color = Color.White.copy(alpha = 0.78f),
             fontSize = 12.sp
         )
-        Button(
+        val isRendering = renderState is AiRenderMp4UiState.Rendering
+        PremiumButton(
+            text = if (isRendering) "Merakit Video MP4..." else "Rakit & Simpan Video AI (.mp4)",
             onClick = { viewModel.renderStoryboardMp4(activeRatio, onMediaSaved) },
-            enabled = renderState !is AiRenderMp4UiState.Rendering && (readySceneCount > 0 || hasSingleImg),
-            colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Gold, contentColor = Color(0xFF040720)),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_ai_render_mp4_btn")
-        ) {
-            Icon(Icons.Default.MovieCreation, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text("Rakit & Simpan Video AI (.mp4)", fontWeight = FontWeight.Black)
-        }
+            enabled = !isRendering && (readySceneCount > 0 || hasSingleImg),
+            isLoading = isRendering,
+            tier = PremiumButtonTier.PRIMARY,
+            leadingIcon = Icons.Default.MovieCreation,
+            accentColor = AiStudioColors.Gold,
+            contentColor = Color(0xFF040720),
+            fontSize = 13.sp,
+            cornerRadius = 14.dp,
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "ve_ai_render_mp4_btn"
+        )
         when (val rs = renderState) {
             is AiRenderMp4UiState.Rendering -> {
                 LinearProgressIndicator(
@@ -386,18 +419,18 @@ fun VideoAiStudioSection(
             text = "Untuk video AI gerak penuh (Text-to-Video / Image-to-Video), aplikasi ini tidak menyimpan API key di APK. Hubungkan ke server proxy HTTPS milik Anda sendiri (kunci provider, billing GPU, penyimpanan video, dan moderasi dijalankan di server Anda).",
             accent = AiStudioColors.Amber
         )
-        OutlinedButton(
+        PremiumButton(
+            text = if (showBackendSetup) "Sembunyikan Konfigurasi Proxy" else "Atur Backend Proxy (${backendCfg.provider.displayName})",
             onClick = { showBackendSetup = !showBackendSetup },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_ext_toggle_setup_btn")
-        ) {
-            Icon(Icons.Default.CloudUpload, contentDescription = null, tint = AiStudioColors.Blue)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (showBackendSetup) "Sembunyikan Konfigurasi Proxy" else "Atur Backend Proxy (${backendCfg.provider.displayName})",
-                color = Color.White,
-                fontSize = 12.sp
-            )
-        }
+            tier = PremiumButtonTier.SECONDARY,
+            leadingIcon = Icons.Default.CloudUpload,
+            accentColor = AiStudioColors.Blue,
+            contentColor = Color.White,
+            fontSize = 12.sp,
+            cornerRadius = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "ve_ext_toggle_setup_btn"
+        )
 
         if (showBackendSetup) {
             Text("Pilih Provider:", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
@@ -429,7 +462,8 @@ fun VideoAiStudioSection(
             if (draftUrl.isNotBlank() && urlValidation != null) {
                 Text(urlValidation, color = AiStudioColors.Red, fontSize = 11.sp)
             }
-            Button(
+            PremiumButton(
+                text = "Simpan Konfigurasi Proxy",
                 onClick = {
                     viewModel.updateBackendConfig(
                         ExternalVideoBackendConfig(
@@ -440,11 +474,14 @@ fun VideoAiStudioSection(
                     )
                     if (validateExternalBackendUrl(draftUrl) == null) showBackendSetup = false
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Blue, contentColor = Color(0xFF040720)),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_ext_save_cfg_btn")
-            ) {
-                Text("Simpan Konfigurasi Proxy", fontWeight = FontWeight.Bold)
-            }
+                tier = PremiumButtonTier.PRIMARY,
+                accentColor = AiStudioColors.Blue,
+                contentColor = Color(0xFF040720),
+                fontSize = 12.5.sp,
+                cornerRadius = 12.dp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "ve_ext_save_cfg_btn"
+            )
             Text(
                 "Kontrak Endpoint Backend:\n• POST /v1/video/generate -> { jobId, status, progress }\n• GET /v1/video/jobs/{jobId} -> { jobId, status, progress, videoUrl }",
                 color = Color.White.copy(alpha = 0.6f),
@@ -464,17 +501,26 @@ fun VideoAiStudioSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
+            PremiumButton(
+                text = if (extRefPhotoUri != null) "Image-to-Video ✓" else "Gambar Awal",
                 onClick = { extPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-            ) {
-                Text(if (extRefPhotoUri != null) "Image-to-Video ✓" else "Gambar Awal", color = Color.White, fontSize = 11.sp)
-            }
+                tier = PremiumButtonTier.SECONDARY,
+                contentColor = Color.White,
+                fontSize = 11.sp,
+                cornerRadius = 12.dp,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f)
+            )
             listOf(5, 8).forEach { sec ->
                 StudioPillButton("${sec}d", extDuration == sec, AiStudioColors.Blue) { extDuration = sec }
             }
         }
-        Button(
+        val extBusy = extJobState is ExternalVideoUiState.Submitting ||
+            extJobState is ExternalVideoUiState.Polling ||
+            extJobState is ExternalVideoUiState.Downloading
+        PremiumButton(
+            text = if (backendCfg.isConfigured) "Kirim Job ke ${backendCfg.provider.displayName}"
+            else "Isi URL Proxy HTTPS Terlebih Dahulu",
             onClick = {
                 viewModel.submitExternalVideoJob(
                     prompt = extPrompt,
@@ -484,20 +530,16 @@ fun VideoAiStudioSection(
                     onSaved = onMediaSaved
                 )
             },
-            enabled = backendCfg.isConfigured &&
-                extJobState !is ExternalVideoUiState.Submitting &&
-                extJobState !is ExternalVideoUiState.Polling &&
-                extJobState !is ExternalVideoUiState.Downloading,
-            colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Blue, contentColor = Color(0xFF040720)),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ve_ext_generate_btn")
-        ) {
-            Text(
-                if (backendCfg.isConfigured) "Kirim Job ke ${backendCfg.provider.displayName}"
-                else "Isi URL Proxy HTTPS Terlebih Dahulu",
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
-            )
-        }
+            enabled = backendCfg.isConfigured && !extBusy,
+            isLoading = extBusy,
+            tier = PremiumButtonTier.PRIMARY,
+            accentColor = AiStudioColors.Blue,
+            contentColor = Color(0xFF040720),
+            fontSize = 12.sp,
+            cornerRadius = 14.dp,
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "ve_ext_generate_btn"
+        )
 
         when (val ex = extJobState) {
             is ExternalVideoUiState.Submitting -> Text("Mengirim job ke ${ex.providerName}...", color = AiStudioColors.Blue, fontSize = 12.sp)
@@ -586,27 +628,31 @@ private fun StoryboardSceneRow(
             Text(err, color = AiStudioColors.Red, fontSize = 11.sp)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+            PremiumButton(
+                text = if (scene.isGeneratingImage) "30–60d..." else if (scene.generatedBitmap != null) "Buat Ulang" else "Buat Gambar AI",
                 onClick = onGenerateImage,
                 enabled = !scene.isGeneratingImage,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-            ) {
-                if (scene.isGeneratingImage) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AiStudioColors.Magenta)
-                    Spacer(Modifier.width(6.dp))
-                    Text("30–60d...", color = Color.White, fontSize = 11.sp)
-                } else {
-                    Text(if (scene.generatedBitmap != null) "Buat Ulang" else "Buat Gambar AI", color = Color.White, fontSize = 11.sp)
-                }
-            }
+                isLoading = scene.isGeneratingImage,
+                tier = PremiumButtonTier.SECONDARY,
+                accentColor = AiStudioColors.Magenta,
+                contentColor = Color.White,
+                fontSize = 11.sp,
+                cornerRadius = 12.dp,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f)
+            )
             if (scene.savedImageUri != null) {
-                Button(
+                PremiumButton(
+                    text = "+ Timeline",
                     onClick = onAddToTimeline,
-                    colors = ButtonDefaults.buttonColors(containerColor = AiStudioColors.Cyan, contentColor = Color(0xFF040720)),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) {
-                    Text("+ Timeline", fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    accentColor = AiStudioColors.Cyan,
+                    contentColor = Color(0xFF040720),
+                    fontSize = 11.sp,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

@@ -62,6 +62,11 @@ import com.example.media.LyricLine
 import com.example.media.MusicTheoryUtil
 import com.example.media.SongSection
 import com.example.media.formatStudioTimecode
+import com.example.ui.components.premiumGlassSurface
+import com.example.ui.components.premiumPressFx
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Brush
 
 internal object MoisesPalette {
     val Bg = Color(0xFF0B0C10)
@@ -197,7 +202,10 @@ internal fun MoisesWaveformStrip(
     sections: List<SongSection>,
     onSeekFraction: (Float) -> Unit,
     onJumpSection: (SongSection) -> Unit,
-    onClearLoop: () -> Unit = {}
+    onClearLoop: () -> Unit = {},
+    onSetLoopA: () -> Unit = {},
+    onSetLoopB: () -> Unit = {},
+    onSeekRelativeMs: (Long) -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -373,55 +381,156 @@ internal fun MoisesWaveformStrip(
             )
         }
 
-        // Smart Song Section Marker Pills (Intro / Verse / Chorus / Bridge / Outro)
-        if (sections.isNotEmpty() || loopEnabled) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (loopEnabled) {
-                    Surface(
-                        onClick = onClearLoop,
-                        color = MoisesPalette.Gold.copy(alpha = 0.2f),
-                        shape = RoundedCornerShape(7.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .border(1.dp, MoisesPalette.Gold, RoundedCornerShape(7.dp))
-                            .testTag("ai_clear_loop_chip")
-                    ) {
-                        Text(
-                            text = "× Loop",
-                            color = MoisesPalette.Gold,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
+        // Quick Moises-style Practice Controls: -5d | Set A | Set B | +5d + Song Section Pills
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (durationMs > 0L) {
+                val back5Int = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { onSeekRelativeMs(-5000L) },
+                    interactionSource = back5Int,
+                    color = MoisesPalette.RowBg,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(back5Int, RoundedCornerShape(7.dp), accentGlow = null, isDark = true)
+                        .border(0.8.dp, MoisesPalette.Hairline, RoundedCornerShape(7.dp))
+                        .testTag("ai_seek_back_5s_btn")
+                ) {
+                    Text(
+                        "-5d",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
-                sections.forEach { sec ->
-                    val isCurrent = currentPosMs in sec.startMs..sec.endMs
-                    Surface(
-                        onClick = { onJumpSection(sec) },
-                        color = if (isCurrent) MoisesPalette.Master.copy(alpha = 0.2f) else MoisesPalette.RowBg,
-                        shape = RoundedCornerShape(7.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .border(
-                                1.dp,
-                                if (isCurrent) MoisesPalette.Master else MoisesPalette.Hairline,
-                                RoundedCornerShape(7.dp)
-                            )
-                    ) {
-                        Text(
-                            text = sec.name,
-                            color = if (isCurrent) MoisesPalette.Master else Color.White.copy(alpha = 0.8f),
-                            fontSize = 10.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                val loopAInt = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = onSetLoopA,
+                    interactionSource = loopAInt,
+                    color = if (loopEnabled) MoisesPalette.Gold.copy(alpha = 0.16f) else MoisesPalette.RowBg,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(loopAInt, RoundedCornerShape(7.dp), accentGlow = if (loopEnabled) MoisesPalette.Gold else null, isDark = true)
+                        .border(0.8.dp, if (loopEnabled) MoisesPalette.Gold.copy(alpha = 0.65f) else MoisesPalette.Hairline, RoundedCornerShape(7.dp))
+                        .testTag("ai_set_loop_a_btn")
+                ) {
+                    Text(
+                        "A",
+                        color = if (loopEnabled) MoisesPalette.Gold else Color.White.copy(alpha = 0.85f),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+                val loopBInt = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = onSetLoopB,
+                    interactionSource = loopBInt,
+                    color = if (loopEnabled) MoisesPalette.Gold.copy(alpha = 0.16f) else MoisesPalette.RowBg,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(loopBInt, RoundedCornerShape(7.dp), accentGlow = if (loopEnabled) MoisesPalette.Gold else null, isDark = true)
+                        .border(0.8.dp, if (loopEnabled) MoisesPalette.Gold.copy(alpha = 0.65f) else MoisesPalette.Hairline, RoundedCornerShape(7.dp))
+                        .testTag("ai_set_loop_b_btn")
+                ) {
+                    Text(
+                        "B",
+                        color = if (loopEnabled) MoisesPalette.Gold else Color.White.copy(alpha = 0.85f),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+                val fwd5Int = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { onSeekRelativeMs(5000L) },
+                    interactionSource = fwd5Int,
+                    color = MoisesPalette.RowBg,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(fwd5Int, RoundedCornerShape(7.dp), accentGlow = null, isDark = true)
+                        .border(0.8.dp, MoisesPalette.Hairline, RoundedCornerShape(7.dp))
+                        .testTag("ai_seek_fwd_5s_btn")
+                ) {
+                    Text(
+                        "+5d",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            if (loopEnabled) {
+                val loopRangeLabel = if (durationMs > 0L) {
+                    "${formatStudioTimecode((loopStartFrac * durationMs).toLong())}–${formatStudioTimecode((loopEndFrac * durationMs).toLong())} ×"
+                } else "× Loop"
+                val clearLoopInt = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = onClearLoop,
+                    interactionSource = clearLoopInt,
+                    color = MoisesPalette.Gold.copy(alpha = 0.2f),
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(clearLoopInt, RoundedCornerShape(7.dp), accentGlow = MoisesPalette.Gold, isDark = true)
+                        .border(1.dp, MoisesPalette.Gold, RoundedCornerShape(7.dp))
+                        .testTag("ai_clear_loop_chip")
+                ) {
+                    Text(
+                        text = loopRangeLabel,
+                        color = MoisesPalette.Gold,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            sections.forEach { sec ->
+                val isCurrent = currentPosMs in sec.startMs..sec.endMs
+                val secChipInt = remember(sec.name, sec.startMs) { MutableInteractionSource() }
+                Surface(
+                    onClick = { onJumpSection(sec) },
+                    interactionSource = secChipInt,
+                    color = if (isCurrent) MoisesPalette.Master.copy(alpha = 0.2f) else MoisesPalette.RowBg,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(secChipInt, RoundedCornerShape(7.dp), accentGlow = if (isCurrent) MoisesPalette.Master else null, isDark = true)
+                        .border(
+                            1.dp,
+                            if (isCurrent) MoisesPalette.Master else MoisesPalette.Hairline,
+                            RoundedCornerShape(7.dp)
                         )
-                    }
+                ) {
+                    Text(
+                        text = sec.name,
+                        color = if (isCurrent) MoisesPalette.Master else Color.White.copy(alpha = 0.8f),
+                        fontSize = 10.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
                 }
             }
         }
@@ -434,11 +543,14 @@ internal fun MoisesBottomDeck(
     isPlaying: Boolean,
     metronomeBpm: Float,
     metronomeRunning: Boolean,
+    countInEnabled: Boolean = false,
+    beatsPerBar: Int = 4,
     loopEnabled: Boolean,
     semitoneShift: Int,
     speedPercent: Int,
     onTogglePlay: () -> Unit,
     onToggleMetronome: () -> Unit,
+    onToggleCountIn: () -> Unit = {},
     onToggleLoop: () -> Unit,
     onShiftSemitone: (Int) -> Unit,
     onResetSemitone: () -> Unit = {},
@@ -454,7 +566,7 @@ internal fun MoisesBottomDeck(
     ) {
         HorizontalDivider(color = MoisesPalette.Hairline, thickness = 0.8.dp)
 
-        // Row 1: Quick Transport & BPM / Loop / Key / Play / Speed Controls
+        // Row 1: Quick Transport & BPM / Count-In / Key / Play / Speed / Loop Controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -464,12 +576,15 @@ internal fun MoisesBottomDeck(
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
         ) {
             // Metronome BPM pill
+            val metroInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = onToggleMetronome,
+                interactionSource = metroInteraction,
                 color = if (metronomeRunning) MoisesPalette.Master.copy(alpha = 0.18f) else MoisesPalette.RowBg,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
+                    .premiumPressFx(metroInteraction, RoundedCornerShape(10.dp), accentGlow = if (metronomeRunning) MoisesPalette.Master else null, isDark = true)
                     .border(
                         1.dp,
                         if (metronomeRunning) MoisesPalette.Master else MoisesPalette.Hairline,
@@ -496,6 +611,33 @@ internal fun MoisesBottomDeck(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+
+            // Moises Count-In toggle pill (1-4)
+            val countInInteraction = remember { MutableInteractionSource() }
+            Surface(
+                onClick = onToggleCountIn,
+                interactionSource = countInInteraction,
+                color = if (countInEnabled) MoisesPalette.Gold.copy(alpha = 0.18f) else MoisesPalette.RowBg,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .premiumPressFx(countInInteraction, RoundedCornerShape(10.dp), accentGlow = if (countInEnabled) MoisesPalette.Gold else null, isDark = true)
+                    .border(
+                        1.dp,
+                        if (countInEnabled) MoisesPalette.Gold else MoisesPalette.Hairline,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .testTag("ai_quick_countin_btn")
+            ) {
+                Text(
+                    text = "1-$beatsPerBar",
+                    color = if (countInEnabled) MoisesPalette.Gold else Color.White.copy(alpha = 0.72f),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
+                )
             }
 
             // Key / Semitone compact stepper
@@ -549,13 +691,30 @@ internal fun MoisesBottomDeck(
                 }
             }
 
-            // Central big Play/Pause button
+            // Central big Play/Pause 3D Glass Orb
+            val playInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .size(50.dp)
+                    .size(52.dp)
+                    .premiumPressFx(
+                        interactionSource = playInteraction,
+                        shape = CircleShape,
+                        accentGlow = MoisesPalette.Master,
+                        isDark = true
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF4CFFD1), MoisesPalette.Master, Color(0xFF00B389))
+                        ),
+                        CircleShape
+                    )
+                    .border(
+                        1.2.dp,
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.75f), MoisesPalette.Master)),
+                        CircleShape
+                    )
                     .clip(CircleShape)
-                    .background(MoisesPalette.Master)
-                    .clickable(onClick = onTogglePlay)
+                    .clickable(interactionSource = playInteraction, indication = null, onClick = onTogglePlay)
                     .testTag("ai_mini_play_btn"),
                 contentAlignment = Alignment.Center
             ) {
@@ -568,12 +727,16 @@ internal fun MoisesBottomDeck(
             }
 
             // Speed % quick pill
+            val speedInt = remember { MutableInteractionSource() }
             Surface(
                 onClick = onJumpTempo,
+                interactionSource = speedInt,
                 color = if (speedPercent != 100) MoisesPalette.Drums.copy(alpha = 0.16f) else MoisesPalette.RowBg,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .premiumPressFx(speedInt, RoundedCornerShape(10.dp), accentGlow = if (speedPercent != 100) MoisesPalette.Drums else null, isDark = true)
                     .border(
                         1.dp,
                         if (speedPercent != 100) MoisesPalette.Drums else MoisesPalette.Hairline,
@@ -640,13 +803,15 @@ internal fun MoisesBottomDeck(
                     AiMusicTab.PRACTICE -> MoisesPalette.Master
                     AiMusicTab.PROJECTS -> MoisesPalette.Bass
                 }
+                val tabInteraction = remember { MutableInteractionSource() }
                 Column(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .widthIn(min = 58.dp)
+                        .premiumPressFx(tabInteraction, RoundedCornerShape(10.dp), accentGlow = if (selected) accent else null, isDark = true)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent)
-                        .clickable { onSelectTab(tab) }
+                        .clickable(interactionSource = tabInteraction, indication = null) { onSelectTab(tab) }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                         .testTag("ai_tab_${tab.name.lowercase()}"),
                     horizontalAlignment = Alignment.CenterHorizontally,

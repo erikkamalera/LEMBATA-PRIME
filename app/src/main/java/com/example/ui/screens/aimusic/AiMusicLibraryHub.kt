@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.database.MediaItemEntity
 import com.example.media.AiStudioProject
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import com.example.media.MusicTheoryUtil
 import com.example.media.SetlistItem
 import com.example.media.formatStudioTimecode
@@ -732,15 +734,16 @@ private fun EmptyHubCard(
             Text(subtitle, color = MoisesPalette.Muted, fontSize = 12.sp)
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(4.dp))
-                Button(
+                PremiumButton(
+                    text = actionLabel,
                     onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(containerColor = MoisesPalette.Master, contentColor = Color(0xFF041510)),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(Icons.Default.UploadFile, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(actionLabel, fontWeight = FontWeight.Bold)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.UploadFile,
+                    accentColor = MoisesPalette.Master,
+                    contentColor = Color(0xFF041510),
+                    fontSize = 12.5.sp,
+                    cornerRadius = 12.dp
+                )
             }
         }
     }

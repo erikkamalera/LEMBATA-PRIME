@@ -89,6 +89,8 @@ import com.example.media.SetlistItem
 import com.example.media.SongSection
 import com.example.media.StudioPerfTier
 import com.example.media.TempoBatchExportHelper
+import com.example.media.VocalTakeRecord
+import com.example.media.VocalTakeSessionStore
 import com.example.media.exportSingleStemWav
 import com.example.media.formatStudioTimecode
 import com.example.media.separate4StemOnDevice
@@ -109,6 +111,7 @@ fun AiMusicStudioScreen(
     onBack: () -> Unit,
     onPauseMainPlayer: () -> Unit,
     onOpenVoiceRecorder: () -> Unit,
+    onOpenPitchCorrection: (VocalTakeRecord) -> Unit = {},
     onMediaLibraryUpdated: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -158,6 +161,7 @@ fun AiMusicStudioScreen(
     var vocalEnhance by remember { mutableFloatStateOf(0.2f) }
     var customPresets by remember { mutableStateOf(AiMusicStudioStore.loadBackingPresets(context)) }
     var lastExportedAudioUri by remember { mutableStateOf<String?>(null) }
+    var isSendingToPitch by remember { mutableStateOf(false) }
     var lastExportedAudioName by remember { mutableStateOf<String?>(null) }
 
     // Analyzer state
@@ -622,6 +626,31 @@ fun AiMusicStudioScreen(
                 auditionPlayer.setLoop(false, loopStartFrac, loopEndFrac, loopRepeats)
                 stemPlayer.setLoop(false, loopStartFrac, loopEndFrac)
                 onShowMessage("Loop A-B dimatikan.")
+            },
+            onSetLoopA = {
+                val frac = effectivePlayheadFrac.coerceIn(0f, 0.96f)
+                loopStartFrac = frac
+                if (loopEndFrac <= frac + 0.02f) loopEndFrac = (frac + 0.20f).coerceAtMost(1f)
+                loopEnabled = true
+                auditionPlayer.setLoop(true, loopStartFrac, loopEndFrac, loopRepeats)
+                stemPlayer.setLoop(true, loopStartFrac, loopEndFrac)
+                onShowMessage("Titik A loop: ${formatStudioTimecode((frac * activeDurationMs).toLong())}")
+            },
+            onSetLoopB = {
+                val frac = effectivePlayheadFrac.coerceIn(0.02f, 1f)
+                if (frac <= loopStartFrac + 0.02f) loopStartFrac = (frac - 0.20f).coerceAtLeast(0f)
+                loopEndFrac = frac
+                loopEnabled = true
+                auditionPlayer.setLoop(true, loopStartFrac, loopEndFrac, loopRepeats)
+                stemPlayer.setLoop(true, loopStartFrac, loopEndFrac)
+                onShowMessage("Loop A-B aktif: ${formatStudioTimecode((loopStartFrac * activeDurationMs).toLong())} – ${formatStudioTimecode((loopEndFrac * activeDurationMs).toLong())}")
+            },
+            onSeekRelativeMs = { deltaMs ->
+                if (activeDurationMs > 0L) {
+                    val targetMs = (currentPosMs + deltaMs).coerceIn(0L, activeDurationMs)
+                    val targetFrac = (targetMs.toFloat() / activeDurationMs.toFloat()).coerceIn(0f, 0.99f)
+                    seekActiveAudio(targetFrac)
+                }
             }
         )
 
@@ -868,6 +897,18 @@ fun AiMusicStudioScreen(
                         countInEnabled = !countInEnabled
                         onShowMessage(if (countInEnabled) "Count-In 1-$beatsPerBar aktif." else "Count-In dimatikan.")
                     },
+                    onHalveBpm = {
+                        val next = (metronomeBpm * 0.5f).coerceIn(40f, 240f)
+                        metronomeBpm = next
+                        if (metronomeRunning) { metronomePlayer.stop(); metronomeRunning = false; toggleMetronome() }
+                        onShowMessage("Tempo ketukan diubah ke ${next.toInt()} BPM (½×).")
+                    },
+                    onDoubleBpm = {
+                        val next = (metronomeBpm * 2f).coerceIn(40f, 240f)
+                        metronomeBpm = next
+                        if (metronomeRunning) { metronomePlayer.stop(); metronomeRunning = false; toggleMetronome() }
+                        onShowMessage("Tempo ketukan diubah ke ${next.toInt()} BPM (2×).")
+                    },
                     onMetronomeVolumeChange = { metronomeVolume = it },
                     onExportClickTrack = { exportClickTrackWav() },
                     onResetMixer = {
@@ -896,6 +937,33 @@ fun AiMusicStudioScreen(
                             context.startActivity(Intent.createChooser(shareIntent, "Bagikan audio WAV"))
                         }.onFailure {
                             onShowMessage("Tidak ada aplikasi untuk membagikan audio: ${it.message}")
+                        }
+                    },
+                    isSendingToPitch = isSendingToPitch,
+                    onSendVocalToPitchCorrection = {
+                        val qr = quadResult ?: return@AiMusicSeparatorTab
+                        if (isSendingToPitch) return@AiMusicSeparatorTab
+                        isSendingToPitch = true
+                        stopAllAudio()
+                        scope.launch {
+                            val r = exportSingleStemWav(context, qr, "vocals", "Vocal")
+                            r.onSuccess { (uri, fileName) ->
+                                val record = VocalTakeRecord(
+                                    id = "stem_${System.currentTimeMillis()}",
+                                    vocalUri = uri,
+                                    vocalFileName = fileName,
+                                    durationMs = qr.durationMs,
+                                    modeLabel = "Stem Vokal AI Studio"
+                                )
+                                VocalTakeSessionStore.upsert(context, record)
+                                onMediaLibraryUpdated()
+                                isSendingToPitch = false
+                                onShowMessage("Vokal siap di Pitch Correction & Auto Harmony!")
+                                onOpenPitchCorrection(record)
+                            }.onFailure { err ->
+                                isSendingToPitch = false
+                                onShowMessage("Gagal menyiapkan vokal: ${err.message}")
+                            }
                         }
                     }
                 )
@@ -1286,6 +1354,8 @@ fun AiMusicStudioScreen(
             isPlaying = if (quadResult != null) isStemPlaying else isTransportPlaying,
             metronomeBpm = metronomeBpm,
             metronomeRunning = metronomeRunning,
+            countInEnabled = countInEnabled,
+            beatsPerBar = beatsPerBar,
             loopEnabled = loopEnabled,
             semitoneShift = semitoneShift,
             speedPercent = speedPercent,
@@ -1316,6 +1386,10 @@ fun AiMusicStudioScreen(
                 }
             },
             onToggleMetronome = { toggleMetronome() },
+            onToggleCountIn = {
+                countInEnabled = !countInEnabled
+                onShowMessage(if (countInEnabled) "Count-In 1-$beatsPerBar aktif." else "Count-In dimatikan.")
+            },
             onToggleLoop = {
                 val next = !loopEnabled
                 loopEnabled = next

@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import com.example.core.database.MediaItemEntity
 import com.example.media.KaraokeTrackInfo
 import com.example.media.VocalMixSettings
+import com.example.ui.components.PremiumButton
+import com.example.ui.components.PremiumButtonTier
 import kotlin.math.roundToInt
 
 private val VkPanel = Color(0xFF232A34)
@@ -186,17 +188,19 @@ internal fun KaraokeSelectorCard(
                     )
                 }
             } else if (karaokeTrack == null) {
-                Button(
+                PremiumButton(
+                    text = "Pilih Audio Karaoke",
                     onClick = onOpenPicker,
                     enabled = !isRecording,
-                    colors = ButtonDefaults.buttonColors(containerColor = VkPurple, contentColor = Color(0xFF0E081A)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("karaoke_pick_btn")
-                ) {
-                    Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Pilih Audio Karaoke", fontWeight = FontWeight.Black, fontSize = 13.sp)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.LibraryMusic,
+                    accentColor = VkPurple,
+                    contentColor = Color(0xFF0E081A),
+                    fontSize = 13.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "karaoke_pick_btn"
+                )
             } else {
                 // Waveform preview with start position indicator
                 val maxDur = karaokeTrack.durationMs.coerceAtLeast(1000L)
@@ -274,16 +278,19 @@ internal fun KaraokeSelectorCard(
                     )
                 }
 
-                OutlinedButton(
+                PremiumButton(
+                    text = "Ganti Audio Karaoke",
                     onClick = onOpenPicker,
                     enabled = !isRecording,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("karaoke_change_btn")
-                ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, tint = VkPurple, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Ganti Audio Karaoke", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
+                    tier = PremiumButtonTier.SECONDARY,
+                    leadingIcon = Icons.Default.FolderOpen,
+                    accentColor = VkPurple,
+                    contentColor = Color.White,
+                    fontSize = 12.sp,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "karaoke_change_btn"
+                )
             }
         }
     }
@@ -310,16 +317,18 @@ internal fun KaraokePickerDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+                PremiumButton(
+                    text = "Pilih File Audio dari HP",
                     onClick = onPickFromFile,
-                    colors = ButtonDefaults.buttonColors(containerColor = VkPurple, contentColor = Color(0xFF0E081A)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("karaoke_pick_file_btn")
-                ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Pilih File Audio dari HP", fontWeight = FontWeight.Bold)
-                }
+                    tier = PremiumButtonTier.PRIMARY,
+                    leadingIcon = Icons.Default.FolderOpen,
+                    accentColor = VkPurple,
+                    contentColor = Color(0xFF0E081A),
+                    fontSize = 12.5.sp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "karaoke_pick_file_btn"
+                )
                 Text(
                     if (sortedTracks.isEmpty()) "Belum ada lagu di perpustakaan aplikasi."
                     else "Atau pilih dari perpustakaan lagu (${sortedTracks.size}):",
@@ -475,23 +484,31 @@ internal fun SaveVocalKaraokeDialog(
         },
         confirmButton = {
             if (hasKaraoke) {
-                Button(
+                PremiumButton(
+                    text = if (isSaving) "Menyimpan..." else "Simpan Keduanya",
                     onClick = onSaveBoth,
                     enabled = !isSaving && takeNameInput.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = VkGreen, contentColor = Color(0xFF041410)),
-                    modifier = Modifier.testTag("vocal_save_both_btn")
-                ) {
-                    Text(if (isSaving) "Menyimpan..." else "Simpan Keduanya", fontWeight = FontWeight.Bold)
-                }
+                    isLoading = isSaving,
+                    tier = PremiumButtonTier.SUCCESS,
+                    accentColor = VkGreen,
+                    contentColor = Color(0xFF041410),
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    testTag = "vocal_save_both_btn"
+                )
             } else {
-                Button(
+                PremiumButton(
+                    text = if (isSaving) "Menyimpan..." else "Simpan",
                     onClick = onSaveVocalOnly,
                     enabled = !isSaving && takeNameInput.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = VkGreen, contentColor = Color(0xFF041410)),
-                    modifier = Modifier.testTag("vocal_save_only_btn")
-                ) {
-                    Text(if (isSaving) "Menyimpan..." else "Simpan", fontWeight = FontWeight.Bold)
-                }
+                    isLoading = isSaving,
+                    tier = PremiumButtonTier.SUCCESS,
+                    accentColor = VkGreen,
+                    contentColor = Color(0xFF041410),
+                    fontSize = 12.sp,
+                    cornerRadius = 12.dp,
+                    testTag = "vocal_save_only_btn"
+                )
             }
         },
         dismissButton = {
