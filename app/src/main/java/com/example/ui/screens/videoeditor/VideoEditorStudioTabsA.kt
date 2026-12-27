@@ -96,7 +96,7 @@ fun VideoTimelineTab(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
-                title = "1. Video Editor & Multi-Track Timeline",
+                title = "1. Editor Video & Timeline Multi-Jalur",
                 subtitle = "${state.clips.size} klip • ${state.texts.size} teks • ${state.overlayCount} overlay • ${formatStudioTimecode(state.totalDurationMs)}",
                 accent = AiStudioColors.Cyan
             )
@@ -125,7 +125,7 @@ fun VideoTimelineTab(
                 )
             }
             PremiumButton(
-                text = "Buka Canvas Timeline & Ekspor Video (ExoPlayer/Media3)",
+                text = "Buka Layar Penuh Timeline & Ekspor Video",
                 onClick = onOpenFullEngine,
                 tier = PremiumButtonTier.PRIMARY,
                 leadingIcon = Icons.Default.PlayArrow,
@@ -141,7 +141,7 @@ fun VideoTimelineTab(
             if (state.clips.isEmpty()) {
                 Text("Timeline kosong. Tambahkan klip video atau foto.", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
             } else {
-                Text("Track Video / Foto", fontSize = 11.sp, color = AiStudioColors.Cyan, fontWeight = FontWeight.Bold)
+                Text("Jalur Video / Foto", fontSize = 11.sp, color = AiStudioColors.Cyan, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -163,7 +163,7 @@ fun VideoTimelineTab(
                         ) {
                             Text(clip.name, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${formatStudioTimecode(clip.activeDurationMs)}${if (clip.reversed) " • REV" else ""}${if (clip.isFreeze) " • FRZ" else ""}",
+                                "${formatStudioTimecode(clip.activeDurationMs)}${if (clip.reversed) " • BALIK" else ""}${if (clip.isFreeze) " • BEKU" else ""}",
                                 color = AiStudioColors.Gold,
                                 fontSize = 10.sp
                             )
@@ -180,7 +180,7 @@ fun VideoTimelineTab(
 
         // Resize / Format
         StudioCard(accent = AiStudioColors.Gold) {
-            StudioSectionHeader("Resize / Format Kanvas", accent = AiStudioColors.Gold, badge = state.ratio.label)
+            StudioSectionHeader("Ukuran & Rasio Kanvas", accent = AiStudioColors.Gold, badge = state.ratio.label)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EditorAspectRatio.entries.forEach { r ->
                     StudioPillButton("${r.label} ${r.badge}", state.ratio == r, AiStudioColors.Gold) { onUpdateRatio(r) }
@@ -249,7 +249,7 @@ fun VideoTimelineTab(
                 val maxDur = active.durationMs.coerceAtLeast(1000L).toFloat()
                 val safeStart = active.trimStartMs.toFloat().coerceIn(0f, maxDur)
                 val safeEnd = active.trimEndMs.toFloat().coerceIn(safeStart, maxDur)
-                Text("Trim Awal / Akhir", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                Text("Potong Awal / Akhir", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
                 RangeSlider(
                     value = safeStart..safeEnd,
                     onValueChange = { r ->
@@ -265,18 +265,18 @@ fun VideoTimelineTab(
                 }
 
                 // Crop, Rotate, Flip, Reverse, Stabilize
-                StudioLabeledSlider("Crop / Zoom", "${String.format(Locale.US, "%.2fx", active.cropZoom)}", active.cropZoom, 1f..2.5f, AiStudioColors.Cyan, { z -> onUpdateClip { it.copy(cropZoom = z) } })
+                StudioLabeledSlider("Pangkas / Perbesar", "${String.format(Locale.US, "%.2fx", active.cropZoom)}", active.cropZoom, 1f..2.5f, AiStudioColors.Cyan, { z -> onUpdateClip { it.copy(cropZoom = z) } })
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StudioPillButton("Rotate ${active.rotationDeg}°", active.rotationDeg != 0, AiStudioColors.Cyan) {
+                    StudioPillButton("Putar ${active.rotationDeg}°", active.rotationDeg != 0, AiStudioColors.Cyan) {
                         onUpdateClip { it.copy(rotationDeg = (it.rotationDeg + 90) % 360) }
                     }
-                    StudioPillButton("Flip H", active.flipH, AiStudioColors.Cyan) { onUpdateClip { it.copy(flipH = !it.flipH) } }
-                    StudioPillButton("Flip V", active.flipV, AiStudioColors.Cyan) { onUpdateClip { it.copy(flipV = !it.flipV) } }
-                    StudioPillButton("Reverse", active.reversed, AiStudioColors.Magenta) { onUpdateClip { it.copy(reversed = !it.reversed) } }
+                    StudioPillButton("Balik H", active.flipH, AiStudioColors.Cyan) { onUpdateClip { it.copy(flipH = !it.flipH) } }
+                    StudioPillButton("Balik V", active.flipV, AiStudioColors.Cyan) { onUpdateClip { it.copy(flipV = !it.flipV) } }
+                    StudioPillButton("Mundur", active.reversed, AiStudioColors.Magenta) { onUpdateClip { it.copy(reversed = !it.reversed) } }
                     StudioPillButton("Stabilisasi", active.stabilized, AiStudioColors.Green) { onUpdateClip { it.copy(stabilized = !it.stabilized) } }
                     val isModified = active.cropZoom > 1.02f || active.rotationDeg != 0 || active.flipH || active.flipV || active.reversed || active.stabilized
                     if (isModified) {
-                        StudioPillButton("Reset Klip", false, AiStudioColors.Amber, "ve_edit_reset_clip_btn") {
+                        StudioPillButton("Ulang Klip", false, AiStudioColors.Amber, "ve_edit_reset_clip_btn") {
                             onUpdateClip {
                                 it.copy(cropZoom = 1f, rotationDeg = 0, flipH = false, flipV = false, reversed = false, stabilized = false)
                             }
@@ -459,8 +459,8 @@ fun VideoAudioMusicTab(
             StudioLabeledSlider("Volume Audio", "${(state.audioVolume * 100).toInt()}%", state.audioVolume, 0f..1.5f, AiStudioColors.Green, { v -> onUpdateState { it.copy(audioVolume = v) } })
             StudioLabeledSlider("Fade In", "${state.audioFadeInMs} ms", state.audioFadeInMs.toFloat(), 0f..5000f, AiStudioColors.Cyan, { f -> onUpdateState { it.copy(audioFadeInMs = f.roundToInt().toLong()) } })
             StudioLabeledSlider("Fade Out", "${state.audioFadeOutMs} ms", state.audioFadeOutMs.toFloat(), 0f..5000f, AiStudioColors.Cyan, { f -> onUpdateState { it.copy(audioFadeOutMs = f.roundToInt().toLong()) } })
-            StudioLabeledSlider("Noise Reduction", "${(state.noiseReduction * 100).toInt()}%", state.noiseReduction, 0f..1f, AiStudioColors.Amber, { n -> onUpdateState { it.copy(noiseReduction = n) } })
-            StudioLabeledSlider("Voice Enhancement", "${(state.voiceEnhance * 100).toInt()}%", state.voiceEnhance, 0f..1f, AiStudioColors.Magenta, { e -> onUpdateState { it.copy(voiceEnhance = e) } })
+            StudioLabeledSlider("Reduksi Derau", "${(state.noiseReduction * 100).toInt()}%", state.noiseReduction, 0f..1f, AiStudioColors.Amber, { n -> onUpdateState { it.copy(noiseReduction = n) } })
+            StudioLabeledSlider("Peningkatan Vokal", "${(state.voiceEnhance * 100).toInt()}%", state.voiceEnhance, 0f..1f, AiStudioColors.Magenta, { e -> onUpdateState { it.copy(voiceEnhance = e) } })
 
             Text("Pengubah Suara", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -479,7 +479,7 @@ fun VideoAudioMusicTab(
 
         // Real Beat Detection & Beat Sync
         StudioCard(accent = AiStudioColors.Cyan) {
-            StudioSectionHeader("Beat Detection & Beat Sync", accent = AiStudioColors.Cyan, badge = if (state.detectedBpm > 0) "${state.detectedBpm.roundToInt()} BPM" else "-")
+            StudioSectionHeader("Deteksi Ketukan & Sinkron", accent = AiStudioColors.Cyan, badge = if (state.detectedBpm > 0) "${state.detectedBpm.roundToInt()} BPM" else "-")
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PremiumButton(
                     text = if (isDetectingBeat) "Mendeteksi..." else "Deteksi BPM",
@@ -562,19 +562,19 @@ fun VideoTextLyricsTab(
                 minLines = 2
             )
 
-            Text("Text Template", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
+            Text("Template Teks", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoEditorCatalogs.TEXT_TEMPLATES.forEach { t ->
                     StudioPillButton(t, selectedTemplate == t, AiStudioColors.Magenta) { selectedTemplate = t }
                 }
             }
-            Text("Text Animation", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
+            Text("Animasi Teks", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoEditorCatalogs.TEXT_ANIMATIONS.forEach { a ->
                     StudioPillButton(a, selectedAnim == a, AiStudioColors.Cyan) { selectedAnim = a }
                 }
             }
-            Text("Text Effects", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
+            Text("Efek Teks", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoEditorCatalogs.TEXT_EFFECTS.forEach { e ->
                     StudioPillButton(e, selectedEffect == e, AiStudioColors.Gold) { selectedEffect = e }

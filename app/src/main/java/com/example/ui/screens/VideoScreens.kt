@@ -230,7 +230,7 @@ fun VideoLibraryScreen(
                     }
                 }
                 IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("video_search_toggle")) {
-                    Icon(Icons.Default.Search, contentDescription = "Search videos", tint = ext.goldAccent)
+                    Icon(Icons.Default.Search, contentDescription = "Cari video", tint = ext.goldAccent)
                 }
             }
         )
@@ -857,7 +857,7 @@ fun VideoPlayerScreen(
                             val next = (cur - dragAmount / 700f).coerceIn(0.05f, 1.0f)
                             attrs.screenBrightness = next
                             activity.window.attributes = attrs
-                            gestureHudText = "Brightness: ${(next * 100).toInt()}%"
+                            gestureHudText = "Kecerahan: ${(next * 100).toInt()}%"
                         }
                     },
                     onDragEnd = { gestureHudText = null }
@@ -1041,7 +1041,7 @@ fun VideoPlayerScreen(
                             FilterChip(
                                 selected = false,
                                 onClick = { onOpenDualDeckMixer(currentVideo) },
-                                label = { Text("Audio Studio", maxLines = 1) },
+                                label = { Text("Studio Audio", maxLines = 1) },
                                 leadingIcon = { Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                 modifier = Modifier.testTag("video_audio_studio_button")
                             )

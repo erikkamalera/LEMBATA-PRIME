@@ -131,18 +131,18 @@ internal enum class CapCutClipAction(val label: String, val icon: ImageVector) {
     SPEED("Kecepatan", Icons.Default.Speed),
     VOLUME("Volume", Icons.Default.VolumeUp),
     ANIMATION("Animasi", Icons.Default.Animation),
-    DELETE("Hapus", Icons.Default.Delete),
     DUPLICATE("Salin", Icons.Default.ContentCopy),
     REPLACE("Ganti", Icons.Default.SwapHoriz),
     ROTATE("Putar", Icons.Default.RotateRight),
     FLIP("Balik H", Icons.Default.Flip),
-    CROP("Crop", Icons.Default.Crop),
-    MASK("Mask", Icons.Default.FilterBAndW),
-    CHROMA("Chroma", Icons.Default.AutoFixHigh),
+    CROP("Pangkas", Icons.Default.Crop),
+    MASK("Topeng", Icons.Default.FilterBAndW),
+    CHROMA("Hapus Latar", Icons.Default.AutoFixHigh),
     FREEZE("Bekukan", Icons.Default.AcUnit),
     REVERSE("Mundur", Icons.Default.SlowMotionVideo),
     STABILIZE("Stabil", Icons.Default.Tune),
-    BLEND("Blend", Icons.Default.BlurOn)
+    BLEND("Padukan", Icons.Default.BlurOn),
+    DELETE("Hapus", Icons.Default.Delete)
 }
 
 @Composable
@@ -448,7 +448,7 @@ internal fun CapCutTransportRow(
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Undo,
-                    contentDescription = "Undo",
+                    contentDescription = "Urungkan",
                     tint = if (canUndo) Color.White else Color.White.copy(alpha = 0.28f),
                     modifier = Modifier.size(19.dp)
                 )
@@ -460,7 +460,7 @@ internal fun CapCutTransportRow(
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Redo,
-                    contentDescription = "Redo",
+                    contentDescription = "Ulangi",
                     tint = if (canRedo) Color.White else Color.White.copy(alpha = 0.28f),
                     modifier = Modifier.size(19.dp)
                 )
@@ -777,13 +777,13 @@ internal fun CapCutMultiTrackTimeline(
                                                 MicroBadge("${String.format(Locale.US, "%.1f", clip.speed)}×", CapCutPalette.Accent)
                                             }
                                             if (clip.reversed) {
-                                                MicroBadge("REV", Color(0xFFD83AFF))
+                                                MicroBadge("BALIK", Color(0xFFD83AFF))
                                             }
                                             if (clip.isFreeze) {
-                                                MicroBadge("FRZ", Color(0xFF4C9BFF))
+                                                MicroBadge("BEKU", Color(0xFF4C9BFF))
                                             }
                                             if (clip.stabilized) {
-                                                MicroBadge("STB", Color(0xFF28E09B))
+                                                MicroBadge("STABIL", Color(0xFF28E09B))
                                             }
                                         }
 
@@ -1186,6 +1186,15 @@ internal fun CapCutBottomToolbar(
                     ) {
                         CapCutClipAction.entries.forEach { action ->
                             val isDanger = action == CapCutClipAction.DELETE
+                            if (isDanger) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = 4.dp)
+                                        .width(1.dp)
+                                        .height(28.dp)
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                )
+                            }
                             val itemInteraction = remember { MutableInteractionSource() }
                             Column(
                                 modifier = Modifier
@@ -1302,8 +1311,8 @@ private fun sectionIcon(sec: VideoStudioSection): ImageVector = when (sec) {
 }
 
 private fun sectionBottomLabel(sec: VideoStudioSection): String = when (sec) {
-    VideoStudioSection.TIMELINE -> "Edit"
-    VideoStudioSection.AI_VIDEO -> "AI Video"
+    VideoStudioSection.TIMELINE -> "Ubah"
+    VideoStudioSection.AI_VIDEO -> "Video AI"
     VideoStudioSection.AUDIO -> "Audio"
     VideoStudioSection.TEXT_LYRICS -> "Teks"
     VideoStudioSection.EFFECTS -> "Efek"

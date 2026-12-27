@@ -80,13 +80,13 @@ fun AiMusicProjectsTab(
         // Save current project
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
-                title = "Cloud Library & Manajemen Proyek (Lokal)",
-                subtitle = "Simpan, cari, favoritkan, duplikasi & kelola proyek studio Anda di perangkat",
+                title = "Pustaka & Manajemen Proyek (Lokal)",
+                subtitle = "Simpan, cari, favoritkan, gandakan & kelola proyek studio Anda di perangkat",
                 accent = AiStudioColors.Cyan,
                 badge = "${projects.size} Proyek"
             )
             if (activeSnapshotHint.isNotBlank()) {
-                Text("Snapshot aktif: $activeSnapshotHint", color = MoisesPalette.Master, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("Proyek aktif: $activeSnapshotHint", color = MoisesPalette.Master, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
             OutlinedTextField(
                 value = newTitle,
@@ -124,7 +124,7 @@ fun AiMusicProjectsTab(
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                label = { Text("Cari proyek berdasarkan judul / folder / key") },
+                label = { Text("Cari proyek berdasarkan judul / folder / kunci") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -174,16 +174,16 @@ fun AiMusicProjectsTab(
         StudioCard(accent = AiStudioColors.Gold) {
             StudioSectionHeader(
                 title = "Pengaturan Ekspor Audio",
-                subtitle = "Format WAV PCM murni (tanpa lisensi paten codec MP3 eksternal)",
+                subtitle = "Format WAV berkualitas tinggi tanpa kompresi",
                 accent = AiStudioColors.Gold
             )
-            Text("Sample Rate", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            Text("Laju Sampel", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(22050 to "22.05 kHz", 44100 to "44.1 kHz", 48000 to "48 kHz").forEach { (sr, lbl) ->
                     StudioPillButton(lbl, exportConfig.sampleRate == sr, AiStudioColors.Gold) { onExportConfigChange(exportConfig.copy(sampleRate = sr)) }
                 }
             }
-            Text("Bit Depth & Kanal", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            Text("Kedalaman Bit & Kanal", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StudioPillButton("16-bit", exportConfig.bitDepth == 16, AiStudioColors.Cyan) { onExportConfigChange(exportConfig.copy(bitDepth = 16)) }
                 StudioPillButton("24-bit", exportConfig.bitDepth == 24, AiStudioColors.Cyan) { onExportConfigChange(exportConfig.copy(bitDepth = 24)) }
@@ -209,7 +209,7 @@ fun AiMusicProjectsTab(
         }
 
         StudioInfoBanner(
-            text = "Status Arsitektur Hybrid: Pemrosesan inti (4-stem STFT+HPSS, BPM/key/chord analyzer, pitch/tempo DSP, metronom, editor, enhancement, tuner, proyek lokal) berjalan 100% di perangkat. Sinkronisasi cloud lintas perangkat, model AI 8+ stem (Demucs/ONNX), transkripsi lirik Whisper otomatis, dan sistem akun/langganan membutuhkan integrasi backend cloud terpisah.",
+            text = "Catatan Pemrosesan: Pemisahan 4 jalur, analisis BPM/kunci/akor, pengatur nada & tempo, metronom, editor, peningkatan audio, penala, dan proyek lokal berjalan langsung di perangkat. Sinkronisasi awan, pemisahan 8+ jalur lanjut, dan transkripsi lirik otomatis memerlukan server awan terpisah.",
             accent = AiStudioColors.Amber
         )
     }

@@ -99,18 +99,18 @@ fun VideoEffectsTab(
                     StudioPillButton(ef, state.activeEffect == ef, AiStudioColors.Cyan) { onUpdateState { it.copy(activeEffect = ef) } }
                 }
             }
-            Text("Catatan: Efek AI generatif lanjutan memerlukan backend AI cloud.", fontSize = 11.sp, color = AiStudioColors.Amber)
+            Text("Catatan: Efek AI generatif lanjutan memerlukan server AI awan.", fontSize = 11.sp, color = AiStudioColors.Amber)
         }
 
         StudioCard(accent = AiStudioColors.Gold) {
-            StudioSectionHeader("Color Filters & Film Filters", accent = AiStudioColors.Gold, badge = state.activeFilter)
-            Text("Color Filters", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
+            StudioSectionHeader("Filter Warna & Film Vintage", accent = AiStudioColors.Gold, badge = state.activeFilter)
+            Text("Filter Warna", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VideoEditorCatalogs.COLOR_FILTERS.forEach { f ->
                     StudioPillButton(f, state.activeFilter == f, AiStudioColors.Gold) { onUpdateState { it.copy(activeFilter = f) } }
                 }
             }
-            Text("Film / Vintage Filters", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
+            Text("Filter Film / Vintage", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VideoEditorCatalogs.FILM_FILTERS.forEach { f ->
                     StudioPillButton(f, state.activeFilter == f, AiStudioColors.Amber) { onUpdateState { it.copy(activeFilter = f) } }
@@ -119,7 +119,7 @@ fun VideoEffectsTab(
         }
 
         StudioCard(accent = AiStudioColors.Cyan) {
-            StudioSectionHeader("Transition Effects (Antar-Klip)", accent = AiStudioColors.Cyan, badge = state.activeTransition)
+            StudioSectionHeader("Efek Transisi Antar-Klip", accent = AiStudioColors.Cyan, badge = state.activeTransition)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VideoEditorCatalogs.TRANSITIONS.forEach { tr ->
                     StudioPillButton(tr, state.activeTransition == tr, AiStudioColors.Cyan) { onUpdateState { it.copy(activeTransition = tr) } }
@@ -136,35 +136,35 @@ fun VideoAnimationMotionTab(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
-            StudioSectionHeader("6. In / Out / Combo Animation", accent = AiStudioColors.Cyan)
-            Text("In Animation", fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
+            StudioSectionHeader("6. Animasi Masuk / Keluar / Gabungan", accent = AiStudioColors.Cyan)
+            Text("Animasi Masuk", fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoEditorCatalogs.IN_ANIMATIONS.forEach { a -> StudioPillButton(a, state.inAnimation == a, AiStudioColors.Green) { onUpdateState { it.copy(inAnimation = a) } } }
             }
-            Text("Out Animation", fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
+            Text("Animasi Keluar", fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoEditorCatalogs.OUT_ANIMATIONS.forEach { a -> StudioPillButton(a, state.outAnimation == a, AiStudioColors.Red) { onUpdateState { it.copy(outAnimation = a) } } }
             }
-            Text("Combo Animation", fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
+            Text("Animasi Gabungan", fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoEditorCatalogs.COMBO_ANIMATIONS.forEach { a -> StudioPillButton(a, state.comboAnimation == a, AiStudioColors.Magenta) { onUpdateState { it.copy(comboAnimation = a) } } }
             }
         }
 
         StudioCard(accent = AiStudioColors.Magenta) {
-            StudioSectionHeader("Keyframe Animation (Zoom / Rotate / Opacity)", accent = AiStudioColors.Magenta)
-            StudioLabeledSlider("Scale / Zoom Awal", "${String.format(Locale.US, "%.2fx", state.keyframeZoomStart)}", state.keyframeZoomStart, 0.5f..2.5f, AiStudioColors.Cyan, { z -> onUpdateState { it.copy(keyframeZoomStart = z) } })
-            StudioLabeledSlider("Scale / Zoom Akhir", "${String.format(Locale.US, "%.2fx", state.keyframeZoomEnd)}", state.keyframeZoomEnd, 0.5f..2.5f, AiStudioColors.Magenta, { z -> onUpdateState { it.copy(keyframeZoomEnd = z) } })
+            StudioSectionHeader("Animasi Keyframe (Perbesar / Putar / Transparansi)", accent = AiStudioColors.Magenta)
+            StudioLabeledSlider("Ukuran / Zoom Awal", "${String.format(Locale.US, "%.2fx", state.keyframeZoomStart)}", state.keyframeZoomStart, 0.5f..2.5f, AiStudioColors.Cyan, { z -> onUpdateState { it.copy(keyframeZoomStart = z) } })
+            StudioLabeledSlider("Ukuran / Zoom Akhir", "${String.format(Locale.US, "%.2fx", state.keyframeZoomEnd)}", state.keyframeZoomEnd, 0.5f..2.5f, AiStudioColors.Magenta, { z -> onUpdateState { it.copy(keyframeZoomEnd = z) } })
             StudioLabeledSlider("Rotasi Akhir", "${state.keyframeRotEnd.toInt()}°", state.keyframeRotEnd, -180f..180f, AiStudioColors.Gold, { r -> onUpdateState { it.copy(keyframeRotEnd = r) } })
-            StudioLabeledSlider("Opacity Akhir", "${(state.keyframeOpacityEnd * 100).toInt()}%", state.keyframeOpacityEnd, 0f..1f, AiStudioColors.Green, { o -> onUpdateState { it.copy(keyframeOpacityEnd = o) } })
+            StudioLabeledSlider("Transparansi Akhir", "${(state.keyframeOpacityEnd * 100).toInt()}%", state.keyframeOpacityEnd, 0f..1f, AiStudioColors.Green, { o -> onUpdateState { it.copy(keyframeOpacityEnd = o) } })
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Motion Blur", color = Color.White, fontSize = 12.sp)
+                Text("Efek Gerak Kabur", color = Color.White, fontSize = 12.sp)
                 Switch(checked = state.motionBlur, onCheckedChange = { b -> onUpdateState { it.copy(motionBlur = b) } })
             }
         }
 
         StudioCard(accent = AiStudioColors.Gold) {
-            StudioSectionHeader("Speed Curve & Slow Motion", accent = AiStudioColors.Gold, badge = state.speedCurve.label)
+            StudioSectionHeader("Kurva Kecepatan & Gerak Lambat", accent = AiStudioColors.Gold, badge = state.speedCurve.label)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SpeedCurvePreset.entries.forEach { sp ->
                     StudioPillButton(sp.label, state.speedCurve == sp, AiStudioColors.Gold) { onUpdateState { it.copy(speedCurve = sp) } }
@@ -183,7 +183,7 @@ fun VideoAnimationMotionTab(
                 }
                 drawPath(path, AiStudioColors.Cyan, style = Stroke(3f))
             }
-            Text("Catatan: Motion Tracking & Optical Flow interpolasi frame penuh membutuhkan model/GPU neural yang belum dibundel offline.", fontSize = 11.sp, color = AiStudioColors.Amber)
+            Text("Catatan: Pelacakan Gerak & interpolasi bingkai penuh memerlukan akselerasi awan tambahan.", fontSize = 11.sp, color = AiStudioColors.Amber)
         }
     }
 }
@@ -205,17 +205,17 @@ fun VideoPhotoEditorTab(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
-            StudioSectionHeader("7. Photo Editor & Image Adjustments", accent = AiStudioColors.Cyan)
-            StudioLabeledSlider("Brightness", "${(state.photoBrightness * 100).toInt()}%", state.photoBrightness, -0.6f..0.6f, AiStudioColors.Gold, { v -> onUpdateState { it.copy(photoBrightness = v) } })
-            StudioLabeledSlider("Contrast", "${String.format(Locale.US, "%.2f", state.photoContrast)}", state.photoContrast, 0.5f..1.8f, AiStudioColors.Cyan, { v -> onUpdateState { it.copy(photoContrast = v) } })
-            StudioLabeledSlider("Saturation", "${String.format(Locale.US, "%.2f", state.photoSaturation)}", state.photoSaturation, 0f..2f, AiStudioColors.Magenta, { v -> onUpdateState { it.copy(photoSaturation = v) } })
-            StudioLabeledSlider("Warmth", "${(state.photoWarmth * 100).toInt()}%", state.photoWarmth, -1f..1f, AiStudioColors.Amber, { v -> onUpdateState { it.copy(photoWarmth = v) } })
+            StudioSectionHeader("7. Editor Foto & Penyesuaian Gambar", accent = AiStudioColors.Cyan)
+            StudioLabeledSlider("Kecerahan", "${(state.photoBrightness * 100).toInt()}%", state.photoBrightness, -0.6f..0.6f, AiStudioColors.Gold, { v -> onUpdateState { it.copy(photoBrightness = v) } })
+            StudioLabeledSlider("Kontras", "${String.format(Locale.US, "%.2f", state.photoContrast)}", state.photoContrast, 0.5f..1.8f, AiStudioColors.Cyan, { v -> onUpdateState { it.copy(photoContrast = v) } })
+            StudioLabeledSlider("Saturasi", "${String.format(Locale.US, "%.2f", state.photoSaturation)}", state.photoSaturation, 0f..2f, AiStudioColors.Magenta, { v -> onUpdateState { it.copy(photoSaturation = v) } })
+            StudioLabeledSlider("Kehangatan", "${(state.photoWarmth * 100).toInt()}%", state.photoWarmth, -1f..1f, AiStudioColors.Amber, { v -> onUpdateState { it.copy(photoWarmth = v) } })
         }
 
         StudioCard(accent = AiStudioColors.Green) {
-            StudioSectionHeader("Photo Collage & Poster/Thumbnail Maker", subtitle = "${selectedPhotos.size} foto dipilih", accent = AiStudioColors.Green)
+            StudioSectionHeader("Kolase Foto & Pembuat Poster/Sampul", subtitle = "${selectedPhotos.size} foto dipilih", accent = AiStudioColors.Green)
             PremiumButton(
-                text = "Pilih 1–4 Foto (Android Photo Picker)",
+                text = "Pilih 1–4 Foto dari Galeri",
                 onClick = onPickPhotos,
                 tier = PremiumButtonTier.SECONDARY,
                 leadingIcon = Icons.Default.PhotoLibrary,
@@ -280,7 +280,7 @@ fun VideoPhotoEditorTab(
         }
 
         StudioInfoBanner(
-            text = "Fitur AI Photo Enhancement, Background Removal foto, Face/Body Retouch, AI Image Generator & AI Image Expansion memerlukan API/model AI cloud eksternal yang belum terhubung di build ini.",
+            text = "Peningkatan Foto AI, Hapus Latar foto & Perhalus Wajah memerlukan layanan awan tambahan. Untuk membuat atau mengubah gambar AI, buka tab Studio AI.",
             accent = AiStudioColors.Amber
         )
     }
@@ -349,25 +349,25 @@ fun VideoExportShareTab(
                     }
                 }
             }
-            Text("Frame Rate (FPS)", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
+            Text("Laju Bingkai (FPS)", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(24, 30, 60).forEach { fps ->
                     StudioPillButton("$fps FPS", state.exportFps == fps, AiStudioColors.Gold) { onUpdateState { it.copy(exportFps = fps) } }
                 }
             }
-            StudioLabeledSlider("Bitrate / Kualitas", "${state.exportBitrateMbps} Mbps", state.exportBitrateMbps.toFloat(), 4f..35f, AiStudioColors.Green, { b -> onUpdateState { it.copy(exportBitrateMbps = b.toInt()) } })
+            StudioLabeledSlider("Laju Bit / Kualitas", "${state.exportBitrateMbps} Mbps", state.exportBitrateMbps.toFloat(), 4f..35f, AiStudioColors.Green, { b -> onUpdateState { it.copy(exportBitrateMbps = b.toInt()) } })
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Mode HDR (Jika Format & Layar Mendukung)", color = Color.White, fontSize = 12.sp)
                 Switch(checked = state.hdrEnabled, onCheckedChange = { h -> onUpdateState { it.copy(hdrEnabled = h) } })
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Tampilkan Watermark LEMBATA", color = Color.White, fontSize = 12.sp)
+                Text("Tampilkan Tanda Air LEMBATA", color = Color.White, fontSize = 12.sp)
                 Switch(checked = state.showWatermark, onCheckedChange = { w -> onUpdateState { it.copy(showWatermark = w) } })
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PremiumButton(
-                    text = "Simpan Draft",
+                    text = "Simpan Draf",
                     onClick = onSaveDraft,
                     tier = PremiumButtonTier.SECONDARY,
                     leadingIcon = Icons.Default.Save,

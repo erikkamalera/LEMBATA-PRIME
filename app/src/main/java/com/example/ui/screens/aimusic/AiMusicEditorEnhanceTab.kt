@@ -68,16 +68,16 @@ fun AiMusicEditorEnhanceTab(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     StudioSectionHeader(
-                        title = "Audio Editor Profesional",
-                        subtitle = "Non-destruktif (file asli tetap aman) • Trim, Fade, Reverse, Gate",
+                        title = "Editor Audio Profesional",
+                        subtitle = "Aman (file asli terjaga) • Potong, Halus, Mundur, Gerbang Bising",
                         accent = AiStudioColors.Cyan
                     )
                 }
                 IconButton(onClick = onUndo, enabled = canUndo) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", tint = if (canUndo) Color.White else Color.White.copy(alpha = 0.25f))
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Urungkan", tint = if (canUndo) Color.White else Color.White.copy(alpha = 0.25f))
                 }
                 IconButton(onClick = onRedo, enabled = canRedo) {
-                    Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo", tint = if (canRedo) Color.White else Color.White.copy(alpha = 0.25f))
+                    Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Ulangi", tint = if (canRedo) Color.White else Color.White.copy(alpha = 0.25f))
                 }
             }
 
@@ -91,7 +91,7 @@ fun AiMusicEditorEnhanceTab(
                 modifier = Modifier.fillMaxWidth().height(72.dp)
             )
 
-            Text("Trim / Crop Rentang Aktif", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            Text("Potong Rentang Aktif", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
             RangeSlider(
                 value = editState.trimStartFrac..editState.trimEndFrac,
                 onValueChange = { r ->
@@ -104,17 +104,17 @@ fun AiMusicEditorEnhanceTab(
                 Text("Akhir: ${formatStudioTimecode((editState.trimEndFrac * durationMs).toLong())}", color = AiStudioColors.Gold, fontSize = 11.sp)
             }
 
-            StudioLabeledSlider("Gain Adjustment", "${String.format(Locale.US, "%+.1f", editState.gainDb)} dB", editState.gainDb, -18f..12f, AiStudioColors.Cyan, { onUpdateEdit(editState.copy(gainDb = it)) })
-            StudioLabeledSlider("Fade In", "${editState.fadeInMs} ms", editState.fadeInMs.toFloat(), 0f..5000f, AiStudioColors.Green, { onUpdateEdit(editState.copy(fadeInMs = it.roundToInt().toLong())) })
-            StudioLabeledSlider("Fade Out", "${editState.fadeOutMs} ms", editState.fadeOutMs.toFloat(), 0f..5000f, AiStudioColors.Green, { onUpdateEdit(editState.copy(fadeOutMs = it.roundToInt().toLong())) })
-            StudioLabeledSlider("Noise Gate Dasar", "${(editState.noiseGateLevel * 100).toInt()}%", editState.noiseGateLevel, 0f..1f, AiStudioColors.Amber, { onUpdateEdit(editState.copy(noiseGateLevel = it)) })
+            StudioLabeledSlider("Penguat Suara", "${String.format(Locale.US, "%+.1f", editState.gainDb)} dB", editState.gainDb, -18f..12f, AiStudioColors.Cyan, { onUpdateEdit(editState.copy(gainDb = it)) })
+            StudioLabeledSlider("Muncul Pelan", "${editState.fadeInMs} ms", editState.fadeInMs.toFloat(), 0f..5000f, AiStudioColors.Green, { onUpdateEdit(editState.copy(fadeInMs = it.roundToInt().toLong())) })
+            StudioLabeledSlider("Hilang Pelan", "${editState.fadeOutMs} ms", editState.fadeOutMs.toFloat(), 0f..5000f, AiStudioColors.Green, { onUpdateEdit(editState.copy(fadeOutMs = it.roundToInt().toLong())) })
+            StudioLabeledSlider("Gerbang Bising Dasar", "${(editState.noiseGateLevel * 100).toInt()}%", editState.noiseGateLevel, 0f..1f, AiStudioColors.Amber, { onUpdateEdit(editState.copy(noiseGateLevel = it)) })
 
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 StudioPillButton("Normalisasi", editState.normalized, AiStudioColors.Green) { onUpdateEdit(editState.copy(normalized = !editState.normalized)) }
-                StudioPillButton("Reverse", editState.reversed, AiStudioColors.Magenta) { onUpdateEdit(editState.copy(reversed = !editState.reversed)) }
+                StudioPillButton("Mundur", editState.reversed, AiStudioColors.Magenta) { onUpdateEdit(editState.copy(reversed = !editState.reversed)) }
                 StudioPillButton("Hapus Hening", editState.silenceRemoved, AiStudioColors.Amber) { onUpdateEdit(editState.copy(silenceRemoved = !editState.silenceRemoved)) }
                 PremiumButton(
-                    text = "Marker (${editState.markersMs.size})",
+                    text = "Penanda (${editState.markersMs.size})",
                     onClick = onAddMarker,
                     tier = PremiumButtonTier.SECONDARY,
                     leadingIcon = Icons.Default.BookmarkAdd,
@@ -135,7 +135,7 @@ fun AiMusicEditorEnhanceTab(
                     editState.silenceRemoved
                 if (editModified) {
                     PremiumButton(
-                        text = "Reset Edit",
+                        text = "Ulang Sunting",
                         onClick = { onUpdateEdit(AudioEditState(markersMs = editState.markersMs)) },
                         tier = PremiumButtonTier.SECONDARY,
                         leadingIcon = Icons.Default.Refresh,
@@ -149,28 +149,49 @@ fun AiMusicEditorEnhanceTab(
                 }
             }
             if (editState.markersMs.isNotEmpty()) {
-                Text(
-                    "Bookmark: ${editState.markersMs.joinToString(" • ") { formatStudioTimecode(it) }}",
-                    color = AiStudioColors.Gold,
-                    fontSize = 11.sp
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Penanda: ${editState.markersMs.joinToString(" • ") { formatStudioTimecode(it) }}",
+                        color = AiStudioColors.Gold,
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioPillButton(
+                        text = "Hapus",
+                        selected = false,
+                        accent = AiStudioColors.Red,
+                        testTag = "ai_editor_clear_markers_btn"
+                    ) {
+                        onUpdateEdit(editState.copy(markersMs = emptyList()))
+                    }
+                }
             }
         }
 
         // AI Audio Enhancement
         StudioCard(accent = AiStudioColors.Magenta) {
             StudioSectionHeader(
-                title = "AI Audio Enhancement (On-Device DSP)",
-                subtitle = "Perjernih vokal, redam noise & dengung hum 60/80 Hz, A/B preview",
+                title = "Peningkat Suara AI (Langsung di Perangkat)",
+                subtitle = "Perjernih vokal, redam bising & dengung 60/80 Hz, bandingkan hasil",
                 accent = AiStudioColors.Magenta,
-                badge = if (enhanceParams.wetDryMix < 0.05f) "Original" else "${(enhanceParams.wetDryMix * 100).toInt()}% Wet"
+                badge = if (enhanceParams.wetDryMix < 0.05f) "Asli" else "${(enhanceParams.wetDryMix * 100).toInt()}% Efek"
             )
             // 1-Tap Moises-style Enhancement Presets
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                StudioPillButton("Vokal Jernih", false, AiStudioColors.Magenta) {
+                val isClearVocal = kotlin.math.abs(enhanceParams.noiseReduction - 0.55f) < 0.03f &&
+                    kotlin.math.abs(enhanceParams.vocalClarity - 0.65f) < 0.03f
+                val isPodcast = kotlin.math.abs(enhanceParams.noiseReduction - 0.72f) < 0.03f &&
+                    enhanceParams.humRemovalHz == 60
+                val isSoftStudio = kotlin.math.abs(enhanceParams.noiseReduction - 0.32f) < 0.03f &&
+                    kotlin.math.abs(enhanceParams.deReverb - 0.2f) < 0.03f
+                StudioPillButton("Vokal Jernih", isClearVocal, AiStudioColors.Magenta) {
                     onUpdateEnhance(
                         AudioEnhanceParams(
                             noiseReduction = 0.55f,
@@ -183,7 +204,7 @@ fun AiMusicEditorEnhanceTab(
                         )
                     )
                 }
-                StudioPillButton("Podcast", false, AiStudioColors.Cyan) {
+                StudioPillButton("Podcast", isPodcast, AiStudioColors.Cyan) {
                     onUpdateEnhance(
                         AudioEnhanceParams(
                             noiseReduction = 0.72f,
@@ -196,7 +217,7 @@ fun AiMusicEditorEnhanceTab(
                         )
                     )
                 }
-                StudioPillButton("Studio Halus", false, AiStudioColors.Green) {
+                StudioPillButton("Studio Halus", isSoftStudio, AiStudioColors.Green) {
                     onUpdateEnhance(
                         AudioEnhanceParams(
                             noiseReduction = 0.32f,
@@ -209,23 +230,23 @@ fun AiMusicEditorEnhanceTab(
                         )
                     )
                 }
-                StudioPillButton("Reset DSP", false, AiStudioColors.Gold) {
+                StudioPillButton("Ulang Efek", false, AiStudioColors.Gold) {
                     onUpdateEnhance(AudioEnhanceParams())
                 }
             }
-            StudioLabeledSlider("Noise Reduction", "${(enhanceParams.noiseReduction * 100).toInt()}%", enhanceParams.noiseReduction, 0f..1f, AiStudioColors.Cyan, { onUpdateEnhance(enhanceParams.copy(noiseReduction = it)) })
-            StudioLabeledSlider("Vocal Clarity / Presence", "${(enhanceParams.vocalClarity * 100).toInt()}%", enhanceParams.vocalClarity, 0f..1f, AiStudioColors.Magenta, { onUpdateEnhance(enhanceParams.copy(vocalClarity = it)) })
-            StudioLabeledSlider("De-Esser (Kurangi 'S')", "${(enhanceParams.deEsser * 100).toInt()}%", enhanceParams.deEsser, 0f..1f, AiStudioColors.Amber, { onUpdateEnhance(enhanceParams.copy(deEsser = it)) })
-            StudioLabeledSlider("De-Reverb (Kurangi Gema)", "${(enhanceParams.deReverb * 100).toInt()}%", enhanceParams.deReverb, 0f..1f, AiStudioColors.Blue, { onUpdateEnhance(enhanceParams.copy(deReverb = it)) })
+            StudioLabeledSlider("Kurangi Bising", "${(enhanceParams.noiseReduction * 100).toInt()}%", enhanceParams.noiseReduction, 0f..1f, AiStudioColors.Cyan, { onUpdateEnhance(enhanceParams.copy(noiseReduction = it)) })
+            StudioLabeledSlider("Kejernihan Vokal", "${(enhanceParams.vocalClarity * 100).toInt()}%", enhanceParams.vocalClarity, 0f..1f, AiStudioColors.Magenta, { onUpdateEnhance(enhanceParams.copy(vocalClarity = it)) })
+            StudioLabeledSlider("Peredam Desis ('S')", "${(enhanceParams.deEsser * 100).toInt()}%", enhanceParams.deEsser, 0f..1f, AiStudioColors.Amber, { onUpdateEnhance(enhanceParams.copy(deEsser = it)) })
+            StudioLabeledSlider("Kurangi Gema", "${(enhanceParams.deReverb * 100).toInt()}%", enhanceParams.deReverb, 0f..1f, AiStudioColors.Blue, { onUpdateEnhance(enhanceParams.copy(deReverb = it)) })
             StudioLabeledSlider("Intensitas Efek (Sebelum ↔ Sesudah)", "${(enhanceParams.wetDryMix * 100).toInt()}%", enhanceParams.wetDryMix, 0f..1f, AiStudioColors.Green, { onUpdateEnhance(enhanceParams.copy(wetDryMix = it)) })
 
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Hum Off", 60 to "Filter 60 Hz", 80 to "Filter 80 Hz").forEach { (hz, lbl) ->
+                listOf(0 to "Dengung Mati", 60 to "Saring 60 Hz", 80 to "Saring 80 Hz").forEach { (hz, lbl) ->
                     StudioPillButton(lbl, enhanceParams.humRemovalHz == hz, AiStudioColors.Cyan) { onUpdateEnhance(enhanceParams.copy(humRemovalHz = hz)) }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Loudness Normalization (-1 dBFS)", color = Color.White, fontSize = 12.sp)
+                Text("Ratakan Kenyaringan (-1 dBFS)", color = Color.White, fontSize = 12.sp)
                 Switch(checked = enhanceParams.normalizeLoudness, onCheckedChange = { onUpdateEnhance(enhanceParams.copy(normalizeLoudness = it)) })
             }
 
@@ -262,8 +283,8 @@ fun AiMusicEditorEnhanceTab(
         // Voice Studio & Recording Launcher
         StudioCard(accent = AiStudioColors.Blue) {
             StudioSectionHeader(
-                title = "Voice Studio & Recording",
-                subtitle = "Buka studio vokal lengkap: Rekam, Perbaiki Nada, Campur & Poles Akhir",
+                title = "Studio Rekam Vokal",
+                subtitle = "Buka studio vokal lengkap: Rekam, Koreksi Nada, Campur & Poles Akhir",
                 accent = AiStudioColors.Blue
             )
             PremiumButton(

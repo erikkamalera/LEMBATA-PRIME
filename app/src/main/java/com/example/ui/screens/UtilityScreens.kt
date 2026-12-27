@@ -287,7 +287,7 @@ fun CleanupScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(item.bucketName.ifBlank { item.uri }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     IconButton(onClick = { pendingDelete = item }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete duplicate", tint = MaterialTheme.colorScheme.error)
+                                        Icon(Icons.Default.Delete, contentDescription = "Hapus duplikat", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
@@ -318,8 +318,8 @@ fun NotificationsScreen(
             onBack = onBack,
             actions = {
                 if (notifications.isNotEmpty()) {
-                    IconButton(onClick = onMarkAllRead) { Icon(Icons.Default.DoneAll, contentDescription = "Mark all read", tint = ext.goldAccent) }
-                    IconButton(onClick = onClearAll) { Icon(Icons.Default.Delete, contentDescription = "Clear all") }
+                    IconButton(onClick = onMarkAllRead) { Icon(Icons.Default.DoneAll, contentDescription = "Tandai semua dibaca", tint = ext.goldAccent) }
+                    IconButton(onClick = onClearAll) { Icon(Icons.Default.Delete, contentDescription = "Hapus semua") }
                 }
             }
         )

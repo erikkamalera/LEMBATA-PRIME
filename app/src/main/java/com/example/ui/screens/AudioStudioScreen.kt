@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -199,6 +200,13 @@ fun AudioStudioScreen(
                             }
                         }
                     },
+                    onSelectStage = { stage ->
+                        activeTool = when (stage) {
+                            2 -> AudioStudioTool.VOCAL_MIXING
+                            3 -> AudioStudioTool.AUDIO_MASTERING
+                            else -> AudioStudioTool.PITCH_CORRECTION
+                        }
+                    },
                     onShowMessage = onShowMessage
                 )
             }
@@ -225,6 +233,13 @@ fun AudioStudioScreen(
                             }
                         }
                     },
+                    onSelectStage = { stage ->
+                        activeTool = when (stage) {
+                            1 -> AudioStudioTool.PITCH_CORRECTION
+                            3 -> AudioStudioTool.AUDIO_MASTERING
+                            else -> AudioStudioTool.VOCAL_MIXING
+                        }
+                    },
                     onShowMessage = onShowMessage
                 )
             }
@@ -245,6 +260,13 @@ fun AudioStudioScreen(
                             onMediaLibraryUpdated()
                             activeVocalTake = updated
                             activeTool = AudioStudioTool.VOCAL_RECORDER
+                        }
+                    },
+                    onSelectStage = { stage ->
+                        activeTool = when (stage) {
+                            1 -> AudioStudioTool.PITCH_CORRECTION
+                            2 -> AudioStudioTool.VOCAL_MIXING
+                            else -> AudioStudioTool.AUDIO_MASTERING
                         }
                     },
                     onShowMessage = onShowMessage
@@ -281,7 +303,7 @@ fun AudioStudioScreen(
                                 activeVocalTake = rec
                                 activeTool = AudioStudioTool.PITCH_CORRECTION
                             } else {
-                                onShowMessage("Pilih file audio vokal untuk dibuka di Pitch Correction & Auto Harmony.")
+                                onShowMessage("Pilih file audio vokal untuk dibuka di Koreksi Nada & Harmoni Otomatis.")
                                 directPitchAudioPicker.launch(arrayOf("audio/*"))
                             }
                         }
@@ -400,13 +422,13 @@ private fun AudioStudioHubContent(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Audio Studio",
+                    "Studio Audio",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Black,
                     color = Color.White
                 )
                 Text(
-                    "Mixer Stem & Booth Vokal • $tracksCount Audio Siap",
+                    "Pencampur Jalur & Ruang Vokal • $tracksCount Audio Siap",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF00E5B0)
                 )
@@ -448,12 +470,12 @@ private fun AudioStudioHubContent(
                 }
             }
 
-            // 1. AI Music Studio (unified stem mixer & audio lab)
+            // 1. Studio Musik AI (unified stem mixer & audio lab)
             AudioStudioFeatureCard(
                 numberBadge = "01",
-                title = "AI Music Studio",
-                subtitle = "Pisahkan 4 stem (Vokal, Drum, Bass, Lainnya) dengan mixer & waveform real-time, deteksi BPM/Key/Chord, Pitch & Tempo, Metronom, Lirik & Mode Panggung.",
-                badges = listOf("4-Stem Mixer", "Chord & Tempo", "Backing Track"),
+                title = "Studio Musik AI",
+                subtitle = "Pisahkan 4 jalur (Vokal, Drum, Bass, Lainnya) dengan pencampur & gelombang langsung, deteksi Tempo/Kunci/Akor, Nada & Kecepatan, Metronom, Lirik & Mode Panggung.",
+                badges = listOf("Pencampur 4 Jalur", "Akor & Tempo", "Musik Pengiring"),
                 icon = Icons.Default.AutoAwesome,
                 accentColor = Color(0xFFC084FC),
                 testTag = "audio_studio_ai_music_card",
@@ -464,20 +486,20 @@ private fun AudioStudioHubContent(
             AudioStudioFeatureCard(
                 numberBadge = "02",
                 title = "Rekam Vokal Jarak 1 m",
-                subtitle = "Panduan 3 langkah mudah: pilih mode jarak & karaoke, pantau level suara real-time dengan auto-gain besar, lalu simpan & olah (Pitch, Mix, Master).",
-                badges = listOf("Panduan 3 Langkah", "Auto-Gain 1 m", "Anti-Bocor"),
+                subtitle = "Panduan 3 langkah mudah: pilih mode jarak & karaoke, pantau level suara langsung dengan penguatan otomatis, lalu simpan & olah (Koreksi Nada, Campur, Poles Akhir).",
+                badges = listOf("Panduan 3 Langkah", "Penguat Otomatis 1 m", "Anti-Bocor"),
                 icon = Icons.Default.Mic,
                 accentColor = Color(0xFF00E5B0),
                 testTag = "audio_studio_recorder_card",
                 onClick = { onOpenTool(AudioStudioTool.VOCAL_RECORDER) }
             )
 
-            // 3. Pitch Correction & Auto Vocal Harmony (Direct Link)
+            // 3. Koreksi Nada & Harmoni Otomatis (Direct Link)
             AudioStudioFeatureCard(
                 numberBadge = "03",
-                title = "Pitch Correction & Harmoni",
-                subtitle = "Editor nada presisi ala Melodyne dengan 7 alat blob, Auto-Tune & Snap Skala, plus Auto Vocal Harmony duet/trio/choir bebas benturan dalam 1 ketuk.",
-                badges = listOf("Gaya Melodyne", "Auto Harmony", "Akses Cepat"),
+                title = "Koreksi Nada & Harmoni",
+                subtitle = "Editor nada presisi dengan 7 alat nada, Setel Otomatis & Pas Skala, plus Harmoni Vokal Otomatis duet/trio/koor bebas benturan dalam 1 ketuk.",
+                badges = listOf("Edit Nada Presisi", "Harmoni Otomatis", "Akses Cepat"),
                 icon = Icons.Default.Tune,
                 accentColor = Color(0xFFF59E42),
                 testTag = "audio_studio_pitch_harmony_card",
@@ -508,6 +530,7 @@ private fun AudioStudioFeatureCard(
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
             .premiumPressFx(cardInteraction, RoundedCornerShape(20.dp), accentGlow = accentColor, isDark = true)
             .border(
                 1.dp,
@@ -588,7 +611,12 @@ private fun AudioStudioFeatureCard(
                     lineHeight = 18.sp
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     badges.forEach { b ->
                         Surface(
                             color = accentColor.copy(alpha = 0.14f),

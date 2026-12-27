@@ -112,6 +112,31 @@ class VocalIsolationAndHarmonyTest {
     }
 
     @Test
+    fun polishNearFieldTakeRejectsNonVocalBandNoiseAndBoostsQuietPhrase() {
+        val len = sr * 2
+        val pcm = ShortArray(len) { i ->
+            if (i in (sr / 4) until (sr * 3 / 4)) {
+                // Soft clear 1-meter vocal tone (fundamental + harmonic)
+                val v = sin(2.0 * PI * 320.0 * i / sr) * 0.10 + sin(2.0 * PI * 640.0 * i / sr) * 0.05
+                (v * 32767.0).toInt().toShort()
+            } else {
+                // Loud out-of-band rumble / hiss outside vocal band
+                val rumble = sin(2.0 * PI * 80.0 * i / sr) * 0.25 + sin(2.0 * PI * 6200.0 * i / sr) * 0.18
+                (rumble * 32767.0).toInt().toShort()
+            }
+        }
+        val polished = VocalProximityPostProcessor.polishNearFieldTake(
+            mono = pcm,
+            sampleRate = sr,
+            preset = VocalDistancePreset.IDEAL_1M
+        )
+        val activeRms = rms(DoubleArray(sr / 4) { polished[sr * 3 / 8 + it] / 32768.0 })
+        val noiseRms = rms(DoubleArray(sr / 2) { polished[sr * 5 / 4 + it] / 32768.0 })
+        assertTrue("Quiet 1m vocal phrase must be lifted cleanly (got $activeRms)", activeRms > 0.20)
+        assertTrue("Non-vocal outside noise must be strongly rejected (got $noiseRms)", noiseRms < 0.025)
+    }
+
+    @Test
     fun quickAutoTuneImprovesIntonationAccuracy() {
         val offKey = listOf(
             PitchNoteSegment(0, 0, 400, 60.48f, 0.9f, 0.3f, true, 0f),

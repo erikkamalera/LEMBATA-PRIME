@@ -153,7 +153,7 @@ fun AiMusicLiveModeScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("ai_live_back")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Keluar Live Mode", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Keluar Mode Panggung", tint = Color.White)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text("MODE PANGGUNG • ${formatStudioTimecode(currentPosMs)} / ${formatStudioTimecode(durationMs)}", fontSize = 10.sp, fontWeight = FontWeight.Black, color = MoisesPalette.Master, letterSpacing = 1.sp)
@@ -363,13 +363,13 @@ private fun LiveTransportPanel(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricChip("BPM", "${bpm.roundToInt()}", MoisesPalette.Bass, Modifier.weight(1f))
-                MetricChip("KEY", MusicTheoryUtil.transposeKeyLabel(keyLabel, semitoneShift), MoisesPalette.Vocals, Modifier.weight(1f))
-                MetricChip("SPEED", "$speedPercent%", MoisesPalette.Gold, Modifier.weight(1f))
+                MetricChip("KUNCI", MusicTheoryUtil.transposeKeyLabel(keyLabel, semitoneShift), MoisesPalette.Vocals, Modifier.weight(1f))
+                MetricChip("LAJU", "$speedPercent%", MoisesPalette.Gold, Modifier.weight(1f))
             }
             // Live Key Stepper
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PremiumButton(
-                    text = "Key -1",
+                    text = "Kunci -1",
                     onClick = { onShiftSemitone(-1) },
                     tier = PremiumButtonTier.SECONDARY,
                     contentColor = Color.White,
@@ -385,7 +385,7 @@ private fun LiveTransportPanel(
                     fontSize = 13.sp
                 )
                 PremiumButton(
-                    text = "Key +1",
+                    text = "Kunci +1",
                     onClick = { onShiftSemitone(1) },
                     tier = PremiumButtonTier.SECONDARY,
                     contentColor = Color.White,
@@ -396,7 +396,7 @@ private fun LiveTransportPanel(
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PremiumButton(
-                    text = if (isPlaying) "STOP" else "PLAY",
+                    text = if (isPlaying) "BERHENTI" else "PUTAR",
                     onClick = onTogglePlay,
                     tier = if (isPlaying) PremiumButtonTier.DANGER else PremiumButtonTier.PRIMARY,
                     leadingIcon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -409,7 +409,7 @@ private fun LiveTransportPanel(
                     testTag = "ai_live_play_btn"
                 )
                 PremiumButton(
-                    text = if (metronomeRunning) "KLIK ON" else "KLIK OFF",
+                    text = if (metronomeRunning) "KLIK AKTIF" else "KLIK MATI",
                     onClick = onToggleMetronome,
                     tier = if (metronomeRunning) PremiumButtonTier.PRIMARY else PremiumButtonTier.SECONDARY,
                     accentColor = if (metronomeRunning) MoisesPalette.Gold else MoisesPalette.RowBg,
@@ -440,9 +440,9 @@ private fun LiveStemMixerPanel(
         modifier = Modifier.fillMaxWidth().border(1.dp, MoisesPalette.Hairline, RoundedCornerShape(18.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StudioSectionHeader("Live Stem Faders", subtitle = "Layar tetap menyala otomatis selama tampil", accent = MoisesPalette.Master)
+            StudioSectionHeader("Pengatur Jalur Panggung", subtitle = "Layar tetap menyala otomatis selama tampil", accent = MoisesPalette.Master)
             if (!hasStems) {
-                Text("Pisahkan stem di tab Mixer terlebih dahulu untuk mengatur fader instrumen secara live.", color = MoisesPalette.Muted, fontSize = 12.sp)
+                Text("Pisahkan jalur instrumen di tab Campur terlebih dahulu untuk mengatur volume secara langsung.", color = MoisesPalette.Muted, fontSize = 12.sp)
             } else {
                 // Quick 1-Tap Stage Mix Presets
                 Row(
@@ -460,13 +460,13 @@ private fun LiveStemMixerPanel(
                     StudioPillButton("Karaoke", vocalsMix.muted, MoisesPalette.Vocals) {
                         onUpdateStemMix(vocalsMix.copy(muted = true, solo = false), drumsMix.copy(muted = false), bassMix.copy(muted = false), otherMix.copy(muted = false))
                     }
-                    StudioPillButton("Acapella", vocalsMix.solo, MoisesPalette.Vocals) {
+                    StudioPillButton("Vokal Saja", vocalsMix.solo, MoisesPalette.Vocals) {
                         onUpdateStemMix(vocalsMix.copy(muted = false, solo = true), drumsMix.copy(solo = false), bassMix.copy(solo = false), otherMix.copy(solo = false))
                     }
-                    StudioPillButton("No Drum", drumsMix.muted, MoisesPalette.Drums) {
+                    StudioPillButton("Tanpa Drum", drumsMix.muted, MoisesPalette.Drums) {
                         onUpdateStemMix(vocalsMix.copy(muted = false), drumsMix.copy(muted = true, solo = false), bassMix.copy(muted = false), otherMix.copy(muted = false))
                     }
-                    StudioPillButton("No Bass", bassMix.muted, MoisesPalette.Bass) {
+                    StudioPillButton("Tanpa Bass", bassMix.muted, MoisesPalette.Bass) {
                         onUpdateStemMix(vocalsMix.copy(muted = false), drumsMix.copy(muted = false), bassMix.copy(muted = true, solo = false), otherMix.copy(muted = false))
                     }
                 }
@@ -496,7 +496,7 @@ private fun LiveSetlistPanel(
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("SETLIST PANGGUNG (${setlist.size})", color = MoisesPalette.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                Text("DAFTAR LAGU PANGGUNG (${setlist.size})", color = MoisesPalette.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                 if (setlist.size > 1) {
                     Row {
                         IconButton(onClick = {
@@ -515,7 +515,7 @@ private fun LiveSetlistPanel(
                 }
             }
             if (setlist.isEmpty()) {
-                Text("Tambahkan lagu ke Setlist di tab Latihan.", color = MoisesPalette.Muted, fontSize = 12.sp)
+                Text("Tambahkan lagu ke Daftar Lagu di tab Latihan.", color = MoisesPalette.Muted, fontSize = 12.sp)
             } else {
                 setlist.forEachIndexed { idx, item ->
                     val active = idx == currentIdx

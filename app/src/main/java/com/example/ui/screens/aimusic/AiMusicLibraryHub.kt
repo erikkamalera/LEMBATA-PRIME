@@ -154,7 +154,7 @@ internal fun AiMusicLibraryHub(
                     maxLines = 1
                 )
                 Text(
-                    text = "Studio Musik AI • ${audioTracks.size} lagu • ${setlist.size} setlist",
+                    text = "Studio Musik AI • ${audioTracks.size} lagu • ${setlist.size} daftar lagu",
                     color = MoisesPalette.Muted,
                     fontSize = 11.sp,
                     maxLines = 1
@@ -293,7 +293,7 @@ internal fun AiMusicLibraryHub(
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     SmallMetaChip(
-                                        text = if (displayedKey == "-") "Key —" else displayedKey,
+                                        text = if (displayedKey == "-") "Kunci —" else displayedKey,
                                         color = MoisesPalette.Master
                                     )
                                     SmallMetaChip(
@@ -301,7 +301,7 @@ internal fun AiMusicLibraryHub(
                                         color = MoisesPalette.Bass
                                     )
                                     if (hasStems) {
-                                        SmallMetaChip(text = "4-Stem Siap", color = MoisesPalette.Other)
+                                        SmallMetaChip(text = "4 Jalur Siap", color = MoisesPalette.Other)
                                     }
                                     if (activeDurationMs > 0L) {
                                         SmallMetaChip(text = formatStudioTimecode(activeDurationMs), color = MoisesPalette.Muted)
@@ -315,7 +315,7 @@ internal fun AiMusicLibraryHub(
                                     .background(MoisesPalette.Master),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Buka Mixer", tint = Color(0xFF041510))
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Buka Pencampur", tint = Color(0xFF041510))
                             }
                         }
                     }
@@ -328,7 +328,7 @@ internal fun AiMusicLibraryHub(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Cari lagu, proyek, atau setlist...", fontSize = 13.sp, color = MoisesPalette.Muted) },
+                        placeholder = { Text("Cari lagu, proyek, atau daftar lagu...", fontSize = 13.sp, color = MoisesPalette.Muted) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MoisesPalette.Muted) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -361,7 +361,7 @@ internal fun AiMusicLibraryHub(
                             onClick = { filterMode = "SEMUA" }
                         )
                         StudioPillButton(
-                            text = "Setlist (${filteredSetlist.size})",
+                            text = "Daftar Lagu (${filteredSetlist.size})",
                             selected = filterMode == "SETLIST",
                             accent = MoisesPalette.Gold,
                             onClick = { filterMode = "SETLIST" }
@@ -381,7 +381,7 @@ internal fun AiMusicLibraryHub(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "SETLIST PANGGUNG",
+                            text = "DAFTAR LAGU PANGGUNG",
                             color = MoisesPalette.Gold,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -428,7 +428,7 @@ internal fun AiMusicLibraryHub(
                 if (filteredSetlist.isEmpty()) {
                     item {
                         EmptyHubCard(
-                            title = "Belum ada lagu di Setlist",
+                            title = "Belum ada lagu di Daftar Lagu",
                             subtitle = "Tambahkan lagu dari tab Latihan untuk persiapan panggung."
                         )
                     }
@@ -536,7 +536,7 @@ internal fun AiMusicLibraryHub(
                         EmptyHubCard(
                             title = if (searchQuery.isBlank()) "Koleksi audio masih kosong" else "Lagu tidak ditemukan",
                             subtitle = if (searchQuery.isBlank()) {
-                                "Ketuk tombol 'Tambah Lagu / Impor Audio' di atas untuk memulai pemisahan 4-stem."
+                                "Ketuk tombol 'Tambah Lagu / Impor Audio' di atas untuk memulai pemisahan 4 jalur."
                             } else {
                                 "Coba kata kunci pencarian lain."
                             },
@@ -602,13 +602,13 @@ internal fun AiMusicLibraryHub(
                                         val ext = item.displayName.substringAfterLast('.', "AUDIO").uppercase().take(4)
                                         SmallMetaChip(ext, MoisesPalette.Muted)
                                         if (isActive) {
-                                            SmallMetaChip(if (hasStems) "4-Stem" else "Aktif", MoisesPalette.Master)
+                                            SmallMetaChip(if (hasStems) "4 Jalur" else "Aktif", MoisesPalette.Master)
                                         }
                                     }
                                 }
                                 Icon(
                                     Icons.Default.PlayArrow,
-                                    contentDescription = "Buka lagu di Mixer",
+                                    contentDescription = "Buka lagu di Pencampur",
                                     tint = if (isActive) MoisesPalette.Master else MoisesPalette.Muted
                                 )
                             }
@@ -640,7 +640,7 @@ internal fun AiMusicLibraryHub(
             )
             LibraryBottomTab(
                 icon = Icons.Default.Tune,
-                label = "Mixer",
+                label = "Campur",
                 selected = false,
                 accent = MoisesPalette.Vocals,
                 onClick = onResumeActiveTrack
@@ -654,7 +654,7 @@ internal fun AiMusicLibraryHub(
             )
             LibraryBottomTab(
                 icon = Icons.Default.LiveTv,
-                label = "Live",
+                label = "Panggung",
                 selected = false,
                 accent = MoisesPalette.Bass,
                 onClick = onOpenLiveMode

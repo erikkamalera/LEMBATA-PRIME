@@ -52,6 +52,7 @@ import com.example.media.DevicePerformanceReport
 import com.example.ui.components.PremiumButton
 import com.example.ui.components.PremiumButtonTier
 import com.example.ui.components.premiumPressFx
+import com.example.media.formatStudioTimecode
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -120,7 +121,8 @@ internal fun VideoEditorCapCutExportSheet(
                 Column {
                     Text("Pengaturan Ekspor", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black)
                     Text(
-                        text = if (deviceReport.supports4KExport) "HW Encoder siap hingga 4K" else "Batas HW perangkat: maks 1080p",
+                        text = "${formatStudioTimecode(state.totalDurationMs)} • ${state.ratio.label} • " +
+                            if (deviceReport.supports4KExport) "HW siap 4K" else "HW maks 1080p",
                         color = CapCutPalette.Muted,
                         fontSize = 11.sp
                     )
@@ -157,7 +159,7 @@ internal fun VideoEditorCapCutExportSheet(
                     ExportPreset("Standar HD", "1080p", 30, 12),
                     ExportPreset("Reels / TikTok", "1080p", 60, 18),
                     if (deviceReport.supports4KExport) {
-                        ExportPreset("Master 4K", "4K", 60, 28)
+                        ExportPreset("Utama 4K", "4K", 60, 28)
                     } else {
                         ExportPreset("Studio HD+", "1080p", 50, 20)
                     }
@@ -328,7 +330,7 @@ internal fun VideoEditorCapCutExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Smart HDR", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Text("HDR Pintar", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     Text("Aktif jika format & layar mendukung", color = CapCutPalette.Muted, fontSize = 10.sp)
                 }
                 Switch(
@@ -346,7 +348,7 @@ internal fun VideoEditorCapCutExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Watermark LEMBATA", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Tanda Air LEMBATA", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     Text("Tampilkan label studio di sudut video", color = CapCutPalette.Muted, fontSize = 10.sp)
                 }
                 Switch(

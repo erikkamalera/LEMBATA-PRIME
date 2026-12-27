@@ -109,7 +109,7 @@ private fun extractYtVideoId(url: String): String? {
 
 private fun cleanYtTitle(rawTitle: String?): String {
     val t = rawTitle?.replace(Regex("\\s*-\\s*YouTube\\s*$", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
-    return if (t.isBlank() || t.equals("YouTube", true)) "YouTube Mobile" else t
+    return if (t.isBlank() || t.equals("YouTube", true)) "Beranda YouTube" else t
 }
 
 private fun copyYtLink(context: Context, label: String, text: String) {
@@ -132,7 +132,7 @@ internal fun YouTubeCleanWebBrowser(
     onOpenSupportUs: () -> Unit,
     onOpenExternal: (String) -> Unit,
     configureWebView: (WebView) -> Unit,
-    onSwitchToFeed: () -> Unit = onOpenSupportUs,
+    onSwitchToFeed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -681,7 +681,7 @@ internal fun YouTubeCleanWebBrowser(
                                     onClick = onSwitchToFeed,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Feed Beranda", color = ext.goldAccent, fontSize = 11.sp, maxLines = 1)
+                                    Text("Tren / API", color = ext.goldAccent, fontSize = 11.sp, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = { onOpenExternal(activeWatchUrl) },
@@ -719,7 +719,7 @@ internal fun YouTubeCleanWebBrowser(
                                 Text("Muat Ulang")
                             }
                             OutlinedButton(onClick = onSwitchToFeed) {
-                                Text("Feed Beranda", color = ext.goldAccent)
+                                Text("Tren / API", color = ext.goldAccent)
                             }
                             OutlinedButton(onClick = { onOpenExternal(activeWatchUrl) }) {
                                 Text("Buka Resmi", color = Color.White)

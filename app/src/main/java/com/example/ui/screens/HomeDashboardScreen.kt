@@ -144,7 +144,7 @@ fun HomeDashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onOpenDrawer, modifier = Modifier.testTag("home_menu_button")) {
-                    Icon(Icons.Default.Menu, contentDescription = "Open navigation menu", tint = Color.White)
+                    Icon(Icons.Default.Menu, contentDescription = "Buka menu navigasi", tint = Color.White)
                 }
                 WhaleBrandHeader(modifier = Modifier.weight(1f))
                 IconButton(
@@ -154,7 +154,7 @@ fun HomeDashboardScreen(
                     Box {
                         Icon(
                             Icons.Default.Notifications,
-                            contentDescription = "Notifications",
+                            contentDescription = "Notifikasi",
                             tint = if (ext.isDark) Color.White else MaterialTheme.colorScheme.onBackground
                         )
                         if (unreadNotifications > 0) {
@@ -344,7 +344,7 @@ fun HomeDashboardScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Search, contentDescription = "Search", tint = ChampagneGold, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Search, contentDescription = "Cari", tint = ChampagneGold, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(7.dp))
                                 Text(
                                     text = if (isIndonesian) "Cari media..." else "Search...",
@@ -473,7 +473,7 @@ fun HomeDashboardScreen(
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Audio Studio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
+                            Text("Studio Audio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
                             Text("Rekam, Nada & Harmoni", color = Color(0xFFC5B4FF), fontSize = 10.sp, maxLines = 1)
                         }
                     }
@@ -509,7 +509,7 @@ fun HomeDashboardScreen(
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Video Editor", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
+                            Text("Editor Video", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
                             Text("Filter, Efek & Potong", color = Color(0xFFB5D4FF), fontSize = 10.sp, maxLines = 1)
                         }
                     }
@@ -675,8 +675,8 @@ fun HomeDashboardScreen(
                 Triple(if (isIndonesian) "Playlist Saya" else "My Playlists", Icons.AutoMirrored.Filled.QueueMusic, Pair(NeonAmber, NeonOrange) to Routes.PLAYLISTS),
                 Triple(if (isIndonesian) "Koleksi Media" else "Collections", Icons.Default.CollectionsBookmark, Pair(Color(0xFF1DB8FF), Color(0xFF0A4AFF)) to Routes.COLLECTIONS),
                 Triple(if (isIndonesian) "Unduhan" else "Downloads", Icons.Default.Download, Pair(NeonMagenta, NeonPurple) to Routes.DOWNLOADS),
-                Triple("Scanner", Icons.Default.Radar, Pair(Color(0xFF00D9B5), Color(0xFF00789E)) to Routes.SCANNER),
-                Triple("Cleanup", Icons.Default.CleaningServices, Pair(Color(0xFFFF7A45), Color(0xFFC82850)) to Routes.CLEANUP),
+                Triple(if (isIndonesian) "Pemindai" else "Scanner", Icons.Default.Radar, Pair(Color(0xFF00D9B5), Color(0xFF00789E)) to Routes.SCANNER),
+                Triple(if (isIndonesian) "Bersihkan" else "Cleanup", Icons.Default.CleaningServices, Pair(Color(0xFFFF7A45), Color(0xFFC82850)) to Routes.CLEANUP),
                 Triple(if (isIndonesian) "Dukung Kami" else "Support Us", Icons.Default.VolunteerActivism, Pair(Color(0xFFFF4F7A), Color(0xFFAD0E48)) to Routes.SUPPORT_US),
                 Triple(if (isIndonesian) "Info & Bantuan" else "Help", Icons.AutoMirrored.Filled.HelpOutline, Pair(Color(0xFF6B8AFF), Color(0xFF283799)) to Routes.HELP)
             )

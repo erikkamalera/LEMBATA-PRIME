@@ -71,7 +71,9 @@ data class VocalRecordTelemetry(
     val snrDb: Float = 0f,
     val distanceRejected: Boolean = false,
     val distancePresetLabel: String = VocalDistancePreset.IDEAL_1M.shortLabel,
-    val noiseFloorDb: Float? = null
+    val noiseFloorDb: Float? = null,
+    val activeMicLabel: String = "Mic HP Bawaan",
+    val usingHeadsetMic: Boolean = false
 )
 
 data class SavedVocalTake(
@@ -131,44 +133,39 @@ class VocalRecorderEngine {
     @SuppressLint("MissingPermission")
     suspend fun calibrateRoomNoise(
         context: Context,
-        durationMs: Long = 2000L
+        durationMs: Long = 2000L,
+        micInputMode: VocalMicInputMode = VocalMicInputMode.AUTO
     ): Result<RoomNoiseCalibration> = withContext(Dispatchers.IO) {
-        val sr = STUDIO_SAMPLE_RATE
-        val minBuf = AudioRecord.getMinBufferSize(
-            sr,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        if (minBuf <= 0) {
-            return@withContext Result.failure(IllegalStateException("Mikrofon tidak mendukung 44.1 kHz."))
+        val route = resolvePreferredInputRoute(context, micInputMode)
+        val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val prevMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+        @Suppress("DEPRECATION")
+        val prevSpeakerOn = audioManager?.isSpeakerphoneOn ?: false
+        val useBtSco = route.isBluetoothSco
+        if (useBtSco && audioManager != null) {
+            engageBluetoothScoRouting(audioManager, route.device)
         }
-        val bufBytes = max(minBuf * 2, 8192)
-        val candidateSources = listOf(
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-            MediaRecorder.AudioSource.MIC
-        )
-        var recorder: AudioRecord? = null
-        for (src in candidateSources) {
-            val c = runCatching {
-                AudioRecord(src, sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
-            }.getOrNull()
-            if (c != null && c.state == AudioRecord.STATE_INITIALIZED) {
-                recorder = c
-                break
-            } else {
-                runCatching { c?.release() }
+
+        val candidateSources = if (useBtSco) {
+            listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC)
+        } else {
+            listOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+        }
+        val opened = openBestAudioRecord(candidateSources, route.device)
+        if (opened == null) {
+            if (useBtSco && audioManager != null) {
+                restoreAudioRouting(audioManager, prevMode, prevSpeakerOn, btScoStarted = true)
             }
-        }
-        if (recorder == null) {
             return@withContext Result.failure(IllegalStateException("Gagal mengakses mikrofon untuk kalibrasi."))
         }
+        val (recorder, actualSr) = opened
         var agc: AutomaticGainControl? = null
         runCatching {
             if (AutomaticGainControl.isAvailable()) {
                 agc = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = false }
             }
         }
-        val targetSamples = ((sr * durationMs) / 1000L).toInt().coerceIn(sr / 2, sr * 4)
+        val targetSamples = ((actualSr * durationMs) / 1000L).toInt().coerceIn(actualSr / 2, actualSr * 4)
         val collected = ShortArray(targetSamples)
         var offset = 0
         val tmp = ShortArray(1024)
@@ -184,12 +181,16 @@ class VocalRecorderEngine {
             runCatching { recorder.stop() }
             runCatching { recorder.release() }
             runCatching { agc?.release() }
+            if (useBtSco && audioManager != null) {
+                restoreAudioRouting(audioManager, prevMode, prevSpeakerOn, btScoStarted = true)
+            }
         }
-        if (offset < sr / 3) {
+        if (offset < actualSr / 3) {
             return@withContext Result.failure(IllegalStateException("Sampel kalibrasi terlalu pendek."))
         }
         val trimmed = if (offset == collected.size) collected else collected.copyOf(offset)
-        val cal = CleanSpectralSuppressor512.buildCalibrationFromPcm(trimmed, sr)
+        val resampled = if (actualSr == STUDIO_SAMPLE_RATE) trimmed else resampleLinear(trimmed, actualSr, STUDIO_SAMPLE_RATE)
+        val cal = CleanSpectralSuppressor512.buildCalibrationFromPcm(resampled, STUDIO_SAMPLE_RATE)
         noiseCalibration = cal
         Result.success(cal)
     }
@@ -219,6 +220,7 @@ class VocalRecorderEngine {
         mode: VocalRecordMode,
         karaoke: KaraokeTrackInfo? = null,
         karaokeStartMs: Long = 0L,
+        micInputMode: VocalMicInputMode = VocalMicInputMode.AUTO,
         onTelemetry: (VocalRecordTelemetry) -> Unit,
         onError: (String) -> Unit
     ) {
@@ -234,89 +236,69 @@ class VocalRecorderEngine {
         } else 0
         lastKaraokeStartFrame = startFrame
 
-        val usingHeadset = isHeadsetOutputConnected(context)
+        val inputRoute = resolvePreferredInputRoute(context, micInputMode)
+        val usingHeadsetOut = isHeadsetOutputConnected(context)
+        val usingHeadset = usingHeadsetOut || inputRoute.isHeadsetMic
         lastUsedHeadset = usingHeadset
-        val speakerKaraokeMode = karaoke != null && !usingHeadset
+        val speakerKaraokeMode = karaoke != null && !usingHeadsetOut
+        val useBtSco = inputRoute.isBluetoothSco
 
         val appContext = context.applicationContext
         val karaokeCursor = AtomicInteger(startFrame)
 
         recordJob = scope.launch(Dispatchers.Default) {
-            val minBuf = AudioRecord.getMinBufferSize(
-                sr,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-            if (minBuf <= 0) {
-                recordingFlag = false
-                withContext(Dispatchers.Main) {
-                    onError("Perangkat tidak mendukung perekaman audio 44.1 kHz.")
-                }
-                return@launch
-            }
-            val bufBytes = max(minBuf * 2, 8192)
-            // Prefer VOICE_COMMUNICATION or MIC (avoid VOICE_RECOGNITION which disables noise reduction & boosts distant sounds)
+            // Smart AudioSource selection:
+            // - MIC first for crisp full-band 1 m capture on phone mic or wired/USB headset
+            // - VOICE_COMMUNICATION first only when speaker karaoke needs HW AEC or BT SCO uplink is required
             val preferredSources = when {
-                speakerKaraokeMode -> listOf(
+                speakerKaraokeMode || useBtSco -> listOf(
                     MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                     MediaRecorder.AudioSource.MIC
                 )
-                mode == VocalRecordMode.FAR_1M -> listOf(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    MediaRecorder.AudioSource.MIC
+                else -> listOf(
+                    MediaRecorder.AudioSource.MIC,
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION
                 )
-                else -> listOf(MediaRecorder.AudioSource.MIC)
             }
 
             val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             val previousAudioMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
             @Suppress("DEPRECATION")
             val previousSpeakerOn = audioManager?.isSpeakerphoneOn ?: false
+            var routingChanged = false
 
-            // Engage MODE_IN_COMMUNICATION for speaker karaoke anti-bleed so Android DSP runs true AEC
-            if (speakerKaraokeMode && audioManager != null) {
-                runCatching {
-                    audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val speaker = audioManager.availableCommunicationDevices
-                            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                        if (speaker != null) audioManager.setCommunicationDevice(speaker)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        audioManager.isSpeakerphoneOn = true
+            if (audioManager != null) {
+                if (useBtSco) {
+                    routingChanged = true
+                    engageBluetoothScoRouting(audioManager, inputRoute.device)
+                } else if (speakerKaraokeMode) {
+                    routingChanged = true
+                    runCatching {
+                        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val speaker = audioManager.availableCommunicationDevices
+                                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                            if (speaker != null) audioManager.setCommunicationDevice(speaker)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            audioManager.isSpeakerphoneOn = true
+                        }
                     }
                 }
             }
 
-            var recorder: AudioRecord? = null
-            for (src in preferredSources) {
-                val candidate = runCatching {
-                    AudioRecord(
-                        src,
-                        sr,
-                        AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT,
-                        bufBytes
-                    )
-                }.getOrNull()
-                if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
-                    recorder = candidate
-                    break
-                } else {
-                    runCatching { candidate?.release() }
-                }
-            }
-
-            if (recorder == null) {
-                if (speakerKaraokeMode && audioManager != null) {
-                    restoreAudioRouting(audioManager, previousAudioMode, previousSpeakerOn)
+            val opened = openBestAudioRecord(preferredSources, inputRoute.device)
+            if (opened == null) {
+                if (routingChanged && audioManager != null) {
+                    restoreAudioRouting(audioManager, previousAudioMode, previousSpeakerOn, btScoStarted = useBtSco)
                 }
                 recordingFlag = false
                 withContext(Dispatchers.Main) {
-                    onError("Gagal menginisialisasi mikrofon. Periksa izin mikrofon aplikasi.")
+                    onError("Gagal menginisialisasi mikrofon. Periksa izin mikrofon atau sambungan headset.")
                 }
                 return@launch
             }
+            val (recorder, actualSr) = opened
 
             var ns: NoiseSuppressor? = null
             var aec: AcousticEchoCanceler? = null
@@ -326,13 +308,17 @@ class VocalRecorderEngine {
             val sessionId = recorder.audioSessionId
 
             if (mode == VocalRecordMode.FAR_1M || karaoke != null) {
-                runCatching {
-                    if (NoiseSuppressor.isAvailable()) {
-                        ns = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
-                        hwNsActive = ns?.enabled == true
+                // Use hardware NoiseSuppressor ONLY when speaker karaoke or BT SCO needs extra aggression,
+                // because some OEM NS destroys 1 m vocal clarity when paired with our 512-pt Wiener STFT.
+                if (speakerKaraokeMode || useBtSco) {
+                    runCatching {
+                        if (NoiseSuppressor.isAvailable()) {
+                            ns = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+                            hwNsActive = ns?.enabled == true
+                        }
                     }
                 }
-                if (speakerKaraokeMode || karaoke != null) {
+                if (speakerKaraokeMode) {
                     runCatching {
                         if (AcousticEchoCanceler.isAvailable()) {
                             aec = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
@@ -341,7 +327,6 @@ class VocalRecorderEngine {
                     }
                 }
                 // Keep hardware AGC DISABLED in 1 m mode: hardware AGC pumps up wind, AC hiss & distant >1m sounds!
-                // Our vocal-band proximity gate + bounded leveler handles loudness cleanly without boosting noise.
                 runCatching {
                     if (AutomaticGainControl.isAvailable()) {
                         agc = AutomaticGainControl.create(sessionId)?.apply { enabled = false }
@@ -406,29 +391,41 @@ class VocalRecorderEngine {
             var uiPeak = 0f
             var readErrCount = 0
 
-            // Software NLMS echo canceller runs whenever karaoke is playing (stronger on speaker)
-            val nlms = if (karaoke != null) {
-                EchoCancellerNlms(taps = if (speakerKaraokeMode) 112 else 64, mu = if (speakerKaraokeMode) 0.16 else 0.07)
+            // Software NLMS echo canceller runs ONLY in speaker karaoke mode (headsets have zero speaker bleed!)
+            val nlms = if (speakerKaraokeMode && karaoke != null) {
+                EchoCancellerNlms(taps = 112, mu = 0.16)
             } else null
 
             try {
                 recorder.startRecording()
                 while (isActive && recordingFlag) {
-                    val read = recorder.read(rawBuf, 0, rawBuf.size)
-                    if (read < 0) {
+                    val rawRead = recorder.read(rawBuf, 0, rawBuf.size)
+                    if (rawRead < 0) {
                         readErrCount++
                         if (readErrCount > 8) break
                         continue
                     }
-                    if (read == 0) continue
+                    if (rawRead == 0) continue
                     readErrCount = 0
 
+                    // Resample cleanly to 44.1 kHz if BT/USB headset opened at 16 kHz or 48 kHz
+                    val procBuf: ShortArray
+                    val read: Int
+                    if (actualSr == sr) {
+                        procBuf = rawBuf
+                        read = rawRead
+                    } else {
+                        val trimmedIn = if (rawRead == rawBuf.size) rawBuf else rawBuf.copyOf(rawRead)
+                        procBuf = resampleLinear(trimmedIn, actualSr, sr)
+                        read = procBuf.size
+                    }
+
                     val sens = gateSensitivity
-                    // Tight 1 m proximity floor: ignores faint sounds > 1 m while cleanly catching singing/speaking at <= 1 m
+                    // Calibrated 1 m proximity floor: catches clear singing/speaking at <= 1 m while rejecting faint > 1 m sounds
                     val baseMinThresh = if (mode == VocalRecordMode.FAR_1M) {
-                        0.020 + sens * 0.038
+                        0.011 + sens * 0.024
                     } else 0.0
-                    val holdLimit = (sr * 0.18).toInt()
+                    val holdLimit = (sr * 0.20).toInt()
                     val kCurFrame = karaokeCursor.get()
                     val kTotal = karaoke?.totalFrames ?: 0
                     val kPcm = karaoke?.pcm
@@ -436,7 +433,7 @@ class VocalRecorderEngine {
                     var sumSq = 0.0
                     var refBlockSumSq = 0.0
                     for (i in 0 until read) {
-                        val rawMic = rawBuf[i] / 32768.0
+                        val rawMic = procBuf[i] / 32768.0
 
                         // Fetch aligned karaoke playback reference sample for echo cancellation
                         val refSample = if (kPcm != null && kTotal > 0) {
@@ -446,14 +443,13 @@ class VocalRecorderEngine {
                         } else 0.0
                         refBlockSumSq += refSample * refSample
 
-                        // Stage 0: Adaptive NLMS echo subtraction (eliminates speaker music bleed)
+                        // Stage 0: Adaptive NLMS echo subtraction (speaker karaoke only; skipped for crisp headset audio!)
                         val echoCleaned = if (nlms != null && kPcm != null) {
-                            val cancelOut = nlms.processSample(
+                            nlms.processSample(
                                 micSample = rawMic,
                                 rawRefSample = refSample,
                                 adaptEnabled = true
                             )
-                            if (speakerKaraokeMode) cancelOut else (rawMic * 0.65 + cancelOut * 0.35)
                         } else {
                             rawMic
                         }
@@ -534,16 +530,16 @@ class VocalRecorderEngine {
                             val coeff = if (targetGain > gateGain) 0.11 else 0.0048
                             gateGain += coeff * (targetGain - gateGain)
 
-                            // Bounded leveler: boosts ONLY genuine close/1m voice, NEVER pumps quiet noise
+                            // Bounded leveler: boosts ONLY genuine close/1m voice up to 3.6x, NEVER pumps quiet noise
                             if (gateOpenNow && vocalBandEnv > openThreshold * 0.85) {
-                                val envCoeff = if (vocalBandEnv > voiceEnv) 0.015 else 0.0007
+                                val envCoeff = if (vocalBandEnv > voiceEnv) 0.016 else 0.0008
                                 voiceEnv += envCoeff * (vocalBandEnv - voiceEnv)
-                                val desiredGain = (0.24 / max(voiceEnv, 0.068)).coerceIn(1.0, 2.85)
-                                val gCoeff = if (desiredGain < autoGain) 0.022 else 0.0022
+                                val desiredGain = (0.26 / max(voiceEnv, 0.052)).coerceIn(1.0, 3.6)
+                                val gCoeff = if (desiredGain < autoGain) 0.022 else 0.0028
                                 autoGain += gCoeff * (desiredGain - autoGain)
                             } else {
                                 // Gently return gain toward unity (1.0x) during silence so noise is NEVER amplified!
-                                autoGain += 0.0008 * (1.0 - autoGain)
+                                autoGain += 0.0010 * (1.0 - autoGain)
                             }
 
                             // Soft upward expander attenuates residual room hiss even during tails
@@ -632,7 +628,9 @@ class VocalRecorderEngine {
                                 snrDb = snrDbVal,
                                 distanceRejected = distRejected,
                                 distancePresetLabel = activePreset.shortLabel,
-                                noiseFloorDb = noiseCalibration?.noiseFloorDb
+                                noiseFloorDb = noiseCalibration?.noiseFloorDb,
+                                activeMicLabel = inputRoute.label,
+                                usingHeadsetMic = inputRoute.isHeadsetMic
                             )
                         )
                     }
@@ -665,8 +663,8 @@ class VocalRecorderEngine {
                 runCatching { ns?.release() }
                 runCatching { aec?.release() }
                 runCatching { agc?.release() }
-                if (speakerKaraokeMode && audioManager != null) {
-                    restoreAudioRouting(audioManager, previousAudioMode, previousSpeakerOn)
+                if (routingChanged && audioManager != null) {
+                    restoreAudioRouting(audioManager, previousAudioMode, previousSpeakerOn, btScoStarted = useBtSco)
                 }
             }
         }
@@ -738,20 +736,101 @@ class VocalRecorderEngine {
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun openBestAudioRecord(
+        preferredSources: List<Int>,
+        preferredDevice: AudioDeviceInfo?
+    ): Pair<AudioRecord, Int>? {
+        val sampleRates = listOf(STUDIO_SAMPLE_RATE, 48000, 16000)
+        for (srTry in sampleRates) {
+            val minBuf = AudioRecord.getMinBufferSize(
+                srTry,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minBuf <= 0) continue
+            val bufBytes = max(minBuf * 2, 8192)
+            for (src in preferredSources) {
+                val candidate = runCatching {
+                    AudioRecord(
+                        src,
+                        srTry,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufBytes
+                    )
+                }.getOrNull()
+                if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                    if (preferredDevice != null) {
+                        runCatching { candidate.setPreferredDevice(preferredDevice) }
+                    }
+                    return candidate to srTry
+                } else {
+                    runCatching { candidate?.release() }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun engageBluetoothScoRouting(audioManager: AudioManager, btInputDevice: AudioDeviceInfo?) {
+        runCatching {
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val btCommDev = audioManager.availableCommunicationDevices.firstOrNull { dev ->
+                    dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                } ?: btInputDevice
+                if (btCommDev != null) {
+                    audioManager.setCommunicationDevice(btCommDev)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.startBluetoothSco()
+                @Suppress("DEPRECATION")
+                audioManager.isBluetoothScoOn = true
+            }
+        }
+    }
+
     private fun restoreAudioRouting(
         audioManager: AudioManager,
         previousMode: Int,
-        previousSpeakerOn: Boolean
+        previousSpeakerOn: Boolean,
+        btScoStarted: Boolean = false
     ) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 audioManager.clearCommunicationDevice()
             } else {
+                if (btScoStarted) {
+                    @Suppress("DEPRECATION")
+                    audioManager.isBluetoothScoOn = false
+                    @Suppress("DEPRECATION")
+                    audioManager.stopBluetoothSco()
+                }
                 @Suppress("DEPRECATION")
                 audioManager.isSpeakerphoneOn = previousSpeakerOn
             }
             audioManager.mode = previousMode
         }
+    }
+
+    private fun resampleLinear(input: ShortArray, fromSr: Int, toSr: Int): ShortArray {
+        if (fromSr <= 0 || toSr <= 0 || input.isEmpty() || fromSr == toSr) return input
+        val outLen = ((input.size.toLong() * toSr) / fromSr).toInt().coerceAtLeast(1)
+        val out = ShortArray(outLen)
+        val ratio = fromSr.toDouble() / toSr.toDouble()
+        val last = input.lastIndex
+        for (i in 0 until outLen) {
+            val pos = i * ratio
+            val idx0 = pos.toInt().coerceIn(0, last)
+            val idx1 = (idx0 + 1).coerceIn(0, last)
+            val frac = pos - idx0
+            val s = input[idx0] * (1.0 - frac) + input[idx1] * frac
+            out[i] = s.toInt().coerceIn(-32768, 32767).toShort()
+        }
+        return out
     }
 
     fun stopRecording() {
@@ -760,6 +839,19 @@ class VocalRecorderEngine {
         karaokeJob = null
         recordJob?.cancel()
         recordJob = null
+    }
+
+    /**
+     * Stops active recording and waits until the final DSP polish pass and AudioRecord release
+     * finish so saving immediately after Stop never races an empty/partial buffer.
+     */
+    suspend fun stopRecordingAndAwait() {
+        recordingFlag = false
+        karaokeJob?.cancel()
+        karaokeJob = null
+        val job = recordJob
+        recordJob = null
+        job?.join()
     }
 
     suspend fun saveCapturedWav(

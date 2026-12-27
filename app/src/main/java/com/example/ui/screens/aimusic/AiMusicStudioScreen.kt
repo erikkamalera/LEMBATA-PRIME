@@ -625,7 +625,7 @@ fun AiMusicStudioScreen(
                 loopEnabled = false
                 auditionPlayer.setLoop(false, loopStartFrac, loopEndFrac, loopRepeats)
                 stemPlayer.setLoop(false, loopStartFrac, loopEndFrac)
-                onShowMessage("Loop A-B dimatikan.")
+                onShowMessage("Ulang A-B dimatikan.")
             },
             onSetLoopA = {
                 val frac = effectivePlayheadFrac.coerceIn(0f, 0.96f)
@@ -634,7 +634,7 @@ fun AiMusicStudioScreen(
                 loopEnabled = true
                 auditionPlayer.setLoop(true, loopStartFrac, loopEndFrac, loopRepeats)
                 stemPlayer.setLoop(true, loopStartFrac, loopEndFrac)
-                onShowMessage("Titik A loop: ${formatStudioTimecode((frac * activeDurationMs).toLong())}")
+                onShowMessage("Titik A ulang: ${formatStudioTimecode((frac * activeDurationMs).toLong())}")
             },
             onSetLoopB = {
                 val frac = effectivePlayheadFrac.coerceIn(0.02f, 1f)
@@ -643,7 +643,7 @@ fun AiMusicStudioScreen(
                 loopEnabled = true
                 auditionPlayer.setLoop(true, loopStartFrac, loopEndFrac, loopRepeats)
                 stemPlayer.setLoop(true, loopStartFrac, loopEndFrac)
-                onShowMessage("Loop A-B aktif: ${formatStudioTimecode((loopStartFrac * activeDurationMs).toLong())} – ${formatStudioTimecode((loopEndFrac * activeDurationMs).toLong())}")
+                onShowMessage("Ulang A-B aktif: ${formatStudioTimecode((loopStartFrac * activeDurationMs).toLong())} – ${formatStudioTimecode((loopEndFrac * activeDurationMs).toLong())}")
             },
             onSeekRelativeMs = { deltaMs ->
                 if (activeDurationMs > 0L) {
@@ -895,7 +895,7 @@ fun AiMusicStudioScreen(
                     onToggleMetronome = { toggleMetronome() },
                     onToggleCountIn = {
                         countInEnabled = !countInEnabled
-                        onShowMessage(if (countInEnabled) "Count-In 1-$beatsPerBar aktif." else "Count-In dimatikan.")
+                        onShowMessage(if (countInEnabled) "Hitung masuk 1-$beatsPerBar aktif." else "Hitung masuk dimatikan.")
                     },
                     onHalveBpm = {
                         val next = (metronomeBpm * 0.5f).coerceIn(40f, 240f)
@@ -958,7 +958,7 @@ fun AiMusicStudioScreen(
                                 VocalTakeSessionStore.upsert(context, record)
                                 onMediaLibraryUpdated()
                                 isSendingToPitch = false
-                                onShowMessage("Vokal siap di Pitch Correction & Auto Harmony!")
+                                onShowMessage("Vokal siap di Koreksi Nada & Harmoni Otomatis!")
                                 onOpenPitchCorrection(record)
                             }.onFailure { err ->
                                 isSendingToPitch = false
@@ -1229,7 +1229,7 @@ fun AiMusicStudioScreen(
                                     auditionPlayer.seekToFraction(0f, frames)
                                     auditionPlayer.start(scope, enhanced, frames, dec.sampleRate) { f, p -> playheadFrac = f; isTransportPlaying = p }
                                     isTransportPlaying = true
-                                    onShowMessage("Edit & Enhancement diterapkan!")
+                                    onShowMessage("Edit & peningkatan audio diterapkan!")
                                 }
                             } else {
                                 withContext(Dispatchers.Main) { isRenderingDsp = false; onShowMessage("Gagal memuat audio.") }
@@ -1342,7 +1342,7 @@ fun AiMusicStudioScreen(
                     },
                     onExportConfigChange = { exportConfig = it },
                     onPerfTierChange = { perfTier = it; onShowMessage("Mode performa diubah ke ${it.label}") },
-                    activeSnapshotHint = if (activeUri.isNotBlank()) "${detectedBpm.toInt()} BPM • $detectedKey • Shift $semitoneShift st • $speedPercent%" else ""
+                    activeSnapshotHint = if (activeUri.isNotBlank()) "${detectedBpm.toInt()} BPM • $detectedKey • Geser $semitoneShift st • $speedPercent%" else ""
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -1388,7 +1388,7 @@ fun AiMusicStudioScreen(
             onToggleMetronome = { toggleMetronome() },
             onToggleCountIn = {
                 countInEnabled = !countInEnabled
-                onShowMessage(if (countInEnabled) "Count-In 1-$beatsPerBar aktif." else "Count-In dimatikan.")
+                onShowMessage(if (countInEnabled) "Hitung masuk 1-$beatsPerBar aktif." else "Hitung masuk dimatikan.")
             },
             onToggleLoop = {
                 val next = !loopEnabled
@@ -1399,15 +1399,15 @@ fun AiMusicStudioScreen(
                 }
                 auditionPlayer.setLoop(next, loopStartFrac, loopEndFrac, loopRepeats)
                 stemPlayer.setLoop(next, loopStartFrac, loopEndFrac)
-                onShowMessage(if (next) "Loop A-B diaktifkan." else "Loop A-B dimatikan.")
+                onShowMessage(if (next) "Ulang A-B diaktifkan." else "Ulang A-B dimatikan.")
             },
             onShiftSemitone = { delta ->
                 semitoneShift = (semitoneShift + delta).coerceIn(-12, 12)
-                onShowMessage("Key digeser ke ${if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift"} semitone (ketuk Tempo untuk render)")
+                onShowMessage("Kunci digeser ke ${if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift"} semitone (ketuk Tempo untuk render)")
             },
             onResetSemitone = {
                 semitoneShift = 0
-                onShowMessage("Key direset ke nada asli (0).")
+                onShowMessage("Kunci direset ke nada asli (0).")
             },
             onJumpTempo = { activeTab = AiMusicTab.PITCH_TEMPO },
             onOpenLiveMode = { showLiveMode = true },

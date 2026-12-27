@@ -311,7 +311,7 @@ internal fun StudioOverlayPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Picture-in-Picture (PiP) Overlay Section
-        Text("Layer Overlay / Picture-in-Picture (PiP)", color = PanelGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("Lapisan Tambahan / Gambar dalam Gambar", color = PanelGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = onAddPipClick,
@@ -456,7 +456,7 @@ internal fun StudioOverlayPanel(
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("Watermark Brand", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Tanda Air Merek", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Text("Tampilkan label merek di pojok kanan atas.", color = PanelMuted, fontSize = 10.sp)
             }
             Switch(
@@ -469,7 +469,7 @@ internal fun StudioOverlayPanel(
             OutlinedTextField(
                 value = project.watermarkText,
                 onValueChange = onChangeWatermarkText,
-                label = { Text("Teks Watermark", fontSize = 11.sp) },
+                label = { Text("Teks Tanda Air", fontSize = 11.sp) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -513,7 +513,7 @@ internal fun StudioExportQuickPanel(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("Campur Musik Latar (AAC) ke MP4", color = PanelAccent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                    Text("Masukkan BGM, volume & fade langsung ke hasil video.", color = PanelMuted, fontSize = 9.5.sp)
+                    Text("Masukkan musik latar, volume & pudar langsung ke hasil video.", color = PanelMuted, fontSize = 9.5.sp)
                 }
                 Switch(
                     checked = mixBgmIntoMp4,
@@ -525,7 +525,7 @@ internal fun StudioExportQuickPanel(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
                         Text("Pertahankan Audio Asli Klip", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Gabungkan suara video (yang tidak di-mute) dengan BGM.", color = PanelMuted, fontSize = 9.sp)
+                        Text("Gabungkan suara video (yang tidak dibisukan) dengan musik latar.", color = PanelMuted, fontSize = 9.sp)
                     }
                     Switch(
                         checked = keepOriginalClipAudio,
@@ -553,7 +553,7 @@ internal fun StudioExportQuickPanel(
                 onClick = onExportVideo,
                 enabled = !isProcessing && project.clips.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = PanelAccent, contentColor = Color.Black),
-                modifier = Modifier.weight(1f).height(46.dp).testTag("studio_export_video_btn")
+                modifier = Modifier.weight(1f).height(48.dp).testTag("studio_export_video_btn")
             ) {
                 Icon(Icons.Default.MovieCreation, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
@@ -563,30 +563,30 @@ internal fun StudioExportQuickPanel(
                 onClick = onExportFramePng,
                 enabled = !isProcessing && project.clips.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = PanelGold, contentColor = Color.Black),
-                modifier = Modifier.weight(1f).height(46.dp).testTag("studio_export_frame_btn")
+                modifier = Modifier.weight(1f).height(48.dp).testTag("studio_export_frame_btn")
             ) {
                 Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("Frame HD", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Bingkai HD", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onExportAudioWav,
                 enabled = !isProcessing && (project.audioTrack != null || project.mergeAudioTracks.size >= 2),
-                modifier = Modifier.weight(1f).height(42.dp).testTag("studio_export_audio_btn")
+                modifier = Modifier.weight(1f).height(48.dp).testTag("studio_export_audio_btn")
             ) {
                 Icon(Icons.Default.AudioFile, contentDescription = null, tint = PanelAccent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Audio WAV", color = Color.White, fontSize = 11.sp)
             }
-            OutlinedButton(onClick = onSaveDraft, modifier = Modifier.weight(1f).height(42.dp)) {
+            OutlinedButton(onClick = onSaveDraft, modifier = Modifier.weight(1f).height(48.dp)) {
                 Icon(Icons.Default.Save, contentDescription = null, tint = PanelGold, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Simpan Draft", color = Color.White, fontSize = 11.sp)
+                Text("Simpan Draf", color = Color.White, fontSize = 11.sp)
             }
-            OutlinedButton(onClick = onOpenDrafts, modifier = Modifier.height(42.dp)) {
-                Icon(Icons.Default.FolderOpen, contentDescription = "Buka Draft", tint = Color.White, modifier = Modifier.size(16.dp))
+            OutlinedButton(onClick = onOpenDrafts, modifier = Modifier.height(48.dp)) {
+                Icon(Icons.Default.FolderOpen, contentDescription = "Buka Draf", tint = Color.White, modifier = Modifier.size(16.dp))
             }
         }
         if (isBgExportRunning || !bgExportStatus.isNullOrBlank()) {
@@ -674,25 +674,25 @@ internal fun StudioDraftsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Proyek / Draft Studio") },
+        title = { Text("Proyek / Draf Studio") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = onExportProjectJson,
-                        modifier = Modifier.weight(1f).height(42.dp).testTag("studio_export_project_json_btn")
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("studio_export_project_json_btn")
                     ) {
-                        Text("Backup .json", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Cadangkan .json", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = onImportProjectJson,
-                        modifier = Modifier.weight(1f).height(42.dp).testTag("studio_import_project_json_btn")
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("studio_import_project_json_btn")
                     ) {
                         Text("Impor .json", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 if (drafts.isEmpty()) {
-                    Text("Belum ada draft tersimpan. Gunakan tombol Simpan Draft atau Backup .json untuk mengamankan proyek Anda.")
+                    Text("Belum ada draf tersimpan. Gunakan tombol Simpan Draf atau Cadangkan .json untuk mengamankan proyek Anda.")
                 } else {
                     LazyColumn(modifier = Modifier.height(240.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(drafts, key = { it.id }) { d ->
@@ -756,7 +756,7 @@ internal fun StudioExportSettingsDialog(
                         }
                     }
                 }
-                Text("Frame Rate (FPS)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Laju Bingkai (FPS)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(24, 30, 60).forEach { fps ->
                         StudioPillChip("${fps} fps", project.fps == fps, fps == 60) {
@@ -768,7 +768,7 @@ internal fun StudioExportSettingsDialog(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.weight(1f)) {
                             Text("Campur Musik Latar (AAC)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                            Text("Bake BGM + fade ke dalam file MP4.", fontSize = 9.5.sp, color = PanelMuted)
+                            Text("Gabungkan musik latar + pudar ke dalam file MP4.", fontSize = 9.5.sp, color = PanelMuted)
                         }
                         Switch(checked = mixBgmIntoMp4, onCheckedChange = onToggleMixBgm)
                     }
@@ -790,7 +790,7 @@ internal fun StudioExportSettingsDialog(
                         modifier = Modifier.fillMaxWidth().border(0.8.dp, PanelGold.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                     ) {
                         Text(
-                            "Info: $freezeCount klip Freeze Frame akan dilewati pada ekspor MP4 cepat (tetap tampil di Frame HD PNG).",
+                            "Info: $freezeCount klip Bingkai Beku akan dilewati pada ekspor MP4 cepat (tetap tampil di Frame HD PNG).",
                             color = PanelGold,
                             fontSize = 9.5.sp,
                             modifier = Modifier.padding(8.dp)
@@ -858,7 +858,7 @@ internal fun StudioEditTextDialog(
     var text by remember(initialText) { mutableStateOf(initialText) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Isi Teks") },
+        title = { Text("Ubah Isi Teks") },
         text = {
             OutlinedTextField(
                 value = text,
@@ -915,7 +915,7 @@ internal fun StudioAutoCaptionDialog(
     var selectedTpl by remember { mutableStateOf(EditorSubtitleTemplate.KARAOKE_GOLD) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Auto-Subtitle dari Naskah") },
+        title = { Text("Teks Otomatis dari Naskah") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -998,7 +998,7 @@ internal fun StudioVoiceoverRecorderDialog(
 
     AlertDialog(
         onDismissRequest = { stopAndFinish(false); onDismiss() },
-        title = { Text("Rekam Voiceover Studio") },
+        title = { Text("Rekam Sulih Suara Studio") },
         text = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1102,7 +1102,7 @@ internal fun StudioDevicePerformanceDialog(
             ) {
                 Text(report.statusHint, fontSize = 11.5.sp, color = Color(0xFFCBD5E1))
                 Spacer(Modifier.height(4.dp))
-                Text("Mode Preview Adaptif", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PanelAccent)
+                Text("Mode Pratinjau Adaptif", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PanelAccent)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("AUTO" to "Otomatis", "HEMAT" to "FX Hemat", "PENUH" to "FX Penuh").forEach { (key, label) ->
                         StudioPillChip(label, previewModeOverride == key, key == "HEMAT") {
@@ -1117,12 +1117,12 @@ internal fun StudioDevicePerformanceDialog(
                 DeviceSpecRow("RAM Total / Bebas", "${report.ramGbLabel} / ${report.freeRamGbLabel}${if (report.isLowRamDevice) " • Go" else ""}")
                 DeviceSpecRow("CPU Core", "${report.cpuCores} core")
                 DeviceSpecRow("Baterai & Suhu", "${report.batteryPercent}% • ${String.format("%.1f", report.batteryTempC)}°C (${report.thermalLevel.label})")
-                DeviceSpecRow("Power Saver", if (report.isPowerSaveMode) "Aktif" else "Nonaktif")
-                DeviceSpecRow("Preview Adaptif", "${report.maxPreviewLongEdge}px • FX Berat: ${if (report.enableHeavyRealtimeFx) "Aktif" else "Hemat"}")
-                DeviceSpecRow("Segmen Pitch Audio", "${report.pitchAnalysisChunkSeconds} dtk/segmen • Maks ${report.recommendedAudioMaxSeconds} dtk")
+                DeviceSpecRow("Hemat Daya", if (report.isPowerSaveMode) "Aktif" else "Nonaktif")
+                DeviceSpecRow("Pratinjau Adaptif", "${report.maxPreviewLongEdge}px • FX Berat: ${if (report.enableHeavyRealtimeFx) "Aktif" else "Hemat"}")
+                DeviceSpecRow("Segmen Nada Audio", "${report.pitchAnalysisChunkSeconds} dtk/segmen • Maks ${report.recommendedAudioMaxSeconds} dtk")
                 DeviceSpecRow("Encoder H.264", report.h264Encoder?.summary ?: "Tidak terdeteksi")
                 DeviceSpecRow("Encoder HEVC", report.hevcEncoder?.summary ?: "Opsional")
-                DeviceSpecRow("Dukungan Ekspor 4K", if (report.supports4KExport) "Didukung Hardware" else "Rekomendasi 1080p")
+                DeviceSpecRow("Dukungan Ekspor 4K", if (report.supports4KExport) "Didukung Perangkat" else "Rekomendasi 1080p")
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Catatan: Penyesuaian performa hanya menurunkan beban preview & efek berat sementara — resolusi file ekspor yang Anda pilih tetap dipertahankan penuh.",

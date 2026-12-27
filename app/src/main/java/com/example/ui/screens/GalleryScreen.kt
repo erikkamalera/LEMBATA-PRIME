@@ -176,7 +176,7 @@ fun GalleryScreen(
                 subtitle = "${images.size} foto • ${folders.size} album",
                 actions = {
                     IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("gallery_search_toggle")) {
-                        Icon(Icons.Default.Search, contentDescription = "Search photos", tint = ext.goldAccent)
+                        Icon(Icons.Default.Search, contentDescription = "Cari foto", tint = ext.goldAccent)
                     }
                     IconButton(onClick = { isGrid = !isGrid }, modifier = Modifier.testTag("gallery_layout_toggle")) {
                         Icon(

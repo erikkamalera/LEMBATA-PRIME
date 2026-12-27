@@ -197,7 +197,7 @@ internal fun StudioEditPanel(
         // Trim Range Slider
         val maxDur = clip.originalDurationMs.coerceAtLeast(1000L).toFloat()
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (clip.isFreezeFrame) "Durasi Freeze Frame" else "Potong Klip (Trim)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (clip.isFreezeFrame) "Durasi Bingkai Beku" else "Potong Klip", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(
                 "${formatStudioTimecode(clip.trimStartMs)} → ${formatStudioTimecode(clip.trimEndMs)}",
                 color = PanelAccent,
@@ -238,7 +238,7 @@ internal fun StudioEditPanel(
             range = 0.25f..4f,
             onValueChange = { v -> onUpdateClip { it.copy(speed = v) } }
         )
-        Text("Speed Curve (Kurva Kecepatan)", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text("Kurva Kecepatan", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             EditorSpeedCurve.entries.forEach { curve ->
                 StudioPillChip(
@@ -303,13 +303,13 @@ internal fun StudioEditPanel(
             StudioSmallActionButton(Icons.Default.ContentCut, "Bagi di Playhead") { onSplitClip() }
             StudioSmallActionButton(Icons.Default.AudioFile, "Ekstrak Audio") { onExtractAudio() }
             StudioSmallActionButton(Icons.Default.Refresh, "Ganti Klip") { onReplaceClip() }
-            StudioSmallActionButton(Icons.Default.AcUnit, "Freeze Frame") { onFreezeFrame() }
+            StudioSmallActionButton(Icons.Default.AcUnit, "Bingkai Beku") { onFreezeFrame() }
             StudioSmallActionButton(Icons.Default.Refresh, "Set Awal") { onSetTrimStartHere() }
             StudioSmallActionButton(Icons.Default.Refresh, "Set Akhir") { onSetTrimEndHere() }
-            StudioSmallActionButton(Icons.Default.Flip, if (clip.flipH) "Mirror H ✓" else "Mirror H") { onUpdateClip { it.copy(flipH = !it.flipH) } }
-            StudioSmallActionButton(Icons.Default.Flip, if (clip.flipV) "Mirror V ✓" else "Mirror V") { onUpdateClip { it.copy(flipV = !it.flipV) } }
+            StudioSmallActionButton(Icons.Default.Flip, if (clip.flipH) "Balik H ✓" else "Balik H") { onUpdateClip { it.copy(flipH = !it.flipH) } }
+            StudioSmallActionButton(Icons.Default.Flip, if (clip.flipV) "Balik V ✓" else "Balik V") { onUpdateClip { it.copy(flipV = !it.flipV) } }
             StudioSmallActionButton(Icons.Default.RotateRight, "Putar 90°") { onUpdateClip { it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) } }
-            StudioSmallActionButton(Icons.Default.Refresh, if (clip.reversePreview) "Reverse ✓" else "Reverse") { onUpdateClip { it.copy(reversePreview = !it.reversePreview) } }
+            StudioSmallActionButton(Icons.Default.Refresh, if (clip.reversePreview) "Mundur ✓" else "Mundur") { onUpdateClip { it.copy(reversePreview = !it.reversePreview) } }
             StudioSmallActionButton(Icons.Default.Add, "Duplikat") { onDuplicateClip() }
             StudioSmallActionButton(Icons.Default.Refresh, "Reset Klip") {
                 onUpdateClip {
@@ -340,7 +340,7 @@ internal fun StudioEditPanel(
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
-                        Text("◆ Keyframe Motion (Zoom & Pan)", color = PanelGold, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text("◆ Gerak Kunci (Perbesar & Geser)", color = PanelGold, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         Text("Gerakan kamera halus otomatis dari awal ke akhir klip.", color = PanelMuted, fontSize = 9.5.sp)
                     }
                     Switch(
@@ -404,7 +404,7 @@ internal fun StudioEditPanel(
                             }
                         }
                     }
-                    Text("Kurva Easing Keyframe", color = PanelMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Kurva Kehalusan Gerak", color = PanelMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         EditorKeyframeEasing.entries.forEach { ease ->
                             StudioPillChip(ease.label, clip.kfEasing == ease, ease != EditorKeyframeEasing.LINEAR) {
@@ -538,7 +538,7 @@ internal fun StudioAudioPanel(
                     onUpdateAudio { it.copy(syncOffsetMs = (it.syncOffsetMs + 50L).coerceIn(-500L, 500L)) }
                 }
             }
-            StudioLabeledSlider("Reduksi Noise Ekspor (${(audioTrack.noiseReduction * 100).toInt()}%)", audioTrack.noiseReduction, 0f..1f) { v ->
+            StudioLabeledSlider("Reduksi Derau Ekspor (${(audioTrack.noiseReduction * 100).toInt()}%)", audioTrack.noiseReduction, 0f..1f) { v ->
                 onUpdateAudio { it.copy(noiseReduction = v) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -552,7 +552,7 @@ internal fun StudioAudioPanel(
                     colors = SwitchDefaults.colors(checkedTrackColor = PanelGold)
                 )
             }
-            Text("Auto Beat Marker (Cut on Beat)", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Penanda Ketukan Otomatis", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
                     0 to "Off", 75 to "75", 86 to "86", 100 to "100",
@@ -786,7 +786,7 @@ internal fun StudioTextPanel(
                     onUpdateSelectedText { it.copy(endMs = (it.startMs + 5000L).coerceAtMost(totalMs.toLong())) }
                 }
             }
-            Text("Geser teks langsung di layar preview untuk mengatur posisinya.", color = PanelMuted, fontSize = 10.sp)
+            Text("Geser teks langsung di layar pratinjau untuk mengatur posisinya.", color = PanelMuted, fontSize = 10.sp)
         }
     }
 }
@@ -990,9 +990,9 @@ internal fun StudioAdjustPanel(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Color Grading & 3D LUT Pro", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Pewarnaan & LUT Pro", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Reset Semua",
+                "Ulang Semua",
                 color = PanelAccent,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -1035,7 +1035,7 @@ internal fun StudioAdjustPanel(
                 onChange(adjustments.copy(contrast = 0.30f, vibrance = 0.24f, sharpen = 0.32f, vignette = 0.18f))
             }
         }
-        Text("Split-Tone Grading", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text("Nuansa Warna Terpisah", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             com.example.media.EditorSplitTonePreset.entries.forEach { st ->
                 StudioPillChip(st.label, adjustments.splitTone == st, st != com.example.media.EditorSplitTonePreset.NEUTRAL) {
@@ -1048,7 +1048,7 @@ internal fun StudioAdjustPanel(
         StudioLabeledSlider("Kontras (${(adjustments.contrast * 100).toInt()})", adjustments.contrast, -0.6f..0.8f) { onChange(adjustments.copy(contrast = it)) }
         StudioLabeledSlider("Saturasi (${(adjustments.saturation * 100).toInt()})", adjustments.saturation, -1f..1f) { onChange(adjustments.copy(saturation = it)) }
         StudioLabeledSlider("Vibrance (${(adjustments.vibrance * 100).toInt()})", adjustments.vibrance, -1f..1f) { onChange(adjustments.copy(vibrance = it)) }
-        StudioLabeledSlider("Suhu / Warmth (${(adjustments.warmth * 100).toInt()})", adjustments.warmth, -1f..1f) { onChange(adjustments.copy(warmth = it)) }
+        StudioLabeledSlider("Suhu / Kehangatan (${(adjustments.warmth * 100).toInt()})", adjustments.warmth, -1f..1f) { onChange(adjustments.copy(warmth = it)) }
         StudioLabeledSlider("Tint (${(adjustments.tint * 100).toInt()})", adjustments.tint, -1f..1f) { onChange(adjustments.copy(tint = it)) }
         StudioLabeledSlider("Highlight (${(adjustments.highlights * 100).toInt()})", adjustments.highlights, -1f..1f) { onChange(adjustments.copy(highlights = it)) }
         StudioLabeledSlider("Shadow (${(adjustments.shadows * 100).toInt()})", adjustments.shadows, -1f..1f) { onChange(adjustments.copy(shadows = it)) }

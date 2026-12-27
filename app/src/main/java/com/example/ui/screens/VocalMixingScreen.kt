@@ -43,6 +43,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -97,7 +98,8 @@ fun VocalMixingScreen(
     take: VocalTakeRecord,
     onBack: () -> Unit,
     onSaved: (updated: VocalTakeRecord, goToMastering: Boolean) -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onSelectStage: ((Int) -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -311,7 +313,8 @@ fun VocalMixingScreen(
             activeStage = 2,
             pitchDone = take.isVocalPitchCorrected,
             mixDone = !take.proMixedUri.isNullOrBlank(),
-            masterDone = !take.masteredUri.isNullOrBlank()
+            masterDone = !take.masteredUri.isNullOrBlank(),
+            onSelectStage = onSelectStage?.let { nav -> { stage -> previewPlayer.stop(); nav(stage) } }
         )
 
         if (isLoading) {
@@ -322,7 +325,7 @@ fun VocalMixingScreen(
             ) {
                 LinearProgressIndicator(color = MxAccent, modifier = Modifier.width(190.dp))
                 Spacer(Modifier.height(10.dp))
-                Text("Menyiapkan & menyeimbangkan track musik + vokal...", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                Text("Menyiapkan & menyeimbangkan jalur musik + vokal...", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
             }
             return@Column
         }
@@ -356,8 +359,8 @@ fun VocalMixingScreen(
                 ) {
                     MixMeterCell("VOKAL", "${String.format("%.1f", telemetry.vocalRmsDb)}", "dB", MxGreen, ((telemetry.vocalRmsDb + 48f) / 48f), Modifier.weight(1f))
                     MixMeterCell("MUSIK", "${String.format("%.1f", telemetry.musicRmsDb)}", "dB", MxPurple, ((telemetry.musicRmsDb + 48f) / 48f), Modifier.weight(1f))
-                    MixMeterCell("COMP GR", "-${String.format("%.1f", telemetry.avgGrDb)}", "dB", MxGold, (telemetry.avgGrDb / 10f), Modifier.weight(1f))
-                    MixMeterCell("PEAK", "${String.format("%.1f", telemetry.outputPeakDb)}", "dB", if (telemetry.outputPeakDb > -0.5f) Color(0xFFFF595E) else MxCyan, ((telemetry.outputPeakDb + 36f) / 36f), Modifier.weight(1f))
+                    MixMeterCell("KOMPR", "-${String.format("%.1f", telemetry.avgGrDb)}", "dB", MxGold, (telemetry.avgGrDb / 10f), Modifier.weight(1f))
+                    MixMeterCell("PUNCAK", "${String.format("%.1f", telemetry.outputPeakDb)}", "dB", if (telemetry.outputPeakDb > -0.5f) Color(0xFFFF595E) else MxCyan, ((telemetry.outputPeakDb + 36f) / 36f), Modifier.weight(1f))
                 }
             }
 
@@ -365,23 +368,24 @@ fun VocalMixingScreen(
             Surface(color = MxPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("TRACK MIXER", color = MxMuted, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("PENCAMPUR JALUR", color = MxMuted, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 onClick = {
                                     val voc = monoVocal ?: return@Surface
                                     scope.launch {
                                         val (rv, rm) = VocalMixingEngine.computeAutoBalance(voc, karaokeStereo, take.karaokeStartFrame)
                                         fx = fx.copy(vocalVolume = rv, musicVolume = rm)
-                                        onShowMessage("Auto Balance aktif: Vokal ${(rv * 100).roundToInt()}% • Musik ${(rm * 100).roundToInt()}%")
+                                        onShowMessage("Seimbang otomatis aktif: Vokal ${(rv * 100).roundToInt()}% • Musik ${(rm * 100).roundToInt()}%")
                                     }
                                 },
                                 color = MxGreen.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = MxGreen, modifier = Modifier.size(12.dp))
-                                    Text("Seimbangkan Otomatis", color = MxGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text("Seimbangkan", color = MxGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Surface(
@@ -389,17 +393,18 @@ fun VocalMixingScreen(
                                     val savedA = snapshotA
                                     if (savedA == null) {
                                         snapshotA = fx
-                                        onShowMessage("Snapshot A tersimpan! Ubah efek lalu ketuk A↔B untuk membandingkan.")
+                                        onShowMessage("Setelan A tersimpan! Ubah efek lalu ketuk A↔B untuk membandingkan.")
                                     } else {
                                         snapshotA = fx
                                         fx = savedA
-                                        onShowMessage("Ditukar ke setting pembanding A↔B.")
+                                        onShowMessage("Ditukar ke setelan pembanding A↔B.")
                                     }
                                 },
                                 color = if (snapshotA != null) MxCyan.copy(alpha = 0.18f) else MxCard,
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Icon(Icons.Default.CompareArrows, contentDescription = null, tint = if (snapshotA != null) MxCyan else Color.White, modifier = Modifier.size(12.dp))
                                     Text(if (snapshotA == null) "Simpan A" else "A↔B", color = if (snapshotA != null) MxCyan else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -424,7 +429,8 @@ fun VocalMixingScreen(
                         Surface(
                             onClick = { musicPickerLauncher.launch(arrayOf("audio/*")) },
                             color = MxPurple.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Default.FolderOpen, contentDescription = "Pilih musik", tint = MxPurple, modifier = Modifier.size(13.dp))
@@ -463,7 +469,7 @@ fun VocalMixingScreen(
                                     shape = RoundedCornerShape(4.dp)
                                 ) {
                                     Text(
-                                        if (take.isVocalPitchCorrected) "PITCH ✓" else "ASLI",
+                                        if (take.isVocalPitchCorrected) "NADA ✓" else "ASLI",
                                         color = if (take.isVocalPitchCorrected) MxGreen else MxGold,
                                         fontSize = 8.sp,
                                         fontWeight = FontWeight.Black,
@@ -501,9 +507,10 @@ fun VocalMixingScreen(
                         Surface(
                             onClick = { fx = fx.copy(vocalPan = 0f) },
                             color = MxCard,
-                            shape = RoundedCornerShape(6.dp)
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Text("C", color = MxCyan, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            Text("T", color = MxCyan, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
                     }
                     if (karaokeStereo != null) {
@@ -551,7 +558,7 @@ fun VocalMixingScreen(
                 Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Default.Lightbulb, contentDescription = null, tint = MxGold, modifier = Modifier.size(20.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Tips Mixing Pro • ${activePreset.name} (${activePreset.character})", color = MxGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                        Text("Tips Campur Pro • ${activePreset.name} (${activePreset.character})", color = MxGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
                         Text(activePreset.proTip, color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp, lineHeight = 16.sp)
                     }
                 }
@@ -560,43 +567,43 @@ fun VocalMixingScreen(
             // 4-Band EQ & Vocal Clarity Rack with Live Mathematical Response Curve
             Surface(color = MxPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("4-BAND EQ & KEBERSIHAN VOKAL", color = MxAccent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    Text("EQ 4-JALUR & KEJERNIHAN VOKAL", color = MxAccent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                     EqCurveVisualizer(
-                        title = "KURVA RESPON EQ REAL-TIME",
+                        title = "KURVA EQ LANGSUNG",
                         accentColor = MxAccent,
                         filters = eqFilters
                     )
-                    StudioLabeledSlider("Potong Low Rumble / HPF (${fx.hpfHz.roundToInt()} Hz)", fx.hpfHz, 40f..220f) { fx = fx.copy(hpfHz = it) }
-                    StudioLabeledSlider("Body / Kehangatan 165 Hz (${String.format("%.1f", fx.bodyGainDb)} dB)", fx.bodyGainDb, -4f..5f) { fx = fx.copy(bodyGainDb = it) }
-                    StudioLabeledSlider("Kurangi Mud / 300 Hz (${String.format("%.1f", fx.mudCutDb)} dB)", fx.mudCutDb, -8f..4f) { fx = fx.copy(mudCutDb = it) }
-                    StudioLabeledSlider("Presence / Kejelasan 3.2 kHz (${String.format("%.1f", fx.presenceDb)} dB)", fx.presenceDb, -6f..8f) { fx = fx.copy(presenceDb = it) }
-                    StudioLabeledSlider("Air / Kilau 10.5 kHz (${String.format("%.1f", fx.airShelfDb)} dB)", fx.airShelfDb, -4f..8f) { fx = fx.copy(airShelfDb = it) }
-                    StudioLabeledSlider("De-Esser (Redam Desis 'S') ${(fx.deEsser * 100).roundToInt()}%", fx.deEsser, 0f..1f) { fx = fx.copy(deEsser = it) }
+                    StudioLabeledSlider("Potong Dengung Rendah (${fx.hpfHz.roundToInt()} Hz)", fx.hpfHz, 40f..220f) { fx = fx.copy(hpfHz = it) }
+                    StudioLabeledSlider("Isi / Kehangatan 165 Hz (${String.format("%.1f", fx.bodyGainDb)} dB)", fx.bodyGainDb, -4f..5f) { fx = fx.copy(bodyGainDb = it) }
+                    StudioLabeledSlider("Kurangi Keruh 300 Hz (${String.format("%.1f", fx.mudCutDb)} dB)", fx.mudCutDb, -8f..4f) { fx = fx.copy(mudCutDb = it) }
+                    StudioLabeledSlider("Kejelasan 3.2 kHz (${String.format("%.1f", fx.presenceDb)} dB)", fx.presenceDb, -6f..8f) { fx = fx.copy(presenceDb = it) }
+                    StudioLabeledSlider("Kilau Atas 10.5 kHz (${String.format("%.1f", fx.airShelfDb)} dB)", fx.airShelfDb, -4f..8f) { fx = fx.copy(airShelfDb = it) }
+                    StudioLabeledSlider("Peredam Desis 'S' (${(fx.deEsser * 100).roundToInt()}%)", fx.deEsser, 0f..1f) { fx = fx.copy(deEsser = it) }
                 }
             }
 
             // Dynamics, Gate, Warmth & Pocket Carve
             Surface(color = MxPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("NOISE GATE, KOMPRESOR dB & WARMTH", color = MxGreen, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
-                    StudioLabeledSlider("Noise Gate (Bersih Hiss/Napas ${(fx.noiseGate * 100).roundToInt()}%)", fx.noiseGate, 0f..1f) { fx = fx.copy(noiseGate = it) }
-                    StudioLabeledSlider("Soft-Knee Compressor (${(fx.compression * 100).roundToInt()}%)", fx.compression, 0f..1f) { fx = fx.copy(compression = it) }
-                    StudioLabeledSlider("Tube / Tape Warmth (${(fx.warmth * 100).roundToInt()}%)", fx.warmth, 0f..1f) { fx = fx.copy(warmth = it) }
+                    Text("GERBANG BISING, KOMPRESOR & HANGAT", color = MxGreen, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    StudioLabeledSlider("Gerbang Bising (${(fx.noiseGate * 100).roundToInt()}%)", fx.noiseGate, 0f..1f) { fx = fx.copy(noiseGate = it) }
+                    StudioLabeledSlider("Kompresor Halus (${(fx.compression * 100).roundToInt()}%)", fx.compression, 0f..1f) { fx = fx.copy(compression = it) }
+                    StudioLabeledSlider("Kehangatan Analog (${(fx.warmth * 100).roundToInt()}%)", fx.warmth, 0f..1f) { fx = fx.copy(warmth = it) }
                     if (karaokeStereo != null) {
-                        StudioLabeledSlider("Ruang Vokal di Musik (Pocket Carve ${(fx.pocketCarve * 100).roundToInt()}%)", fx.pocketCarve, 0f..1f) {
+                        StudioLabeledSlider("Ruang Vokal (${(fx.pocketCarve * 100).roundToInt()}%)", fx.pocketCarve, 0f..1f) {
                             fx = fx.copy(pocketCarve = it)
                         }
                     }
                 }
             }
 
-            // Abbey Road Reverb, BPM-Synced Delay & Doubler
+            // Reverb, BPM-Synced Delay & Doubler
             Surface(color = MxPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("ABBEY ROAD REVERB, DELAY & DOUBLER", color = MxPurple, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
-                    StudioLabeledSlider("Reverb Mix (${(fx.reverbMix * 100).roundToInt()}%)", fx.reverbMix, 0f..0.6f) { fx = fx.copy(reverbMix = it) }
-                    StudioLabeledSlider("Ukuran Ruang Reverb (${(fx.reverbSize * 100).roundToInt()}%)", fx.reverbSize, 0.2f..1.0f) { fx = fx.copy(reverbSize = it) }
-                    StudioLabeledSlider("Pre-Delay Reverb (${fx.reverbPreDelayMs} ms)", fx.reverbPreDelayMs.toFloat(), 10f..65f) { fx = fx.copy(reverbPreDelayMs = it.roundToInt()) }
+                    Text("GEMA RUANG, TUNDAAN & GANDA", color = MxPurple, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    StudioLabeledSlider("Kadar Gema (${(fx.reverbMix * 100).roundToInt()}%)", fx.reverbMix, 0f..0.6f) { fx = fx.copy(reverbMix = it) }
+                    StudioLabeledSlider("Ukuran Ruang Gema (${(fx.reverbSize * 100).roundToInt()}%)", fx.reverbSize, 0.2f..1.0f) { fx = fx.copy(reverbSize = it) }
+                    StudioLabeledSlider("Jeda Awal Gema (${fx.reverbPreDelayMs} ms)", fx.reverbPreDelayMs.toFloat(), 10f..65f) { fx = fx.copy(reverbPreDelayMs = it.roundToInt()) }
 
                     // BPM Tap-Sync Delay Tools
                     Row(
@@ -604,7 +611,7 @@ fun VocalMixingScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("SINKRON DELAY TEMPO: ${fx.bpm} BPM", color = MxCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                        Text("SINKRON PANTUL TEMPO: ${fx.bpm} BPM", color = MxCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
                         Surface(
                             onClick = {
                                 val now = System.currentTimeMillis()
@@ -614,14 +621,14 @@ fun VocalMixingScreen(
                                     val newBpm = (60_000.0 / diff.toDouble()).roundToInt().coerceIn(60, 200)
                                     val syncMs = ((60_000.0 / newBpm) * 0.75).roundToInt().coerceIn(80, 480)
                                     fx = fx.copy(bpm = newBpm, delayMs = syncMs)
-                                    onShowMessage("Tempo: $newBpm BPM • Delay 1/8D: $syncMs ms")
+                                    onShowMessage("Tempo: $newBpm BPM • Pantul 1/8D: $syncMs ms")
                                 } else {
-                                    onShowMessage("Ketuk TAP beberapa kali mengikuti ketukan lagu.")
+                                    onShowMessage("Ketuk beberapa kali mengikuti irama lagu.")
                                 }
                             },
                             color = MxCyan.copy(alpha = 0.18f),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.testTag("mixing_tap_tempo_btn")
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("mixing_tap_tempo_btn")
                         ) {
                             Text("Ketuk Tempo", color = MxCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                         }
@@ -642,10 +649,10 @@ fun VocalMixingScreen(
                         }
                     }
 
-                    StudioLabeledSlider("Delay / Echo Mix (${(fx.delayMix * 100).roundToInt()}%)", fx.delayMix, 0f..0.55f) { fx = fx.copy(delayMix = it) }
-                    StudioLabeledSlider("Waktu Delay (${fx.delayMs} ms)", fx.delayMs.toFloat(), 80f..480f) { fx = fx.copy(delayMs = it.roundToInt()) }
-                    StudioLabeledSlider("Feedback Delay (${(fx.delayFeedback * 100).roundToInt()}%)", fx.delayFeedback, 0f..0.6f) { fx = fx.copy(delayFeedback = it) }
-                    StudioLabeledSlider("Stereo Doubler (${(fx.stereoDoubler * 100).roundToInt()}%)", fx.stereoDoubler, 0f..0.55f) { fx = fx.copy(stereoDoubler = it) }
+                    StudioLabeledSlider("Kadar Gema Pantul (${(fx.delayMix * 100).roundToInt()}%)", fx.delayMix, 0f..0.55f) { fx = fx.copy(delayMix = it) }
+                    StudioLabeledSlider("Waktu Pantul (${fx.delayMs} ms)", fx.delayMs.toFloat(), 80f..480f) { fx = fx.copy(delayMs = it.roundToInt()) }
+                    StudioLabeledSlider("Umpan Balik Pantul (${(fx.delayFeedback * 100).roundToInt()}%)", fx.delayFeedback, 0f..0.6f) { fx = fx.copy(delayFeedback = it) }
+                    StudioLabeledSlider("Pengganda Stereo (${(fx.stereoDoubler * 100).roundToInt()}%)", fx.stereoDoubler, 0f..0.55f) { fx = fx.copy(stereoDoubler = it) }
                 }
             }
 
@@ -732,7 +739,7 @@ fun VocalMixingScreen(
                         cornerRadius = 14.dp
                     )
                     PremiumButton(
-                        text = if (isBusy) "Merender..." else "Simpan & Lanjut Mastering",
+                        text = if (isBusy) "Memproses..." else "Simpan & Lanjut Poles Akhir",
                         onClick = { saveAndProceed(true) },
                         enabled = !isBusy,
                         isLoading = isBusy,

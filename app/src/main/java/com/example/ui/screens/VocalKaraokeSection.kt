@@ -164,7 +164,7 @@ internal fun KaraokeSelectorCard(
                         if (usingHeadset) {
                             "Headset terdeteksi • Audio stereo jernih & bebas bocor"
                         } else {
-                            "Mode Speaker Anti-Bocor • AEC + NLMS meredam musik"
+                            "Mode Speaker Anti-Bocor • Peredam gema aktif meredam musik"
                         },
                         color = if (usingHeadset) VkGreen else VkCyan,
                         fontSize = 10.5.sp,

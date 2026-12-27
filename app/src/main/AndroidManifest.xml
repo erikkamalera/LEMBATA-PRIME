@@ -24,8 +24,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Microphone for Audio Studio Vocal Recorder (15 cm close-mic mode) -->
+    <!-- Microphone & audio routing for Audio Studio Vocal Recorder (phone mic, headset & anti-bleed) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <supports-screens
         android:anyDensity="true"

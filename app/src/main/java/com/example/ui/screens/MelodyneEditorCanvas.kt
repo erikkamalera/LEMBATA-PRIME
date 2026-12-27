@@ -268,7 +268,7 @@ internal fun MelodyneNoteReadoutBar(
                     }
                     Text(
                         text = if (editingHarmony != null) "Algoritma: Harmoni • Seret ↑↓ geser nada • Bisu Harm. = bisukan"
-                        else "Melodik • Vib ${(seg.vibratoScale * 100).roundToInt()}% • Amp ${String.format("%+.1f", ampDb)} dB • Fmt $fmtSign${String.format("%.1f", seg.formantShift)}",
+                        else "Melodi • Getar ${(seg.vibratoScale * 100).roundToInt()}% • Vol ${String.format("%+.1f", ampDb)} dB • Karakter $fmtSign${String.format("%.1f", seg.formantShift)}",
                         color = MelMuted.copy(alpha = 0.85f),
                         fontSize = 8.8.sp,
                         maxLines = 1
@@ -357,7 +357,7 @@ internal fun MelodyneMacroControls(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Pitch Center (Pusat Nada)", color = MelAmberBright, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        Text("Pusat Nada", color = MelAmberBright, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -423,7 +423,7 @@ internal fun MelodyneMacroControls(
                                         .testTag("melodyne_reset_selected_pitch_btn")
                                 ) {
                                     Text(
-                                        "Reset 0 st",
+                                        "Ulang 0 st",
                                         color = MelTeal,
                                         fontSize = 8.5.sp,
                                         fontFamily = FontFamily.Monospace,
@@ -447,7 +447,7 @@ internal fun MelodyneMacroControls(
                     val vibVal = if (editingHarmony == null && selectedSeg != null) selectedSeg.vibratoScale else settings.vibratoScale
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
-                            if (selectedSeg != null && editingHarmony == null) "Pitch Drift (Blob #${selectedSeg.id + 1})" else "Pitch Drift Global",
+                            if (selectedSeg != null && editingHarmony == null) "Goyangan Nada (Blok #${selectedSeg.id + 1})" else "Goyangan Nada Global",
                             color = MelTraceRed,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold
@@ -468,7 +468,7 @@ internal fun MelodyneMacroControls(
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
-                            if (selectedSeg != null && editingHarmony == null) "Pitch Modulation / Vibrato (Blob #${selectedSeg.id + 1})" else "Vibrato Global",
+                            if (selectedSeg != null && editingHarmony == null) "Getaran / Vibrato (Blok #${selectedSeg.id + 1})" else "Vibrato Global",
                             color = MelAmberBright,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold
@@ -492,7 +492,7 @@ internal fun MelodyneMacroControls(
                     val fmt = selectedSeg?.formantShift ?: 0f
                     if (selectedSeg != null && editingHarmony == null) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Formant Blob #${selectedSeg.id + 1} (Tebal ↔ Cerah)", color = MelTeal, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            Text("Karakter Suara #${selectedSeg.id + 1} (Tebal ↔ Cerah)", color = MelTeal, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             Text("${if (fmt >= 0) "+" else ""}${String.format("%.1f", fmt)} st", color = Color.White, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
                         }
                         Slider(
@@ -547,7 +547,7 @@ internal fun MelodyneMacroControls(
                                 Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Icon(
                                         if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                                        contentDescription = "Mute blob",
+                                        contentDescription = "Bisukan nada",
                                         tint = if (muted) MelTraceRed else Color.White,
                                         modifier = Modifier.size(14.dp)
                                     )
@@ -722,7 +722,7 @@ internal fun MelodyneCorrectPitchMacroDialog(
         containerColor = Color(0xFF091347),
         title = {
             Text(
-                "Correct Pitch Macro",
+                "Koreksi Nada Otomatis",
                 color = MelAmberBright,
                 fontWeight = FontWeight.Black,
                 fontSize = 17.sp
@@ -731,12 +731,12 @@ internal fun MelodyneCorrectPitchMacroDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Ratakan pusat nada & drift goyangan secara presisi ala Melodyne pada tangga nada $scaleLabel.",
+                    "Ratakan pusat nada dan goyangan vokal secara presisi pada tangga nada $scaleLabel.",
                     color = MelMuted,
                     fontSize = 11.5.sp
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Pitch Center", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Pusat Nada", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("${(center * 100).roundToInt()}%", color = MelAmberBright, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 }
                 Slider(
@@ -746,7 +746,7 @@ internal fun MelodyneCorrectPitchMacroDialog(
                     colors = SliderDefaults.colors(thumbColor = MelAmber, activeTrackColor = MelAmber)
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Pitch Drift (Ratakan Goyangan)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Ratakan Goyangan Nada", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("${(drift * 100).roundToInt()}%", color = MelTraceRed, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 }
                 Slider(
@@ -756,7 +756,7 @@ internal fun MelodyneCorrectPitchMacroDialog(
                     colors = SliderDefaults.colors(thumbColor = MelTraceRed, activeTrackColor = MelTraceRed)
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Vibrato / Modulation", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Getaran / Vibrato", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("${(vib * 100).roundToInt()}%", color = MelTeal, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 }
                 Slider(
@@ -781,7 +781,7 @@ internal fun MelodyneCorrectPitchMacroDialog(
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)) {
                             Text(
-                                text = if (snapAll) "Snap: $scaleLabel" else "Posisi Bebas",
+                                text = if (snapAll) "Pas: $scaleLabel" else "Posisi Bebas",
                                 color = if (snapAll) MelTeal else Color.White,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -970,9 +970,9 @@ internal fun MelodyneEditorView(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("KEY", color = MelGold, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.9.sp)
+                    Text("NADA", color = MelGold, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.9.sp)
                     if (hasChordStrip) {
-                        Text("KORD", color = MelPurple, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+                        Text("AKOR", color = MelPurple, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
                     }
                 }
             }

@@ -143,7 +143,7 @@ fun HarmonyCreateDialog(
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = HmGold, modifier = Modifier.size(18.dp))
                         }
                         Column {
-                            Text("Gandakan Vocal (Harmony)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                            Text("Gandakan Vokal (Harmoni)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
                             Text("Bagi suara otomatis mengikuti kunci musik", color = HmMuted, fontSize = 10.5.sp)
                         }
                     }
@@ -252,7 +252,7 @@ fun HarmonyCreateDialog(
                 }
 
                 // High vs Low primary selector
-                Text("PILIH ARAH SUARA HARMONY", color = HmMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                Text("PILIH ARAH SUARA HARMONI", color = HmMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -351,7 +351,7 @@ fun HarmonyCreateDialog(
                 // Mode pembagian suara: Diatonis standar vs Chord Pintar mengikuti akor musik karaoke
                 if (hasKaraoke) {
                     Text(
-                        "MODE HARMONISASI PINTAR (DETEKSI KORD MUSIK)",
+                        "MODE HARMONISASI PINTAR (DETEKSI AKOR MUSIK)",
                         color = HmMuted,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Black,
@@ -377,7 +377,7 @@ fun HarmonyCreateDialog(
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)) {
                                 Text(
-                                    "Chord Pintar ✓",
+                                    "Akor Pintar ✓",
                                     color = if (useChordSmart) HmLead else Color.White,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Black,
@@ -426,7 +426,7 @@ fun HarmonyCreateDialog(
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    "KORD TERDETEKSI ($uniqueCount UNIK • ${detectedChords.size} SEGMEN):",
+                                    "AKOR TERDETEKSI ($uniqueCount UNIK • ${detectedChords.size} SEGMEN):",
                                     color = HmLead,
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Black,
@@ -462,7 +462,7 @@ fun HarmonyCreateDialog(
                             .border(0.75.dp, HmGold.copy(alpha = 0.3f), RoundedCornerShape(9.dp))
                     ) {
                         Text(
-                            "Mode Diatonis aktif. Muat musik pengiring/karaoke agar Auto Harmony dapat mendeteksi progresi kord otomatis.",
+                            "Mode Diatonis aktif. Muat musik pengiring/karaoke agar Harmoni Otomatis dapat mendeteksi progresi akor otomatis.",
                             color = HmMuted,
                             fontSize = 9.5.sp,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
@@ -512,7 +512,7 @@ fun HarmonyCreateDialog(
 
                 if (existingCount >= 4) {
                     Text(
-                        "Maksimal 4 track harmony agar suara tetap bersih & ringan di proses.",
+                        "Maksimal 4 jalur harmoni agar suara tetap bersih & ringan diproses.",
                         color = HmGold,
                         fontSize = 10.sp
                     )
@@ -529,7 +529,7 @@ fun HarmonyCreateDialog(
                         modifier = Modifier.weight(0.9f)
                     )
                     PremiumButton(
-                        text = "Buat Track Harmony",
+                        text = "Buat Jalur Harmoni",
                         onClick = { onCreate(activeType, activeScale, useChordSmart) },
                         enabled = existingCount < 4,
                         tier = PremiumButtonTier.PRIMARY,
@@ -640,7 +640,7 @@ fun HarmonyTrackSwitcherBar(
                     )
                     if (h.isChordAware && !h.isMuted) {
                         Text(
-                            "CH",
+                            "AKOR",
                             color = if (sel) Color.Black.copy(alpha = 0.85f) else HmLead,
                             fontSize = 7.5.sp,
                             fontWeight = FontWeight.Black,
@@ -705,7 +705,7 @@ fun HarmonyTracksPanel(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "TRACK HARMONY VOCAL (${harmonyTracks.size}/4)",
+                        "JALUR HARMONI VOKAL (${harmonyTracks.size}/4)",
                         color = HmGold,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
@@ -713,12 +713,33 @@ fun HarmonyTracksPanel(
                     )
                     val activeCount = harmonyTracks.count { !it.isMuted }
                     val chordCount = harmonyTracks.count { it.isChordAware }
-                    val chordSuffix = if (chordCount > 0) " • $chordCount ikut kord" else ""
+                    val chordSuffix = if (chordCount > 0) " • $chordCount ikut akor" else ""
                     Text(
-                        "$activeCount aktif$chordSuffix • Ketuk track untuk edit nada",
+                        "$activeCount aktif$chordSuffix • Ketuk jalur untuk edit nada",
                         color = HmMuted,
                         fontSize = 10.sp
                     )
+                    if (soloHarmonyId != null) {
+                        val soloName = harmonyTracks.firstOrNull { it.id == soloHarmonyId }?.name ?: "Jalur"
+                        Surface(
+                            onClick = { onToggleSolo(soloHarmonyId) },
+                            color = HmGold.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .minimumInteractiveComponentSize()
+                                .border(0.7.dp, HmGold, RoundedCornerShape(6.dp))
+                                .testTag("harmony_clear_solo_badge")
+                        ) {
+                            Text(
+                                text = "SOLO: $soloName ×",
+                                color = HmGold,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -749,7 +770,7 @@ fun HarmonyTracksPanel(
                         ) {
                             Icon(
                                 if (allMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = if (allMuted) "Aktifkan semua harmony" else "Bisukan semua harmony",
+                                contentDescription = if (allMuted) "Aktifkan semua harmoni" else "Bisukan semua harmoni",
                                 tint = if (allMuted) HmDanger else HmLead,
                                 modifier = Modifier.size(13.dp)
                             )
@@ -780,7 +801,7 @@ fun HarmonyTracksPanel(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Tambah harmony", tint = HmGold, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Default.Add, contentDescription = "Tambah harmoni", tint = HmGold, modifier = Modifier.size(14.dp))
                                 Text("Tambah", color = HmGold, fontSize = 10.sp, fontWeight = FontWeight.Black)
                             }
                         }
@@ -791,7 +812,7 @@ fun HarmonyTracksPanel(
             // Direct Link back to Lead Vocal Pitch Correction whenever editing harmony
             if (editingHarmonyId != null) {
                 PremiumButton(
-                    text = "Kembali ke Pitch Correction (Vokal Utama)",
+                    text = "Kembali ke Koreksi Nada (Vokal Utama)",
                     onClick = onSelectLead,
                     tier = PremiumButtonTier.SECONDARY,
                     leadingIcon = Icons.Default.Edit,
@@ -822,7 +843,7 @@ fun HarmonyTracksPanel(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            "KORD (${detectedChords.size}):",
+                            "AKOR (${detectedChords.size}):",
                             color = HmLead,
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Black,
@@ -870,7 +891,7 @@ fun HarmonyTracksPanel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "VOICING:",
+                                "SUSUNAN:",
                                 color = HmMuted,
                                 fontSize = 7.8.sp,
                                 fontWeight = FontWeight.Black,
@@ -1319,7 +1340,7 @@ fun HarmonyTracksPanel(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            if (track.isChordAware) "KARAKTER STUDIO • MODE CHORD PINTAR" else "KARAKTER STUDIO • MODE DIATONIS",
+                                            if (track.isChordAware) "KARAKTER STUDIO • MODE AKOR PINTAR" else "KARAKTER STUDIO • MODE DIATONIS",
                                             color = col,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Black,
@@ -1356,8 +1377,8 @@ fun HarmonyTracksPanel(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Refresh, contentDescription = "Reset karakter", tint = col, modifier = Modifier.size(11.dp))
-                                                    Text("Reset FX", color = col, fontSize = 8.5.sp, fontWeight = FontWeight.Black)
+                                                    Icon(Icons.Default.Refresh, contentDescription = "Atur ulang karakter", tint = col, modifier = Modifier.size(11.dp))
+                                                    Text("Ulang Efek", color = col, fontSize = 8.5.sp, fontWeight = FontWeight.Black)
                                                 }
                                             }
                                         }
@@ -1415,7 +1436,7 @@ fun HarmonyTracksPanel(
                                                     .premiumPressFx(chordSmartInt, RoundedCornerShape(7.dp), accentGlow = HmLead)
                                             ) {
                                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 7.dp, vertical = 7.dp)) {
-                                                    Text("Chord Pintar", color = HmLead, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                                    Text("Akor Pintar", color = HmLead, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
                                                 }
                                             }
                                         }
@@ -1467,7 +1488,7 @@ fun HarmonyTracksPanel(
                                         }
                                     }
                                     Text(
-                                        "Ketebalan Paduan (Choir Multiplier)",
+                                        "Ketebalan Paduan Suara",
                                         color = HmMuted,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold
@@ -1478,8 +1499,8 @@ fun HarmonyTracksPanel(
                                     ) {
                                         val choirPresets = listOf(
                                             Triple("Solo 1×", 0.22f, 0.16f),
-                                            Triple("Double 2×", 0.52f, 0.28f),
-                                            Triple("Choir 4×", 0.85f, 0.46f)
+                                            Triple("Ganda 2×", 0.52f, 0.28f),
+                                            Triple("Koor 4×", 0.85f, 0.46f)
                                         )
                                         choirPresets.forEach { (label, hum, rev) ->
                                             val isMatch = kotlin.math.abs(track.humanize - hum) < 0.08f
@@ -1490,7 +1511,7 @@ fun HarmonyTracksPanel(
                                                         it.copy(
                                                             humanize = hum,
                                                             reverbSend = rev,
-                                                            warmth = if (label.startsWith("Choir")) 0.56f else it.warmth
+                                                            warmth = if (label.startsWith("Koor")) 0.56f else it.warmth
                                                         )
                                                     }
                                                 },
@@ -1519,9 +1540,9 @@ fun HarmonyTracksPanel(
                                     }
                                     val panPct = (track.pan * 100f).roundToInt()
                                     val panLabel = when {
-                                        panPct < -3 -> "Panning ${-panPct}% Kiri"
-                                        panPct > 3 -> "Panning ${panPct}% Kanan"
-                                        else -> "Panning Tengah (C)"
+                                        panPct < -3 -> "Posisi ${-panPct}% Kiri"
+                                        panPct > 3 -> "Posisi ${panPct}% Kanan"
+                                        else -> "Posisi Tengah"
                                     }
                                     StudioLabeledSlider(
                                         label = panLabel,
@@ -1530,25 +1551,25 @@ fun HarmonyTracksPanel(
                                         onValueChange = { v -> onPanChange(track.id, v) }
                                     )
                                     StudioLabeledSlider(
-                                        label = "Formant ${String.format("%+.1f", track.formantShift)} st (Tebal ↔ Cerah)",
+                                        label = "Karakter ${String.format("%+.1f", track.formantShift)} st (Tebal ↔ Cerah)",
                                         value = track.formantShift,
                                         range = -4f..4f,
                                         onValueChange = { v -> onUpdateTrack(track.id) { it.copy(formantShift = v) } }
                                     )
                                     StudioLabeledSlider(
-                                        label = "Humanize ${(track.humanize * 100).roundToInt()}% (Ketat ↔ Paduan Suara)",
+                                        label = "Alami ${(track.humanize * 100).roundToInt()}% (Ketat ↔ Paduan Suara)",
                                         value = track.humanize,
                                         range = 0f..1f,
                                         onValueChange = { v -> onUpdateTrack(track.id) { it.copy(humanize = v) } }
                                     )
                                     StudioLabeledSlider(
-                                        label = "Kehangatan EQ ${(track.warmth * 100).roundToInt()}% (Jaga Vokal Utama)",
+                                        label = "Kehangatan ${(track.warmth * 100).roundToInt()}% (Jaga Vokal Utama)",
                                         value = track.warmth,
                                         range = 0f..1f,
                                         onValueChange = { v -> onUpdateTrack(track.id) { it.copy(warmth = v) } }
                                     )
                                     StudioLabeledSlider(
-                                        label = "Ruang Stereo ${(track.reverbSend * 100).roundToInt()}% (Kedalaman 3D)",
+                                        label = "Gema Ruang ${(track.reverbSend * 100).roundToInt()}% (Kedalaman 3D)",
                                         value = track.reverbSend,
                                         range = 0f..0.6f,
                                         onValueChange = { v -> onUpdateTrack(track.id) { it.copy(reverbSend = v) } }

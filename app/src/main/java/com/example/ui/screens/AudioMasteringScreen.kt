@@ -39,6 +39,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -92,7 +93,8 @@ fun AudioMasteringScreen(
     take: VocalTakeRecord,
     onBack: () -> Unit,
     onSaved: (updated: VocalTakeRecord) -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onSelectStage: ((Int) -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -270,14 +272,15 @@ fun AudioMasteringScreen(
             activeStage = 3,
             pitchDone = take.isVocalPitchCorrected,
             mixDone = !take.proMixedUri.isNullOrBlank(),
-            masterDone = !take.masteredUri.isNullOrBlank()
+            masterDone = !take.masteredUri.isNullOrBlank(),
+            onSelectStage = onSelectStage?.let { nav -> { stage -> previewPlayer.stop(); nav(stage) } }
         )
 
         if (isLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LinearProgressIndicator(color = MsGold, modifier = Modifier.width(190.dp))
-                    Text("Mengukur K-Weighted LUFS & dinamika lagu...", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                    Text("Mengukur kenyaringan & dinamika lagu...", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
                 }
             }
             return@Column
@@ -305,7 +308,7 @@ fun AudioMasteringScreen(
                 Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
-                            Text("METER MASTERING (K-WEIGHTED)", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                            Text("METER POLES AKHIR", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
                             Text(telemetry.platformBadge, color = MsCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         }
                         Surface(
@@ -332,7 +335,7 @@ fun AudioMasteringScreen(
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MasterMeterTile(
-                            label = "LOUDNESS",
+                            label = "KENYARINGAN",
                             value = "${String.format("%.1f", telemetry.lufs)}",
                             sub = "Asli ${String.format("%.1f", baselineTelemetry.lufs)}",
                             unit = "LUFS",
@@ -341,7 +344,7 @@ fun AudioMasteringScreen(
                             modifier = Modifier.weight(1f)
                         )
                         MasterMeterTile(
-                            label = "TRUE PEAK",
+                            label = "PUNCAK",
                             value = "${String.format("%.1f", telemetry.peakDb)}",
                             sub = "Asli ${String.format("%.1f", baselineTelemetry.peakDb)}",
                             unit = "dBTP",
@@ -350,7 +353,7 @@ fun AudioMasteringScreen(
                             modifier = Modifier.weight(1f)
                         )
                         MasterMeterTile(
-                            label = "DYNAMIC",
+                            label = "DINAMIKA",
                             value = "${String.format("%.1f", telemetry.dynamicRangeDb)}",
                             sub = "Asli ${String.format("%.1f", baselineTelemetry.dynamicRangeDb)}",
                             unit = "DR dB",
@@ -359,9 +362,9 @@ fun AudioMasteringScreen(
                             modifier = Modifier.weight(1f)
                         )
                         MasterMeterTile(
-                            label = "LIM GR",
+                            label = "BATAS",
                             value = "-${String.format("%.1f", telemetry.limiterGrDb)}",
-                            sub = "Max Reduksi",
+                            sub = "Reduksi Maks",
                             unit = "dB",
                             color = if (telemetry.limiterGrDb > 6.5f) MsRed else MsPurple,
                             barLevel = (telemetry.limiterGrDb / 12f),
@@ -436,14 +439,15 @@ fun AudioMasteringScreen(
             // 7 Pro Song Mastering Presets
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("PRESET MASTERING KARAKTER LAGU", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    Text("PRESET KARAKTER LAGU", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                     Surface(
                         onClick = { params = StudioMasteringPresets.byId(params.presetId).params },
                         color = MsCard,
-                        shape = RoundedCornerShape(6.dp)
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Row(modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Reset preset", tint = MsMuted, modifier = Modifier.size(11.dp))
+                            Icon(Icons.Default.Refresh, contentDescription = "Ulang preset", tint = MsMuted, modifier = Modifier.size(11.dp))
                             Text("Atur Ulang", color = MsMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -473,7 +477,7 @@ fun AudioMasteringScreen(
                 Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Default.Lightbulb, contentDescription = null, tint = MsCyan, modifier = Modifier.size(20.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Tips Mastering • ${activePreset.name} (${activePreset.genreHint})", color = MsCyan, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                        Text("Tips Poles Akhir • ${activePreset.name} (${activePreset.genreHint})", color = MsCyan, fontSize = 11.sp, fontWeight = FontWeight.Black)
                         Text(activePreset.proTip, color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp, lineHeight = 16.sp)
                     }
                 }
@@ -482,41 +486,41 @@ fun AudioMasteringScreen(
             // Tone & Mastering EQ Rack with Live Curve
             Surface(color = MsPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("MASTERING EQ & TONE BALANCE", color = MsCyan, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    Text("EQ & KESEIMBANGAN NADA", color = MsCyan, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                     EqCurveVisualizer(
-                        title = "KURVA TONAL MASTERING REAL-TIME",
+                        title = "KURVA NADA LANGSUNG",
                         accentColor = MsCyan,
                         filters = eqFilters,
                         minDb = -8f,
                         maxDb = 8f
                     )
-                    StudioLabeledSlider("Sub-Cut Filter (${params.subCutHz.roundToInt()} Hz)", params.subCutHz, 20f..60f) { params = params.copy(subCutHz = it) }
-                    StudioLabeledSlider("Low Punch 85 Hz (${String.format("%.1f", params.lowPunchDb)} dB)", params.lowPunchDb, -4f..6f) { params = params.copy(lowPunchDb = it) }
-                    StudioLabeledSlider("Mid Clarity 1.6 kHz (${String.format("%.1f", params.midClarityDb)} dB)", params.midClarityDb, -3f..4f) { params = params.copy(midClarityDb = it) }
-                    StudioLabeledSlider("Air Shine 11 kHz (${String.format("%.1f", params.airShineDb)} dB)", params.airShineDb, -3f..6f) { params = params.copy(airShineDb = it) }
+                    StudioLabeledSlider("Potong Sub-Rendah (${params.subCutHz.roundToInt()} Hz)", params.subCutHz, 20f..60f) { params = params.copy(subCutHz = it) }
+                    StudioLabeledSlider("Dentum Rendah 85 Hz (${String.format("%.1f", params.lowPunchDb)} dB)", params.lowPunchDb, -4f..6f) { params = params.copy(lowPunchDb = it) }
+                    StudioLabeledSlider("Kejelasan Tengah 1.6 kHz (${String.format("%.1f", params.midClarityDb)} dB)", params.midClarityDb, -3f..4f) { params = params.copy(midClarityDb = it) }
+                    StudioLabeledSlider("Kilau Atas 11 kHz (${String.format("%.1f", params.airShineDb)} dB)", params.airShineDb, -3f..6f) { params = params.copy(airShineDb = it) }
                 }
             }
 
             // Multiband Glue, Exciter & Stereo Imager
             Surface(color = MsPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("MULTIBAND LR4, EXCITER & STEREO", color = MsPurple, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
-                    StudioLabeledSlider("LR4 3-Band Multiband Glue (${(params.multibandGlue * 100).roundToInt()}%)", params.multibandGlue, 0f..1f) { params = params.copy(multibandGlue = it) }
-                    StudioLabeledSlider("Analog Tape Exciter (${(params.tapeExciter * 100).roundToInt()}%)", params.tapeExciter, 0f..1f) { params = params.copy(tapeExciter = it) }
-                    StudioLabeledSlider("Stereo Width (${String.format("%.2f", params.stereoWidth)}x • Mono Bass <200Hz)", params.stereoWidth, 0.6f..1.5f) { params = params.copy(stereoWidth = it) }
+                    Text("KOMPRESI 3-JALUR, KILAU & STEREO", color = MsPurple, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    StudioLabeledSlider("Penyatuan 3-Jalur (${(params.multibandGlue * 100).roundToInt()}%)", params.multibandGlue, 0f..1f) { params = params.copy(multibandGlue = it) }
+                    StudioLabeledSlider("Pencerah Analog (${(params.tapeExciter * 100).roundToInt()}%)", params.tapeExciter, 0f..1f) { params = params.copy(tapeExciter = it) }
+                    StudioLabeledSlider("Lebar Stereo (${String.format("%.2f", params.stereoWidth)}x • Bas Mono <200Hz)", params.stereoWidth, 0.6f..1.5f) { params = params.copy(stereoWidth = it) }
                 }
             }
 
             // Loudness Maximizer, Platform Targets & Fade In/Out
             Surface(color = MsPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("TARGET PLATFORM, MAXIMIZER & FADE", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    Text("TARGET PLATFORM, PENGUAT & PUDAR", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         listOf(
                             Triple("Apple -16", -16.0f, -1.0f),
                             Triple("Spotify -14", -14.0f, -1.0f),
                             Triple("Pop -11", -11.0f, -0.6f),
-                            Triple("Club -9.5", -9.5f, -0.3f)
+                            Triple("Klub -9.5", -9.5f, -0.3f)
                         ).forEach { (lbl, lufs, ceil) ->
                             FilterChip(
                                 selected = kotlin.math.abs(params.targetLufs - lufs) < 0.35f,
@@ -530,10 +534,10 @@ fun AudioMasteringScreen(
                             )
                         }
                     }
-                    StudioLabeledSlider("Target Loudness (${String.format("%.1f", params.targetLufs)} LUFS)", params.targetLufs, -18f..-8f) { params = params.copy(targetLufs = it) }
-                    StudioLabeledSlider("True-Peak Ceiling (${String.format("%.1f", params.ceilingDb)} dBTP)", params.ceilingDb, -2.0f..-0.2f) { params = params.copy(ceilingDb = it) }
-                    StudioLabeledSlider("Fade-In Awal (${String.format("%.1f", params.fadeInMs / 1000f)} dtk)", params.fadeInMs.toFloat(), 0f..3000f) { params = params.copy(fadeInMs = it.roundToInt()) }
-                    StudioLabeledSlider("Fade-Out Akhir (${String.format("%.1f", params.fadeOutMs / 1000f)} dtk)", params.fadeOutMs.toFloat(), 0f..5000f) { params = params.copy(fadeOutMs = it.roundToInt()) }
+                    StudioLabeledSlider("Target Kenyaringan (${String.format("%.1f", params.targetLufs)} LUFS)", params.targetLufs, -18f..-8f) { params = params.copy(targetLufs = it) }
+                    StudioLabeledSlider("Batas Puncak (${String.format("%.1f", params.ceilingDb)} dBTP)", params.ceilingDb, -2.0f..-0.2f) { params = params.copy(ceilingDb = it) }
+                    StudioLabeledSlider("Pudar Masuk Awal (${String.format("%.1f", params.fadeInMs / 1000f)} dtk)", params.fadeInMs.toFloat(), 0f..3000f) { params = params.copy(fadeInMs = it.roundToInt()) }
+                    StudioLabeledSlider("Pudar Keluar Akhir (${String.format("%.1f", params.fadeOutMs / 1000f)} dtk)", params.fadeOutMs.toFloat(), 0f..5000f) { params = params.copy(fadeOutMs = it.roundToInt()) }
                 }
             }
 
@@ -613,7 +617,7 @@ fun AudioMasteringScreen(
                     )
                 }
                 PremiumButton(
-                    text = if (isBusy) "Merender Master Final..." else "Ekspor Master Final WAV (44.1 kHz)",
+                    text = if (isBusy) "Memproses Hasil Akhir..." else "Simpan Hasil Akhir WAV (44.1 kHz)",
                     onClick = { exportMaster() },
                     enabled = !isBusy,
                     isLoading = isBusy,

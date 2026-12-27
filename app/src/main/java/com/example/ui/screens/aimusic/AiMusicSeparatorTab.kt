@@ -145,7 +145,7 @@ fun AiMusicSeparatorTab(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        "MIX" to "Mix",
+                        "MIX" to "Campur",
                         "ORIG" to "Asli",
                         "vocals" to "Vokal",
                         "drums" to "Drum",
@@ -223,7 +223,7 @@ fun AiMusicSeparatorTab(
                 } || auditionMode != "MIX"
                 if (isMixerModified) {
                     StudioPillButton(
-                        text = "Reset",
+                        text = "Ulang",
                         selected = false,
                         accent = MoisesPalette.Drums,
                         testTag = "ai_stem_quick_reset_btn",
@@ -232,29 +232,108 @@ fun AiMusicSeparatorTab(
                 }
             }
 
+            // Live Moises Console Status Strip (Active / Mute / Solo readout + 1-tap Reset M/S)
+            val stemsList = listOf(vocalsMix, drumsMix, bassMix, otherMix)
+            val soloCount = stemsList.count { it.solo }
+            val mutedCount = stemsList.count { it.muted }
+            val activeStemCount = if (soloCount > 0) soloCount else stemsList.count { !it.muted }
+            val masterShaped = kotlin.math.abs(masterGain - 1f) > 0.03f || kotlin.math.abs(stereoWidth - 1f) > 0.03f
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MoisesPalette.Surface)
+                    .border(0.75.dp, MoisesPalette.Hairline, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (soloCount > 0) MoisesPalette.Drums else if (mutedCount > 0) AiStudioColors.Amber else MoisesPalette.Master)
+                    )
+                    Text(
+                        text = when {
+                            soloCount > 0 -> "$soloCount Jalur Solo Aktif"
+                            mutedCount > 0 -> "$activeStemCount/4 Aktif • $mutedCount Bisu"
+                            else -> "4/4 Jalur Aktif"
+                        },
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (soloCount > 0 || mutedCount > 0) {
+                    Surface(
+                        onClick = {
+                            onUpdateMix(
+                                vocalsMix.copy(muted = false, solo = false),
+                                drumsMix.copy(muted = false, solo = false),
+                                bassMix.copy(muted = false, solo = false),
+                                otherMix.copy(muted = false, solo = false),
+                                masterGain,
+                                stereoWidth,
+                                "MIX"
+                            )
+                        },
+                        color = MoisesPalette.Drums.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .border(0.7.dp, MoisesPalette.Drums.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                            .testTag("ai_clear_mute_solo_btn")
+                    ) {
+                        Text(
+                            text = "Atur Ulang B/S",
+                            color = MoisesPalette.Drums,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Ketuk nama jalur untuk geser stereo",
+                        color = MoisesPalette.Muted,
+                        fontSize = 9.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             // Stacked dark instrument track strips (iconic Moises Android layout)
             MoisesStemTrackRow(
                 name = "Vokal",
+                stemId = "vokal",
                 icon = Icons.Default.Mic,
                 accent = MoisesPalette.Vocals,
                 mix = vocalsMix,
                 wave = quadResult.vocalsWave,
                 playheadFraction = playheadFraction,
                 onChange = { onUpdateMix(it, drumsMix, bassMix, otherMix, masterGain, stereoWidth, auditionMode) },
-                onExport = { onExportStem("vocals", "Vocal") }
+                onExport = { onExportStem("vocals", "Vokal") }
             )
             MoisesStemTrackRow(
                 name = "Drum",
+                stemId = "drum",
                 icon = Icons.Default.MusicNote,
                 accent = MoisesPalette.Drums,
                 mix = drumsMix,
                 wave = quadResult.drumsWave,
                 playheadFraction = playheadFraction,
                 onChange = { onUpdateMix(vocalsMix, it, bassMix, otherMix, masterGain, stereoWidth, auditionMode) },
-                onExport = { onExportStem("drums", "Drums") }
+                onExport = { onExportStem("drums", "Drum") }
             )
             MoisesStemTrackRow(
                 name = "Bass",
+                stemId = "bass",
                 icon = Icons.Default.GraphicEq,
                 accent = MoisesPalette.Bass,
                 mix = bassMix,
@@ -265,18 +344,19 @@ fun AiMusicSeparatorTab(
             )
             MoisesStemTrackRow(
                 name = "Lainnya",
+                stemId = "lainnya",
                 icon = Icons.Default.Tune,
                 accent = MoisesPalette.Other,
                 mix = otherMix,
                 wave = quadResult.otherWave,
                 playheadFraction = playheadFraction,
                 onChange = { onUpdateMix(vocalsMix, drumsMix, bassMix, it, masterGain, stereoWidth, auditionMode) },
-                onExport = { onExportStem("other", "Other") }
+                onExport = { onExportStem("other", "Lainnya") }
             )
 
             // Direct Studio Bridge: Send separated vocal stem straight to Melodyne Pitch Correction & Auto Harmony
             PremiumButton(
-                text = if (isSendingToPitch) "Menyiapkan Vokal..." else "Kirim Vokal ke Pitch & Harmoni",
+                text = if (isSendingToPitch) "Menyiapkan Vokal..." else "Kirim Vokal ke Koreksi Nada & Harmoni",
                 onClick = onSendVocalToPitchCorrection,
                 enabled = !isSendingToPitch,
                 isLoading = isSendingToPitch,
@@ -338,31 +418,44 @@ fun AiMusicSeparatorTab(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .premiumPressFx(resetInteraction, RoundedCornerShape(12.dp), accentGlow = null, isDark = true)
                         .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), MoisesPalette.Hairline)), RoundedCornerShape(12.dp))
                         .testTag("ai_reset_mixer_btn")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.RestartAlt, contentDescription = "Reset semua stem ke 100%", tint = Color.White)
+                        Icon(Icons.Default.RestartAlt, contentDescription = "Ulang semua jalur ke 100%", tint = Color.White)
                     }
                 }
                 val masterInteraction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = { showMasterCard = !showMasterCard },
                     interactionSource = masterInteraction,
-                    color = MoisesPalette.RowBg,
+                    color = if (showMasterCard || masterShaped) MoisesPalette.Master.copy(alpha = 0.14f) else MoisesPalette.RowBg,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .size(48.dp)
-                        .premiumPressFx(masterInteraction, RoundedCornerShape(12.dp), accentGlow = if (showMasterCard) MoisesPalette.Master else null, isDark = true)
-                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), if (showMasterCard) MoisesPalette.Master else MoisesPalette.Hairline)), RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .premiumPressFx(masterInteraction, RoundedCornerShape(12.dp), accentGlow = if (showMasterCard || masterShaped) MoisesPalette.Master else null, isDark = true)
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), if (showMasterCard || masterShaped) MoisesPalette.Master else MoisesPalette.Hairline)), RoundedCornerShape(12.dp))
+                        .testTag("ai_master_stereo_toggle_btn")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             if (showMasterCard) Icons.Default.ExpandLess else Icons.Default.Tune,
-                            contentDescription = "Master & Stereo",
-                            tint = Color.White
+                            contentDescription = "Utama & Stereo",
+                            tint = if (showMasterCard || masterShaped) MoisesPalette.Master else Color.White
                         )
+                        if (masterShaped && !showMasterCard) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MoisesPalette.Master)
+                            )
+                        }
                     }
                 }
             }
@@ -415,11 +508,11 @@ fun AiMusicSeparatorTab(
             AnimatedVisibility(visible = showMasterCard) {
                 StudioCard(accent = MoisesPalette.Master) {
                     StudioLabeledSlider(
-                        "Master Volume", "${(masterGain * 100).toInt()}%", masterGain, 0f..1.5f, MoisesPalette.Master,
+                        "Volume Utama", "${(masterGain * 100).toInt()}%", masterGain, 0f..1.5f, MoisesPalette.Master,
                         { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, it, stereoWidth, auditionMode) }
                     )
                     StudioLabeledSlider(
-                        "Stereo Width", "${(stereoWidth * 100).toInt()}%", stereoWidth, 0f..1.5f, MoisesPalette.Gold,
+                        "Lebar Stereo", "${(stereoWidth * 100).toInt()}%", stereoWidth, 0f..1.5f, MoisesPalette.Gold,
                         { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, it, auditionMode) }
                     )
                 }
@@ -428,8 +521,8 @@ fun AiMusicSeparatorTab(
             // Backing Track Preset Chips
             StudioCard(accent = MoisesPalette.Gold) {
                 StudioSectionHeader(
-                    title = "Preset Backing Track",
-                    subtitle = "1-tap karaoke, acapella, tanpa drum atau bass",
+                    title = "Preset Musik Pengiring",
+                    subtitle = "1 ketuk untuk karaoke, vokal saja, tanpa drum atau bass",
                     accent = MoisesPalette.Gold
                 )
                 Row(
@@ -437,9 +530,14 @@ fun AiMusicSeparatorTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     BackingTrackPreset.entries.forEach { preset ->
+                        val matched = kotlin.math.abs(vocalsMix.gain - preset.vocalsGain) < 0.05f &&
+                            kotlin.math.abs(drumsMix.gain - preset.drumsGain) < 0.05f &&
+                            kotlin.math.abs(bassMix.gain - preset.bassGain) < 0.05f &&
+                            kotlin.math.abs(otherMix.gain - preset.otherGain) < 0.05f &&
+                            auditionMode == "MIX"
                         StudioPillButton(
                             text = preset.label,
-                            selected = false,
+                            selected = matched,
                             accent = MoisesPalette.Gold,
                             onClick = { onApplyPreset(preset) }
                         )
@@ -535,11 +633,11 @@ fun AiMusicSeparatorTab(
                 AnimatedVisibility(visible = showIsolationSettings || quadResult == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         StudioLabeledSlider("Kekuatan Isolasi Vokal", "${(isolationStrength * 100).toInt()}%", isolationStrength, 0.4f..1f, MoisesPalette.Vocals, onIsolationChange)
-                        StudioLabeledSlider("Vocal Cleaner / Gate", "${(vocalCleaner * 100).toInt()}%", vocalCleaner, 0f..1f, MoisesPalette.Bass, onCleanerChange)
-                        StudioLabeledSlider("De-Reverb Vokal", "${(vocalDeReverb * 100).toInt()}%", vocalDeReverb, 0f..1f, MoisesPalette.Master, onDeReverbChange)
+                        StudioLabeledSlider("Pembersih Vokal / Gate", "${(vocalCleaner * 100).toInt()}%", vocalCleaner, 0f..1f, MoisesPalette.Bass, onCleanerChange)
+                        StudioLabeledSlider("Kurangi Gema Vokal", "${(vocalDeReverb * 100).toInt()}%", vocalDeReverb, 0f..1f, MoisesPalette.Master, onDeReverbChange)
                         StudioLabeledSlider("Kejernihan Vokal", "${(vocalEnhance * 100).toInt()}%", vocalEnhance, 0f..1f, MoisesPalette.Other, onEnhanceChange)
                         StudioInfoBanner(
-                            text = "On-device STFT + HPSS memisahkan Vokal, Drum, Bass & Instrumen Lain. Stem lanjutan (Lead/Backing, Guitar, Strings) memerlukan server AI cloud.",
+                            text = "Pemrosesan perangkat memisahkan Vokal, Drum, Bass & Instrumen Lain. Pemisahan jalur lanjutan membutuhkan layanan awan.",
                             accent = MoisesPalette.Bass
                         )
                     }
@@ -581,6 +679,7 @@ fun AiMusicSeparatorTab(
 @Composable
 private fun MoisesStemTrackRow(
     name: String,
+    stemId: String = name.lowercase(),
     icon: ImageVector,
     accent: Color,
     mix: QuadStemChannelMix,
@@ -636,14 +735,31 @@ private fun MoisesStemTrackRow(
                         )
                     }
                     Spacer(Modifier.width(4.dp))
-                    Column(modifier = Modifier.weight(1f).clickable { showPan = !showPan }) {
-                        Text(
-                            text = name,
-                            color = if (mix.muted) MoisesPalette.Muted else Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            maxLines = 1
-                        )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { showPan = !showPan }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = name,
+                                color = if (mix.muted) MoisesPalette.Muted else Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
+                            Icon(
+                                if (showPan) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (showPan) "Sembunyikan geser stereo $name" else "Atur geser stereo $name",
+                                tint = MoisesPalette.Muted.copy(alpha = 0.85f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                         val dbText = if (mix.gain <= 0.01f) "-∞ dB" else {
                             val db = 20.0 * kotlin.math.log10(mix.gain.toDouble())
                             String.format(java.util.Locale.US, "%+.1f dB", db)
@@ -679,13 +795,13 @@ private fun MoisesStemTrackRow(
                                         .background(accent.copy(alpha = 0.16f))
                                         .clickable { onChange(mix.copy(gain = 1f, pan = 0f, muted = false)) }
                                         .padding(horizontal = 5.dp, vertical = 2.dp)
-                                        .testTag("ai_stem_reset_${name.lowercase()}")
+                                        .testTag("ai_stem_reset_$stemId")
                                 )
                             }
                         }
                     }
                     // M (Mute) circular button with 48.dp touch target
-                    val stemKey = name.lowercase().replace(Regex("[^a-z0-9]+"), "_")
+                    val stemKey = stemId.lowercase().replace(Regex("[^a-z0-9]+"), "_")
                     val muteInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
@@ -733,7 +849,7 @@ private fun MoisesStemTrackRow(
                     ) {
                         Icon(
                             Icons.Default.Download,
-                            contentDescription = "Unduh stem $name",
+                            contentDescription = "Unduh jalur $name",
                             tint = accent.copy(alpha = 0.9f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -836,14 +952,14 @@ private fun SmartMetronomeMixerRow(
                     ) {
                         Icon(
                             Icons.Default.Speed,
-                            contentDescription = "Smart Metronome",
+                            contentDescription = "Metronom Pintar",
                             tint = if (isRunning) accent else MoisesPalette.Muted,
                             modifier = Modifier.size(17.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Smart Metronome",
+                            text = "Metronom Pintar",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
@@ -902,6 +1018,7 @@ private fun SmartMetronomeMixerRow(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
                             .premiumPressFx(metroToggleInteraction, RoundedCornerShape(10.dp), accentGlow = if (isRunning) accent else null, isDark = true)
                             .border(
                                 1.dp,
@@ -911,7 +1028,7 @@ private fun SmartMetronomeMixerRow(
                             .testTag("ai_mixer_metronome_toggle")
                     ) {
                         Text(
-                            text = if (isRunning) "ON" else "OFF",
+                            text = if (isRunning) "AKTIF" else "MATI",
                             color = if (isRunning) Color(0xFF1A1202) else MoisesPalette.Muted,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
@@ -921,7 +1038,7 @@ private fun SmartMetronomeMixerRow(
                     IconButton(onClick = onExportClick) {
                         Icon(
                             Icons.Default.Download,
-                            contentDescription = "Unduh click track",
+                            contentDescription = "Unduh ketukan",
                             tint = accent.copy(alpha = 0.9f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -940,6 +1057,7 @@ private fun SmartMetronomeMixerRow(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
                             .premiumPressFx(halfInteraction, RoundedCornerShape(8.dp), accentGlow = null, isDark = true)
                             .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
                             .testTag("ai_mixer_bpm_half_btn")
@@ -961,6 +1079,7 @@ private fun SmartMetronomeMixerRow(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
                             .premiumPressFx(doubleInteraction, RoundedCornerShape(8.dp), accentGlow = null, isDark = true)
                             .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
                             .testTag("ai_mixer_bpm_double_btn")

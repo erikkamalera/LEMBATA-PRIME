@@ -136,7 +136,7 @@ fun UniversalSearchScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "PENCARIAN", subtitle = "Universal Search seluruh media", onBack = onBack)
+        LuxuryTopBar(title = "PENCARIAN", subtitle = "Pencarian menyeluruh semua media", onBack = onBack)
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
@@ -448,7 +448,7 @@ fun FavoritesScreen(
                                 Text("${item.type} • ${FormatUtils.formatSize(item.sizeBytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { onToggleFavorite(item) }) {
-                                Icon(Icons.Default.Favorite, contentDescription = "Remove favorite", tint = ext.goldAccent)
+                                Icon(Icons.Default.Favorite, contentDescription = "Hapus favorit", tint = ext.goldAccent)
                             }
                         }
                     }
@@ -516,7 +516,7 @@ fun PlaylistManagerScreen(
                     onBack = { selectedPlaylist = null },
                     actions = {
                         IconButton(onClick = { editingPlaylist = active }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit playlist", tint = ext.goldAccent)
+                            Icon(Icons.Default.Edit, contentDescription = "Ubah daftar putar", tint = ext.goldAccent)
                         }
                         IconButton(onClick = { deletingPlaylist = active }) {
                             Icon(Icons.Default.Delete, contentDescription = "Hapus playlist", tint = MaterialTheme.colorScheme.error)
@@ -737,7 +737,7 @@ fun PlaylistManagerScreen(
                                             )
                                         }
                                         IconButton(onClick = { editingPlaylist = pl }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit playlist")
+                                            Icon(Icons.Default.Edit, contentDescription = "Ubah daftar putar")
                                         }
                                         IconButton(onClick = { deletingPlaylist = pl }) {
                                             Icon(Icons.Default.Delete, contentDescription = "Hapus playlist", tint = MaterialTheme.colorScheme.error)
@@ -819,7 +819,7 @@ fun PlaylistManagerScreen(
         var desc by remember(pl.id) { mutableStateOf(pl.description) }
         AlertDialog(
             onDismissRequest = { editingPlaylist = null },
-            title = { Text("Edit Playlist") },
+            title = { Text("Ubah Daftar Putar") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nama playlist") }, singleLine = true)

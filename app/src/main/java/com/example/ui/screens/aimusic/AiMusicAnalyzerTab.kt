@@ -75,10 +75,10 @@ fun AiMusicAnalyzerTab(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
-                title = "AI Music Analyzer",
-                subtitle = if (hasActiveTrack) "Trek: $activeTrackTitle" else "Pilih atau impor audio terlebih dahulu",
+                title = "Analisis Musik AI",
+                subtitle = if (hasActiveTrack) "Lagu: $activeTrackTitle" else "Pilih atau impor audio terlebih dahulu",
                 accent = AiStudioColors.Cyan,
-                badge = "BPM • Key • Chord"
+                badge = "BPM • Kunci • Akor"
             )
 
             if (isAnalyzing) {
@@ -120,12 +120,12 @@ fun AiMusicAnalyzerTab(
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MetricChip("BPM", String.format(Locale.US, "%.1f", tempo.bpm), AiStudioColors.Cyan, Modifier.weight(1f))
-                    MetricChip("Key Asli", analysis.keyLabel, AiStudioColors.Magenta, Modifier.weight(1f))
+                    MetricChip("Kunci Asli", analysis.keyLabel, AiStudioColors.Magenta, Modifier.weight(1f))
                     MetricChip("Birama", tempo.timeSignature, AiStudioColors.Gold, Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MetricChip(
-                        "Key Transpose",
+                        "Kunci Ubah",
                         analysis.transposedKeyLabel(semitoneShift),
                         AiStudioColors.Green,
                         Modifier.weight(1f)
@@ -145,7 +145,7 @@ fun AiMusicAnalyzerTab(
                 }
 
                 Text(
-                    "Beat est.: ${tempo.beatCountEstimate} ketukan • Half: ${String.format(Locale.US, "%.1f", tempo.halfBpm)} • Double: ${String.format(Locale.US, "%.1f", tempo.doubleBpm)} • Confidence BPM: ${(tempo.confidence * 100).toInt()}%",
+                    "Perkiraan ketukan: ${tempo.beatCountEstimate} • ½×: ${String.format(Locale.US, "%.1f", tempo.halfBpm)} • 2×: ${String.format(Locale.US, "%.1f", tempo.doubleBpm)} • Akurasi BPM: ${(tempo.confidence * 100).toInt()}%",
                     color = Color.White.copy(alpha = 0.72f),
                     fontSize = 11.sp
                 )
@@ -154,10 +154,10 @@ fun AiMusicAnalyzerTab(
             // Real-time chord tracker
             StudioCard(accent = AiStudioColors.Magenta) {
                 StudioSectionHeader(
-                    title = "Progresi Akor (Real-Time Sync)",
+                    title = "Progresi Akor (Sinkron Langsung)",
                     subtitle = "Ketuk akor untuk melompat ke posisi waktunya",
                     accent = AiStudioColors.Magenta,
-                    badge = if (semitoneShift != 0) "Shift ${if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift"} st" else "Asli"
+                    badge = if (semitoneShift != 0) "Geser ${if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift"} st" else "Asli"
                 )
                 if (activeChord != null) {
                     val effectiveShift = semitoneShift - capoFret
@@ -208,7 +208,7 @@ fun AiMusicAnalyzerTab(
                         StudioPillButton("Piano", chordDiagramMode == "PIANO", MoisesPalette.Bass, "ai_chord_mode_piano") { chordDiagramMode = "PIANO" }
                         StudioPillButton("Sembunyikan", chordDiagramMode == "OFF", MoisesPalette.Muted) { chordDiagramMode = "OFF" }
                         StudioPillButton(
-                            if (chordChartMode == "GRID") "Tampilan: Grid" else "Tampilan: Ticker",
+                            if (chordChartMode == "GRID") "Tampilan: Kotak" else "Tampilan: Baris",
                             chordChartMode == "GRID",
                             AiStudioColors.Magenta,
                             "ai_chord_chart_view_toggle"
@@ -260,7 +260,7 @@ fun AiMusicAnalyzerTab(
                                             .testTag("ai_auto_capo_btn")
                                     ) {
                                         Text(
-                                            text = "Auto Capo Mudah",
+                                            text = "Capo Otomatis",
                                             color = MoisesPalette.Master,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Black,
@@ -282,7 +282,7 @@ fun AiMusicAnalyzerTab(
                                                 .testTag("ai_reset_capo_btn")
                                         ) {
                                             Text(
-                                                text = "Reset",
+                                                text = "Ulang",
                                                 color = MoisesPalette.Gold,
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -419,16 +419,16 @@ fun AiMusicAnalyzerTab(
 
             // Waveform, Spectrum & Spectrogram
             StudioCard(accent = AiStudioColors.Blue) {
-                StudioSectionHeader("Waveform, Frequency Spectrum & Spectrogram", accent = AiStudioColors.Blue)
-                Text("Waveform Envelope", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
+                StudioSectionHeader("Gelombang, Spektrum & Spektrogram", accent = AiStudioColors.Blue)
+                Text("Bentuk Gelombang", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
                 StudioWaveformCanvas(
                     waveform = analysis.waveform,
                     playheadFraction = if (analysis.durationMs > 0) currentPositionMs.toFloat() / analysis.durationMs else 0f,
                     accent = AiStudioColors.Cyan
                 )
-                Text("Frequency Spectrum (40 Hz – 14 kHz)", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
+                Text("Spektrum Frekuensi (40 Hz – 14 kHz)", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
                 StudioSpectrumCanvas(bins = analysis.spectrumBins, accent = AiStudioColors.Magenta)
-                Text("Spectrogram Energi Waktu–Frekuensi", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
+                Text("Spektrogram Energi Waktu–Frekuensi", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
                 StudioSpectrogramCanvas(frames = analysis.spectrogram)
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

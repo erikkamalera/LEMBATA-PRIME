@@ -202,7 +202,7 @@ fun MusicLibraryScreen(
                     }
                 }
                 IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("music_search_toggle")) {
-                    Icon(Icons.Default.Search, contentDescription = "Search music", tint = ext.goldAccent)
+                    Icon(Icons.Default.Search, contentDescription = "Cari musik", tint = ext.goldAccent)
                 }
                 if (tracks.isNotEmpty()) {
                     IconButton(onClick = { onPlayQueue(tracks.shuffled(), 0); onOpenNowPlaying() }) {
@@ -959,7 +959,7 @@ fun NowPlayingScreen(
             FilterChip(
                 selected = false,
                 onClick = { onOpenMixer(track) },
-                label = { Text("Audio Studio", maxLines = 1) },
+                label = { Text("Studio Audio", maxLines = 1) },
                 leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp), tint = ext.goldAccent) },
                 modifier = Modifier.height(48.dp).testTag("now_playing_audio_studio_button")
             )

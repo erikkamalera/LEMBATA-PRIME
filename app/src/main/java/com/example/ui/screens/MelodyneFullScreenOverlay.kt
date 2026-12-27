@@ -185,7 +185,7 @@ internal fun MelodyneFullScreenOverlay(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = editingHarmony?.name?.uppercase() ?: "PIANO ROLL FULLSCREEN",
+                            text = editingHarmony?.name?.uppercase() ?: "PIANO ROLL LAYAR PENUH",
                             color = if (editingHarmony != null) activeAccent else MelAmberBright,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Black,
@@ -195,7 +195,7 @@ internal fun MelodyneFullScreenOverlay(
                         )
                         if (activeChordLabel != null) {
                             Text(
-                                text = "KORD $activeChordLabel",
+                                text = "AKOR $activeChordLabel",
                                 color = Color(0xFFF3D4FF),
                                 fontSize = 8.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -224,7 +224,7 @@ internal fun MelodyneFullScreenOverlay(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Undo,
-                        contentDescription = "Undo",
+                        contentDescription = "Urungkan",
                         tint = if (canUndo) MelGold else Color.White.copy(alpha = 0.25f),
                         modifier = Modifier.size(19.dp)
                     )
@@ -236,7 +236,7 @@ internal fun MelodyneFullScreenOverlay(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Redo,
-                        contentDescription = "Redo",
+                        contentDescription = "Ulangi",
                         tint = if (canRedo) MelTeal else Color.White.copy(alpha = 0.25f),
                         modifier = Modifier.size(19.dp)
                     )
@@ -503,7 +503,7 @@ internal fun MelodyneFullScreenOverlay(
                         }
                     }
                     PremiumButton(
-                        text = "Snap Kunci",
+                        text = "Pas Kunci",
                         onClick = onSnapSelectedToScale,
                         enabled = selectedSeg != null,
                         tier = PremiumButtonTier.ACTION,

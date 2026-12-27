@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
@@ -65,11 +67,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -128,6 +134,8 @@ fun VideoEditorStudioScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val deviceReport = remember(context) { DevicePerformanceEngine.inspect(context) }
+    // 0 = Off, 1 = Kisi 3x3 (Rule of Thirds), 2 = Zona Aman (Reels / TikTok / Shorts)
+    var previewGuideMode by remember { mutableStateOf(0) }
     val aiViewModel: VideoAiViewModel = viewModel()
 
     var showFullRenderEngine by remember { mutableStateOf(false) }
@@ -549,7 +557,7 @@ fun VideoEditorStudioScreen(
             if (ok) {
                 savedDrafts = StudioEditorProjectStore.listDrafts(context)
             }
-            onShowMessage(if (ok) "Draft '${state.projectName}' tersimpan di perangkat." else "Gagal menyimpan draft.")
+            onShowMessage(if (ok) "Draf '${state.projectName}' tersimpan di perangkat." else "Gagal menyimpan draf.")
         }
     }
 
@@ -601,7 +609,7 @@ fun VideoEditorStudioScreen(
                     if (loaded != null) {
                         pushState {
                             VideoEditorStudioState(
-                                projectName = loaded.title.ifBlank { "Draft" },
+                                projectName = loaded.title.ifBlank { "Draf" },
                                 clips = loaded.clips.map { c ->
                                     VideoStudioClip(
                                         id = c.id,
@@ -617,9 +625,9 @@ fun VideoEditorStudioScreen(
                         }
                         showProjectHub = false
                         activeSection = VideoStudioSection.TIMELINE
-                        onShowMessage("Draft '${loaded.title}' berhasil dimuat.")
+                        onShowMessage("Draf '${loaded.title}' berhasil dimuat.")
                     } else {
-                        onShowMessage("Gagal memuat draft.")
+                        onShowMessage("Gagal memuat draf.")
                     }
                 }
             },
@@ -627,7 +635,7 @@ fun VideoEditorStudioScreen(
                 scope.launch {
                     StudioEditorProjectStore.deleteDraft(context, draftId)
                     savedDrafts = StudioEditorProjectStore.listDrafts(context)
-                    onShowMessage("Draft dihapus.")
+                    onShowMessage("Draf dihapus.")
                 }
             },
             onApplyTemplate = { tpl ->
@@ -837,6 +845,32 @@ fun VideoEditorStudioScreen(
                         modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
                     )
                 }
+                if (previewGuideMode > 0) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        if (previewGuideMode == 1) {
+                            val gridColor = Color.White.copy(alpha = 0.42f)
+                            val strokeW = 1.dp.toPx()
+                            drawLine(gridColor, Offset(size.width / 3f, 0f), Offset(size.width / 3f, size.height), strokeW)
+                            drawLine(gridColor, Offset(size.width * 2f / 3f, 0f), Offset(size.width * 2f / 3f, size.height), strokeW)
+                            drawLine(gridColor, Offset(0f, size.height / 3f), Offset(size.width, size.height / 3f), strokeW)
+                            drawLine(gridColor, Offset(0f, size.height * 2f / 3f), Offset(size.width, size.height * 2f / 3f), strokeW)
+                            drawCircle(CapCutPalette.Accent.copy(alpha = 0.65f), radius = 3.dp.toPx(), center = Offset(size.width / 2f, size.height / 2f))
+                        } else {
+                            // Vertical/social safe-zone frame (avoids top status bar, bottom caption & right action icons)
+                            val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                            val left = size.width * 0.08f
+                            val top = size.height * 0.12f
+                            val safeW = size.width * 0.78f
+                            val safeH = size.height * 0.66f
+                            drawRect(
+                                color = CapCutPalette.Accent.copy(alpha = 0.72f),
+                                topLeft = Offset(left, top),
+                                size = Size(safeW, safeH),
+                                style = Stroke(width = 1.4.dp.toPx(), pathEffect = dash)
+                            )
+                        }
+                    }
+                }
             }
             if (active != null && (active.cropZoom > 1.02f || active.rotationDeg != 0)) {
                 Surface(
@@ -869,29 +903,79 @@ fun VideoEditorStudioScreen(
                     )
                 }
             }
-            // Subtle floating clickable ratio chip in top-left of preview monitor
-            Surface(
-                onClick = {
-                    val ratios = EditorAspectRatio.entries
-                    val next = ratios[(ratios.indexOf(state.ratio) + 1) % ratios.size]
-                    pushState { it.copy(ratio = next) }
-                    onShowMessage("Rasio kanvas: ${next.label}")
-                },
-                color = Color.Black.copy(alpha = 0.58f),
-                shape = RoundedCornerShape(6.dp),
+            // Subtle floating clickable ratio & framing guide chips in top-left of preview monitor
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .minimumInteractiveComponentSize()
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .testTag("ve_preview_ratio_chip")
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = state.ratio.label,
-                    color = CapCutPalette.Accent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                )
+                Surface(
+                    onClick = {
+                        val ratios = EditorAspectRatio.entries
+                        val next = ratios[(ratios.indexOf(state.ratio) + 1) % ratios.size]
+                        pushState { it.copy(ratio = next) }
+                        onShowMessage("Rasio kanvas: ${next.label}")
+                    },
+                    color = Color.Black.copy(alpha = 0.58f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("ve_preview_ratio_chip")
+                ) {
+                    Text(
+                        text = state.ratio.label,
+                        color = CapCutPalette.Accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+                Surface(
+                    onClick = {
+                        previewGuideMode = (previewGuideMode + 1) % 3
+                        val msg = when (previewGuideMode) {
+                            1 -> "Panduan bingkai: Kisi 3×3 aktif."
+                            2 -> "Panduan bingkai: Zona Aman Reels/TikTok aktif."
+                            else -> "Panduan bingkai disembunyikan."
+                        }
+                        onShowMessage(msg)
+                    },
+                    color = if (previewGuideMode > 0) CapCutPalette.Accent.copy(alpha = 0.2f) else Color.Black.copy(alpha = 0.58f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .border(
+                            0.7.dp,
+                            if (previewGuideMode > 0) CapCutPalette.Accent.copy(alpha = 0.7f) else Color.Transparent,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .testTag("ve_preview_grid_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.GridOn,
+                            contentDescription = "Ganti panduan bingkai",
+                            tint = if (previewGuideMode > 0) CapCutPalette.Accent else Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = when (previewGuideMode) {
+                                1 -> "3×3"
+                                2 -> "Aman"
+                                else -> "Kisi"
+                            },
+                            color = if (previewGuideMode > 0) CapCutPalette.Accent else Color.White.copy(alpha = 0.8f),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
             // Subtle floating filter/transition status badge
             Surface(

@@ -130,7 +130,7 @@ fun VideoAiStudioSection(
     StudioCard(accent = AiStudioColors.Cyan) {
         StudioSectionHeader(
             title = "AI Storyboard, Hook & Skrip (Tahap 1)",
-            subtitle = "Firebase AI Logic • Gemini 4 Hydrogen + fallback cepat",
+            subtitle = "Penyusun ide, naskah & adegan video otomatis",
             accent = AiStudioColors.Cyan,
             badge = "AKTIF"
         )
@@ -180,7 +180,7 @@ fun VideoAiStudioSection(
             is AiPlanUiState.Loading -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), color = AiStudioColors.Cyan, strokeWidth = 2.dp)
-                    Text("Menghubungi Gemini AI via Firebase App Check...", color = AiStudioColors.Cyan, fontSize = 12.sp)
+                    Text("Menyusun ide & naskah video otomatis...", color = AiStudioColors.Cyan, fontSize = 12.sp)
                 }
             }
             is AiPlanUiState.Streaming -> {
@@ -263,9 +263,9 @@ fun VideoAiStudioSection(
     StudioCard(accent = AiStudioColors.Magenta) {
         StudioSectionHeader(
             title = "Generator & Edit Gambar AI (Tahap 1)",
-            subtitle = "Model gemini-nano-banana-2.1 • memerlukan Firebase Blaze plan",
+            subtitle = "Buat atau ubah gambar adegan sesuai deskripsi teks",
             accent = AiStudioColors.Magenta,
-            badge = "IMAGE AI"
+            badge = "GAMBAR AI"
         )
         OutlinedTextField(
             value = customImgPrompt,
@@ -354,7 +354,7 @@ fun VideoAiStudioSection(
         Text(
             if (readySceneCount > 0) "$readySceneCount adegan bergambar siap dirakit menjadi video MP4."
             else if (hasSingleImg) "1 gambar AI kustom siap dirakit menjadi klip MP4 5 detik."
-            else "Generate minimal 1 gambar adegan AI di atas untuk merakit file .mp4 asli.",
+            else "Buat minimal 1 gambar adegan AI di atas untuk merakit file .mp4 asli.",
             color = Color.White.copy(alpha = 0.78f),
             fontSize = 12.sp
         )
@@ -410,7 +410,7 @@ fun VideoAiStudioSection(
     // 4. STAGE 2 — External Full-Motion AI Video Backend Client (Veo / Runway / Kling / Replicate)
     StudioCard(accent = AiStudioColors.Blue) {
         StudioSectionHeader(
-            title = "AI Video Gerak Penuh (Tahap 2 — Backend)",
+            title = "AI Video Gerak Penuh (Tahap 2 — Server Proxy)",
             subtitle = "Klien proxy HTTPS untuk Google Veo, Runway, Kling, atau Replicate",
             accent = AiStudioColors.Blue,
             badge = if (backendCfg.isConfigured) "SIAP" else "SETUP"

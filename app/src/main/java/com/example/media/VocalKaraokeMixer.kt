@@ -37,9 +37,28 @@ data class KaraokeSavePairResult(
 )
 
 /**
- * Detects whether a wired headset, headphones, USB headset, or Bluetooth audio output
- * is currently active so we can automatically choose Hi-Fi headphone monitoring vs.
- * aggressive speakerphone anti-bleed echo cancellation.
+ * User-selectable microphone input source for vocal recording.
+ */
+enum class VocalMicInputMode(
+    val label: String,
+    val shortLabel: String
+) {
+    AUTO("Otomatis", "Otomatis"),
+    PHONE_MIC("Mic HP", "Mic HP"),
+    HEADSET_MIC("Headset", "Headset")
+}
+
+data class VocalInputRoute(
+    val device: AudioDeviceInfo?,
+    val label: String,
+    val isHeadsetMic: Boolean,
+    val isBluetoothSco: Boolean,
+    val fallbackMessage: String? = null
+)
+
+/**
+ * Detects whether a wired headset, headphones, USB headset, or Bluetooth headset audio output
+ * is currently active (excludes Bluetooth speakers so anti-bleed AEC stays active on speakers).
  */
 fun isHeadsetOutputConnected(context: Context): Boolean {
     val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
@@ -53,11 +72,108 @@ fun isHeadsetOutputConnected(context: Context): Boolean {
             AudioDeviceInfo.TYPE_USB_HEADSET -> true
             else -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                        dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+                    dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET
                 } else {
                     false
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Detects whether an external headset microphone (wired, USB, or Bluetooth) is available.
+ */
+fun isHeadsetMicConnected(context: Context): Boolean {
+    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+    return findHeadsetInputDevice(am) != null
+}
+
+private fun findHeadsetInputDevice(am: AudioManager): AudioDeviceInfo? {
+    val inputs = am.getDevices(AudioManager.GET_DEVICES_INPUTS)
+    // Priority: USB headset (highest clarity) -> Wired 3.5mm headset -> BLE headset -> BT SCO
+    val usb = inputs.firstOrNull {
+        it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_DEVICE
+    }
+    if (usb != null) return usb
+    val wired = inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
+    if (wired != null) return wired
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val ble = inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
+        if (ble != null) return ble
+    }
+    return inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+}
+
+private fun inputDeviceLabel(dev: AudioDeviceInfo): String = when (dev.type) {
+    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "Mic Headset USB"
+    AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Mic Headset Kabel"
+    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Mic Headset Bluetooth"
+    AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Mic HP Bawaan"
+    else -> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET) {
+            "Mic Headset Bluetooth"
+        } else {
+            "Mic HP Bawaan"
+        }
+    }
+}
+
+private fun isBtHeadsetInput(dev: AudioDeviceInfo): Boolean {
+    if (dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return true
+    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+}
+
+/**
+ * Resolves the exact AudioDeviceInfo to bind to AudioRecord based on user preference.
+ */
+fun resolvePreferredInputRoute(context: Context, mode: VocalMicInputMode): VocalInputRoute {
+    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        ?: return VocalInputRoute(null, "Mic HP Bawaan", isHeadsetMic = false, isBluetoothSco = false)
+    val builtInMic = am.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+    val headsetMic = findHeadsetInputDevice(am)
+
+    return when (mode) {
+        VocalMicInputMode.PHONE_MIC -> VocalInputRoute(
+            device = builtInMic,
+            label = "Mic HP Bawaan",
+            isHeadsetMic = false,
+            isBluetoothSco = false
+        )
+        VocalMicInputMode.HEADSET_MIC -> {
+            if (headsetMic != null) {
+                VocalInputRoute(
+                    device = headsetMic,
+                    label = inputDeviceLabel(headsetMic),
+                    isHeadsetMic = true,
+                    isBluetoothSco = isBtHeadsetInput(headsetMic)
+                )
+            } else {
+                VocalInputRoute(
+                    device = builtInMic,
+                    label = "Mic HP Bawaan",
+                    isHeadsetMic = false,
+                    isBluetoothSco = false,
+                    fallbackMessage = "Mic headset tidak terdeteksi — beralih otomatis ke Mic HP."
+                )
+            }
+        }
+        VocalMicInputMode.AUTO -> {
+            if (headsetMic != null) {
+                VocalInputRoute(
+                    device = headsetMic,
+                    label = inputDeviceLabel(headsetMic),
+                    isHeadsetMic = true,
+                    isBluetoothSco = isBtHeadsetInput(headsetMic)
+                )
+            } else {
+                VocalInputRoute(
+                    device = builtInMic,
+                    label = "Mic HP Bawaan",
+                    isHeadsetMic = false,
+                    isBluetoothSco = false
+                )
             }
         }
     }

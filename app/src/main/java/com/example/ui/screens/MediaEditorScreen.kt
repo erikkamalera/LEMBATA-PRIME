@@ -650,7 +650,7 @@ fun MediaEditorScreen(
     fun runExportVideo() {
         val videoClips = project.clips.filterNot { it.isFreezeFrame }
         if (videoClips.isEmpty()) {
-            onShowMessage("Tidak ada klip video untuk diekspor (hanya Freeze Frame).")
+            onShowMessage("Tidak ada klip video untuk diekspor (hanya Bingkai Beku).")
             return
         }
         val skippedFreeze = project.clips.size - videoClips.size
@@ -692,7 +692,7 @@ fun MediaEditorScreen(
                 lastSavedName = fileName
                 lastSavedIsVideo = true
                 onMediaSaved(uri, fileName, true)
-                val note = if (skippedFreeze > 0) " ($skippedFreeze freeze frame dilewati)" else ""
+                val note = if (skippedFreeze > 0) " ($skippedFreeze bingkai beku dilewati)" else ""
                 val bgmNote = if (mixBgmIntoMp4 && bgmTrack != null) " + Musik Latar AAC" else ""
                 onShowMessage("Video berhasil diekspor: $fileName$bgmNote$note")
             }.onFailure { err ->
@@ -704,7 +704,7 @@ fun MediaEditorScreen(
     fun runBackgroundExport() {
         val videoClips = project.clips.filterNot { it.isFreezeFrame }
         if (videoClips.isEmpty()) {
-            onShowMessage("Tidak ada klip video untuk diekspor (hanya Freeze Frame).")
+            onShowMessage("Tidak ada klip video untuk diekspor (hanya Bingkai Beku).")
             return
         }
         isPlaying = false
@@ -946,7 +946,7 @@ fun MediaEditorScreen(
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Undo,
-                    contentDescription = "Undo",
+                    contentDescription = "Urungkan",
                     tint = if (undoStack.isNotEmpty()) Color.White else Color.Gray,
                     modifier = Modifier.size(20.dp)
                 )
@@ -964,7 +964,7 @@ fun MediaEditorScreen(
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Redo,
-                    contentDescription = "Redo",
+                    contentDescription = "Ulangi",
                     tint = if (redoStack.isNotEmpty()) Color.White else Color.Gray,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1314,9 +1314,9 @@ fun MediaEditorScreen(
                                         list.add(insertIdx, freezeClip)
                                         st.copy(clips = list, selectedClipIndex = insertIdx)
                                     }
-                                    onShowMessage("Freeze Frame 3.0d disisipkan di timeline!")
+                                    onShowMessage("Bingkai Beku 3.0d disisipkan di timeline!")
                                 } else {
-                                    onShowMessage("Gagal menangkap frame video untuk Freeze Frame.")
+                                    onShowMessage("Gagal menangkap bingkai video untuk Bingkai Beku.")
                                 }
                             }
                         },

@@ -145,7 +145,7 @@ internal fun MoisesTopBar(
                         .testTag("ai_top_key_pill")
                 ) {
                     Text(
-                        text = if (displayedKey == "-") "Key —" else "Key $displayedKey",
+                        text = if (displayedKey == "-") "Kunci —" else "Kunci $displayedKey",
                         color = if (semitoneShift != 0) MoisesPalette.Vocals else MoisesPalette.Master,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -176,11 +176,27 @@ internal fun MoisesTopBar(
                 }
             }
         }
-        IconButton(
+        val livePillInt = remember { MutableInteractionSource() }
+        Surface(
             onClick = onOpenLiveMode,
-            modifier = Modifier.testTag("ai_open_live_mode_icon")
+            interactionSource = livePillInt,
+            color = MoisesPalette.Master.copy(alpha = 0.14f),
+            shape = RoundedCornerShape(9.dp),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(9.dp))
+                .border(0.8.dp, MoisesPalette.Master.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                .premiumPressFx(livePillInt, RoundedCornerShape(9.dp), accentGlow = MoisesPalette.Master, isDark = true)
+                .testTag("ai_open_live_mode_icon")
         ) {
-            Icon(Icons.Default.LiveTv, contentDescription = "Mode Panggung", tint = MoisesPalette.Master)
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Default.LiveTv, contentDescription = "Mode Panggung", tint = MoisesPalette.Master, modifier = Modifier.size(16.dp))
+                Text("Panggung", color = MoisesPalette.Master, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
         }
         IconButton(
             onClick = onPickTrack,
@@ -376,10 +392,10 @@ internal fun MoisesWaveformStrip(
             } else {
                 Text(
                     text = when {
-                        hasStems && loopEnabled -> "4-Stem • Loop Aktif"
-                        hasStems -> "4-Stem Siap"
-                        loopEnabled -> "Loop A-B Aktif"
-                        else -> "Ketuk waveform untuk seek"
+                        hasStems && loopEnabled -> "4 Jalur • Ulang Aktif"
+                        hasStems -> "4 Jalur Siap"
+                        loopEnabled -> "Ulang A–B Aktif"
+                        else -> "Ketuk gelombang untuk lompat"
                     },
                     color = if (hasStems || loopEnabled) MoisesPalette.Master else MoisesPalette.Muted,
                     fontSize = 10.sp,
@@ -496,7 +512,7 @@ internal fun MoisesWaveformStrip(
             if (loopEnabled) {
                 val loopRangeLabel = if (durationMs > 0L) {
                     "${formatStudioTimecode((loopStartFrac * durationMs).toLong())}–${formatStudioTimecode((loopEndFrac * durationMs).toLong())} ×"
-                } else "× Loop"
+                } else "× Ulang"
                 val clearLoopInt = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onClearLoop,
@@ -585,9 +601,9 @@ internal fun MoisesBottomDeck(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
         ) {
             // Metronome BPM pill
             val metroInteraction = remember { MutableInteractionSource() }
@@ -598,6 +614,7 @@ internal fun MoisesBottomDeck(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
                     .premiumPressFx(metroInteraction, RoundedCornerShape(10.dp), accentGlow = if (metronomeRunning) MoisesPalette.Master else null, isDark = true)
                     .border(
                         1.dp,
@@ -606,23 +623,34 @@ internal fun MoisesBottomDeck(
                     )
                     .testTag("ai_quick_metronome_btn")
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(if (metronomeRunning) MoisesPalette.Master else MoisesPalette.Muted)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(if (metronomeRunning) MoisesPalette.Master else MoisesPalette.Muted)
+                        )
+                        Text(
+                            text = "${metronomeBpm.toInt()}",
+                            color = if (metronomeRunning) MoisesPalette.Master else Color.White,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Text(
-                        text = "${metronomeBpm.toInt()}",
-                        color = if (metronomeRunning) MoisesPalette.Master else Color.White,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
+                        text = "BPM",
+                        color = if (metronomeRunning) MoisesPalette.Master.copy(alpha = 0.85f) else MoisesPalette.Muted,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -636,6 +664,7 @@ internal fun MoisesBottomDeck(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
                     .premiumPressFx(countInInteraction, RoundedCornerShape(10.dp), accentGlow = if (countInEnabled) MoisesPalette.Gold else null, isDark = true)
                     .border(
                         1.dp,
@@ -644,65 +673,84 @@ internal fun MoisesBottomDeck(
                     )
                     .testTag("ai_quick_countin_btn")
             ) {
-                Text(
-                    text = "1-$beatsPerBar",
-                    color = if (countInEnabled) MoisesPalette.Gold else Color.White.copy(alpha = 0.72f),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = "1-$beatsPerBar",
+                        color = if (countInEnabled) MoisesPalette.Gold else Color.White.copy(alpha = 0.82f),
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = "Hitung",
+                        color = if (countInEnabled) MoisesPalette.Gold.copy(alpha = 0.85f) else MoisesPalette.Muted,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             // Key / Semitone compact stepper
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MoisesPalette.RowBg)
-                    .border(
-                        1.dp,
-                        if (semitoneShift != 0) MoisesPalette.Vocals.copy(alpha = 0.65f) else MoisesPalette.Hairline,
-                        RoundedCornerShape(10.dp)
-                    )
-            ) {
-                Box(
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(width = 28.dp, height = 34.dp)
-                        .clickable { onShiftSemitone(-1) }
-                        .testTag("ai_key_down_btn"),
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MoisesPalette.RowBg)
+                        .border(
+                            1.dp,
+                            if (semitoneShift != 0) MoisesPalette.Vocals.copy(alpha = 0.65f) else MoisesPalette.Hairline,
+                            RoundedCornerShape(10.dp)
+                        )
                 ) {
-                    Text("-", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(width = 28.dp, height = 32.dp)
+                            .clickable { onShiftSemitone(-1) }
+                            .testTag("ai_key_down_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("-", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = semitoneShift != 0, onClick = onResetSemitone)
+                            .padding(horizontal = 4.dp, vertical = 5.dp)
+                            .testTag("ai_key_reset_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift",
+                            color = if (semitoneShift == 0) Color.White else MoisesPalette.Vocals,
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(width = 28.dp, height = 32.dp)
+                            .clickable { onShiftSemitone(1) }
+                            .testTag("ai_key_up_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("+", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(enabled = semitoneShift != 0, onClick = onResetSemitone)
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
-                        .testTag("ai_key_reset_btn"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift",
-                        color = if (semitoneShift == 0) Color.White else MoisesPalette.Vocals,
-                        fontSize = 10.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(width = 28.dp, height = 34.dp)
-                        .clickable { onShiftSemitone(1) }
-                        .testTag("ai_key_up_btn"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("+", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
+                Text(
+                    text = "Kunci",
+                    color = if (semitoneShift != 0) MoisesPalette.Vocals else MoisesPalette.Muted,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
             // Central big Play/Pause 3D Glass Orb
@@ -710,6 +758,7 @@ internal fun MoisesBottomDeck(
             Box(
                 modifier = Modifier
                     .size(52.dp)
+                    .clip(CircleShape)
                     .premiumPressFx(
                         interactionSource = playInteraction,
                         shape = CircleShape,
@@ -727,7 +776,6 @@ internal fun MoisesBottomDeck(
                         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.75f), MoisesPalette.Master)),
                         CircleShape
                     )
-                    .clip(CircleShape)
                     .clickable(interactionSource = playInteraction, indication = null, onClick = onTogglePlay)
                     .testTag("ai_mini_play_btn"),
                 contentAlignment = Alignment.Center
@@ -758,40 +806,63 @@ internal fun MoisesBottomDeck(
                     )
                     .testTag("ai_speed_pill_btn")
             ) {
-                Text(
-                    text = "$speedPercent%",
-                    color = if (speedPercent != 100) MoisesPalette.Drums else Color.White,
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = "$speedPercent%",
+                        color = if (speedPercent != 100) MoisesPalette.Drums else Color.White,
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Kecep.",
+                        color = if (speedPercent != 100) MoisesPalette.Drums.copy(alpha = 0.85f) else MoisesPalette.Muted,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             // Quick Loop A-B toggle pill
-            IconButton(
+            val loopInt = remember { MutableInteractionSource() }
+            Surface(
                 onClick = onToggleLoop,
-                modifier = Modifier.testTag("ai_quick_loop_btn")
+                interactionSource = loopInt,
+                color = if (loopEnabled) MoisesPalette.Gold.copy(alpha = 0.16f) else MoisesPalette.RowBg,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .premiumPressFx(loopInt, RoundedCornerShape(10.dp), accentGlow = if (loopEnabled) MoisesPalette.Gold else null, isDark = true)
+                    .border(
+                        1.dp,
+                        if (loopEnabled) MoisesPalette.Gold else MoisesPalette.Hairline,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .testTag("ai_quick_loop_btn")
             ) {
-                Icon(
-                    Icons.Default.Loop,
-                    contentDescription = if (loopEnabled) "Matikan Loop" else "Aktifkan Loop",
-                    tint = if (loopEnabled) MoisesPalette.Gold else Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            // Stage / Live Mode shortcut
-            IconButton(
-                onClick = onOpenLiveMode,
-                modifier = Modifier.testTag("ai_deck_live_btn")
-            ) {
-                Icon(
-                    Icons.Default.GraphicEq,
-                    contentDescription = "Mode Panggung",
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(20.dp)
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Loop,
+                        contentDescription = if (loopEnabled) "Matikan Ulang" else "Aktifkan Ulang",
+                        tint = if (loopEnabled) MoisesPalette.Gold else Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Ulang",
+                        color = if (loopEnabled) MoisesPalette.Gold else MoisesPalette.Muted,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
 
@@ -822,8 +893,8 @@ internal fun MoisesBottomDeck(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .widthIn(min = 58.dp)
-                        .premiumPressFx(tabInteraction, RoundedCornerShape(10.dp), accentGlow = if (selected) accent else null, isDark = true)
                         .clip(RoundedCornerShape(10.dp))
+                        .premiumPressFx(tabInteraction, RoundedCornerShape(10.dp), accentGlow = if (selected) accent else null, isDark = true)
                         .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent)
                         .clickable(interactionSource = tabInteraction, indication = null) { onSelectTab(tab) }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
@@ -861,11 +932,11 @@ private fun aiTabIcon(tab: AiMusicTab): ImageVector = when (tab) {
 }
 
 private fun aiTabShortLabel(tab: AiMusicTab): String = when (tab) {
-    AiMusicTab.SEPARATOR -> "Mixer"
-    AiMusicTab.ANALYZER -> "Chord"
+    AiMusicTab.SEPARATOR -> "Campur"
+    AiMusicTab.ANALYZER -> "Akor"
     AiMusicTab.PITCH_TEMPO -> "Tempo"
     AiMusicTab.LYRICS -> "Lirik"
-    AiMusicTab.EDITOR_FX -> "Editor"
+    AiMusicTab.EDITOR_FX -> "Ubah"
     AiMusicTab.PRACTICE -> "Latihan"
     AiMusicTab.PROJECTS -> "Proyek"
 }

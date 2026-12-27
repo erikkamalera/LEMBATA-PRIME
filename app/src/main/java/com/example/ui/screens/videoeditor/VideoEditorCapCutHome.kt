@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Title
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -96,14 +97,14 @@ internal fun VideoEditorProjectHubScreen(
     BackHandler(onBack = onResumeActiveEditor)
 
     val quickTools = listOf(
-        HomeQuickTool("AutoCut", Icons.Default.ContentCut, CapCutPalette.Accent, VideoStudioSection.AI_VIDEO),
-        HomeQuickTool("AI Video", Icons.Default.AutoAwesome, Color(0xFFD83AFF), VideoStudioSection.AI_VIDEO),
+        HomeQuickTool("Video AI", Icons.Default.AutoAwesome, Color(0xFFD83AFF), VideoStudioSection.AI_VIDEO),
         HomeQuickTool("Teks", Icons.Default.Title, CapCutPalette.TextTrack, VideoStudioSection.TEXT_LYRICS),
         HomeQuickTool("Audio", Icons.Default.MusicNote, CapCutPalette.AudioTrack, VideoStudioSection.AUDIO),
         HomeQuickTool("Efek", Icons.Default.AutoFixHigh, Color(0xFFFF6B8A), VideoStudioSection.EFFECTS),
+        HomeQuickTool("Animasi", Icons.Default.Speed, CapCutPalette.Accent, VideoStudioSection.ANIMATION),
         HomeQuickTool("Kolase", Icons.Default.PhotoLibrary, Color(0xFF4C9BFF), VideoStudioSection.PHOTO),
         HomeQuickTool("Template", Icons.Default.GridView, Color(0xFFF5B942), VideoStudioSection.TEMPLATES),
-        HomeQuickTool("Render MP4", Icons.Default.PlayArrow, Color(0xFF28E09B), openRenderEngine = true)
+        HomeQuickTool("Simpan MP4", Icons.Default.PlayArrow, Color(0xFF28E09B), openRenderEngine = true)
     )
 
     Column(
@@ -135,7 +136,7 @@ internal fun VideoEditorProjectHubScreen(
                     fontWeight = FontWeight.Black
                 )
                 Text(
-                    text = "LEMBATA PRIME • Multi-Track Editor",
+                    text = "LEMBATA PRIME • Editor Banyak Jalur",
                     color = CapCutPalette.Muted,
                     fontSize = 10.5.sp
                 )
@@ -150,12 +151,12 @@ internal fun VideoEditorProjectHubScreen(
                     .minimumInteractiveComponentSize()
                     .padding(end = 6.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .border(0.8.dp, CapCutPalette.Accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                     .premiumPressFx(editorInteraction, RoundedCornerShape(10.dp), accentGlow = CapCutPalette.Accent)
+                    .border(0.8.dp, CapCutPalette.Accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                     .testTag("ve_home_open_editor_btn")
             ) {
                 Text(
-                    text = "Editor",
+                    text = "Buka Editor",
                     color = CapCutPalette.Accent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -184,8 +185,8 @@ internal fun VideoEditorProjectHubScreen(
                             colors = listOf(Color(0xFF00F2EA), Color(0xFF4BE6F7), Color(0xFFE9FFFF))
                         )
                     )
-                    .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
                     .premiumPressFx(heroInteraction, RoundedCornerShape(20.dp), accentGlow = CapCutPalette.Accent, isDark = false)
+                    .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
                     .clickable(
                         interactionSource = heroInteraction,
                         indication = ripple(color = CapCutPalette.AccentInk),
@@ -258,8 +259,8 @@ internal fun VideoEditorProjectHubScreen(
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(CapCutPalette.Surface)
-                                .border(0.8.dp, tool.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                .premiumPressFx(toolInteraction, RoundedCornerShape(14.dp), accentGlow = tool.accent),
+                                .premiumPressFx(toolInteraction, RoundedCornerShape(14.dp), accentGlow = tool.accent)
+                                .border(0.8.dp, tool.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -299,8 +300,8 @@ internal fun VideoEditorProjectHubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, CapCutPalette.Accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                         .premiumPressFx(resumeInteraction, RoundedCornerShape(16.dp), accentGlow = CapCutPalette.Accent)
+                        .border(1.dp, CapCutPalette.Accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                         .testTag("ve_home_resume_card")
                 ) {
                     Row(
@@ -362,7 +363,7 @@ internal fun VideoEditorProjectHubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Draft Tersimpan (${drafts.size})",
+                        text = "Draf Tersimpan (${drafts.size})",
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
@@ -387,7 +388,7 @@ internal fun VideoEditorProjectHubScreen(
                         ) {
                             Icon(Icons.Default.FolderOpen, contentDescription = null, tint = CapCutPalette.Muted)
                             Text(
-                                text = "Belum ada draft tersimpan. Gunakan tombol 'Simpan Draft' di menu Ekspor untuk menyimpan progres.",
+                                text = "Belum ada draf tersimpan. Gunakan tombol 'Simpan Draf' di menu Ekspor untuk menyimpan progres.",
                                 color = CapCutPalette.Muted,
                                 fontSize = 11.5.sp
                             )
@@ -419,7 +420,7 @@ internal fun VideoEditorProjectHubScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = draft.title.ifBlank { "Draft Tanpa Judul" },
+                                        text = draft.title.ifBlank { "Draf Tanpa Judul" },
                                         color = Color.White,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
@@ -436,7 +437,7 @@ internal fun VideoEditorProjectHubScreen(
                                 IconButton(onClick = { onDeleteDraft(draft.id) }) {
                                     Icon(
                                         Icons.Default.Delete,
-                                        contentDescription = "Hapus draft",
+                                        contentDescription = "Hapus draf",
                                         tint = Color(0xFFFF5E73),
                                         modifier = Modifier.size(19.dp)
                                     )
@@ -539,7 +540,7 @@ internal fun VideoEditorProjectHubScreen(
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             HubNavTab(
-                label = "Edit",
+                label = "Ubah",
                 icon = Icons.Default.ContentCut,
                 selected = true,
                 onClick = onResumeActiveEditor
@@ -551,7 +552,7 @@ internal fun VideoEditorProjectHubScreen(
                 onClick = { onOpenSection(VideoStudioSection.TEMPLATES) }
             )
             HubNavTab(
-                label = "AI Video",
+                label = "Video AI",
                 icon = Icons.Default.AutoAwesome,
                 selected = false,
                 onClick = { onOpenSection(VideoStudioSection.AI_VIDEO) }

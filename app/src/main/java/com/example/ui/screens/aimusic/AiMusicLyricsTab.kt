@@ -71,7 +71,7 @@ fun AiMusicLyricsTab(
     var singerTag by remember { mutableStateOf("") }
     var textSizeSp by remember { mutableFloatStateOf(20f) }
     var highContrast by remember { mutableStateOf(false) }
-    var textColorPreset by remember { mutableStateOf("Teal") }
+    var textColorPreset by remember { mutableStateOf("Tosca") }
     var syncCursorIdx by remember { mutableIntStateOf(0) }
 
     val sorted = remember(lyrics) { lyrics.sortedBy { it.startMs } }
@@ -80,7 +80,7 @@ fun AiMusicLyricsTab(
         if (idx >= 0) idx else 0
     }
     val activeColor = when (textColorPreset) {
-        "Gold" -> MoisesPalette.Gold
+        "Emas" -> MoisesPalette.Gold
         "Putih" -> Color.White
         "Ungu" -> MoisesPalette.Vocals
         else -> MoisesPalette.Master
@@ -92,7 +92,7 @@ fun AiMusicLyricsTab(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioInfoBanner(
-            text = "Transkripsi suara otomatis (Speech-to-Text AI / Whisper) membutuhkan server cloud atau backend AI. Gunakan impor TXT/LRC/SRT & tombol 'Stem & Lanjut' untuk sinkronisasi lirik lokal yang presisi.",
+            text = "Transkripsi suara otomatis membutuhkan layanan AI cloud. Gunakan impor TXT/LRC/SRT & tombol 'Tandai & Lanjut' untuk sinkronisasi lirik lokal yang presisi.",
             accent = MoisesPalette.Gold
         )
 
@@ -196,7 +196,7 @@ fun AiMusicLyricsTab(
                             )
                             if (syncCursorIdx > 0) {
                                 PremiumButton(
-                                    text = "Reset Awal",
+                                    text = "Ulang Awal",
                                     onClick = { syncCursorIdx = 0 },
                                     tier = PremiumButtonTier.SECONDARY,
                                     leadingIcon = Icons.Default.Refresh,
@@ -223,7 +223,7 @@ fun AiMusicLyricsTab(
                 Switch(checked = highContrast, onCheckedChange = { highContrast = it })
             }
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Teal", "Gold", "Putih", "Ungu").forEach { c ->
+                listOf("Tosca", "Emas", "Putih", "Ungu").forEach { c ->
                     StudioPillButton(c, textColorPreset == c, MoisesPalette.Master) { textColorPreset = c }
                 }
             }

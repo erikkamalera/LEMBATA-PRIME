@@ -139,15 +139,15 @@ fun AiMusicPitchTempoTab(
         // Pitch & Key Changer
         StudioCard(accent = AiStudioColors.Magenta) {
             StudioSectionHeader(
-                title = "Pitch Changer & Key Changer",
-                subtitle = "Transpose nada tanpa mengubah tempo + formant preservation",
+                title = "Pengubah Nada & Kunci",
+                subtitle = "Geser nada tanpa mengubah tempo + jaga karakter suara",
                 accent = AiStudioColors.Magenta,
                 badge = "${if (semitoneShift > 0) "+$semitoneShift" else "$semitoneShift"} st"
             )
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricChip("Key Asli", detectedKeyLabel, AiStudioColors.Cyan, Modifier.weight(1f))
-                MetricChip("Key Baru", MusicTheoryUtil.transposeKeyLabel(detectedKeyLabel, semitoneShift), AiStudioColors.Magenta, Modifier.weight(1f))
+                MetricChip("Kunci Asli", detectedKeyLabel, AiStudioColors.Cyan, Modifier.weight(1f))
+                MetricChip("Kunci Baru", MusicTheoryUtil.transposeKeyLabel(detectedKeyLabel, semitoneShift), AiStudioColors.Magenta, Modifier.weight(1f))
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,14 +205,14 @@ fun AiMusicPitchTempoTab(
                 )
             } else if (semitoneShift < 0) {
                 Text(
-                    "Turun ${-semitoneShift} semitone: cocok untuk vokal lebih santai atau stem gitar lebih rendah.",
+                    "Turun ${-semitoneShift} semitone: cocok untuk vokal lebih santai atau setelan gitar lebih rendah.",
                     color = AiStudioColors.Cyan,
                     fontSize = 11.sp
                 )
             }
 
-            StudioLabeledSlider("Transpose Semitone (-12..+12)", "${if (semitoneShift > 0) "+" else ""}$semitoneShift st", semitoneShift.toFloat(), -12f..12f, AiStudioColors.Magenta, { onSemitoneChange(it.roundToInt()) })
-            StudioLabeledSlider("Fine Pitch (Cents)", "${if (centsShift > 0) "+" else ""}$centsShift ct", centsShift.toFloat(), -50f..50f, AiStudioColors.Cyan, { onCentsChange(it.roundToInt()) })
+            StudioLabeledSlider("Geser Nada (-12..+12)", "${if (semitoneShift > 0) "+" else ""}$semitoneShift st", semitoneShift.toFloat(), -12f..12f, AiStudioColors.Magenta, { onSemitoneChange(it.roundToInt()) })
+            StudioLabeledSlider("Penyesuaian Halus (Sen)", "${if (centsShift > 0) "+" else ""}$centsShift ¢", centsShift.toFloat(), -50f..50f, AiStudioColors.Cyan, { onCentsChange(it.roundToInt()) })
 
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Jaga Karakter Suara Asli", color = Color.White, fontSize = 12.sp)
@@ -227,8 +227,8 @@ fun AiMusicPitchTempoTab(
         // Tempo & Speed Changer
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
-                title = "Tempo & Speed Changer",
-                subtitle = "Ubah kecepatan lagu tanpa mengubah pitch",
+                title = "Pengubah Tempo & Kecepatan",
+                subtitle = "Ubah kecepatan lagu tanpa mengubah nada",
                 accent = AiStudioColors.Cyan,
                 badge = "$speedPercent%"
             )
@@ -295,7 +295,7 @@ fun AiMusicPitchTempoTab(
                     testTag = "ai_export_pitch_tempo_btn"
                 )
                 PremiumButton(
-                    text = "Reset",
+                    text = "Ulang",
                     onClick = onResetPitchTempo,
                     tier = PremiumButtonTier.SECONDARY,
                     accentColor = AiStudioColors.Gold,
@@ -310,8 +310,8 @@ fun AiMusicPitchTempoTab(
         // Song Sections & A-B Loop Practice
         StudioCard(accent = AiStudioColors.Gold) {
             StudioSectionHeader(
-                title = "Loop Practice (A–B) & Bagian Lagu",
-                subtitle = "Ulangi rentang waktu atau section tertentu saat berlatih",
+                title = "Latihan Ulang (A–B) & Bagian Lagu",
+                subtitle = "Ulangi rentang waktu atau bagian tertentu saat berlatih",
                 accent = AiStudioColors.Gold
             )
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -354,8 +354,8 @@ fun AiMusicPitchTempoTab(
         // Smart Metronome
         StudioCard(accent = AiStudioColors.Green) {
             StudioSectionHeader(
-                title = "Smart Metronome",
-                subtitle = "Ikuti BPM lagu, Tap Tempo, Count-in, Flash & Ekspor Click Track WAV",
+                title = "Metronom Pintar",
+                subtitle = "Ikuti tempo lagu, Ketuk Tempo, Hitung Awal & Ekspor Ketukan WAV",
                 accent = AiStudioColors.Green,
                 badge = "${String.format(Locale.US, "%.0f", metronomeBpm)} BPM"
             )
@@ -379,7 +379,7 @@ fun AiMusicPitchTempoTab(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PremiumButton(
-                            text = if (metronomeRunning) "Stop" else "Mulai",
+                            text = if (metronomeRunning) "Berhenti" else "Mulai",
                             onClick = onToggleMetronome,
                             tier = if (metronomeRunning) PremiumButtonTier.DANGER else PremiumButtonTier.SUCCESS,
                             leadingIcon = if (metronomeRunning) Icons.Default.Stop else Icons.Default.PlayArrow,
@@ -438,7 +438,7 @@ fun AiMusicPitchTempoTab(
                 }
             }
 
-            StudioLabeledSlider("BPM Manual", "${metronomeBpm.roundToInt()} BPM", metronomeBpm, 40f..240f, AiStudioColors.Green, onMetronomeBpmChange)
+            StudioLabeledSlider("Tempo Manual", "${metronomeBpm.roundToInt()} BPM", metronomeBpm, 40f..240f, AiStudioColors.Green, onMetronomeBpmChange)
             StudioLabeledSlider("Volume Klik", "${(metronomeVolume * 100).toInt()}%", metronomeVolume, 0f..1f, AiStudioColors.Cyan, onMetronomeVolumeChange)
 
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -452,11 +452,12 @@ fun AiMusicPitchTempoTab(
                 Switch(checked = accentFirstBeat, onCheckedChange = onAccentChange)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Count-In 1 Bar • Flash Layar", color = Color.White, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = countInEnabled, onCheckedChange = onCountInChange)
-                    Switch(checked = flashEnabled, onCheckedChange = onFlashChange)
-                }
+                Text("Hitung Awal 1 Birama", color = Color.White, fontSize = 12.sp)
+                Switch(checked = countInEnabled, onCheckedChange = onCountInChange)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Kilat Layar Saat Ketukan", color = Color.White, fontSize = 12.sp)
+                Switch(checked = flashEnabled, onCheckedChange = onFlashChange)
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

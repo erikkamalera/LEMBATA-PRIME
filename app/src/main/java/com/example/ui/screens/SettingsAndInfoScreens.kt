@@ -113,7 +113,7 @@ fun SettingsCenterScreen(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("Ukuran Grid Galeri: ${prefs.galleryGridColumns} kolom", style = MaterialTheme.typography.labelLarge)
+                    Text("Ukuran Kotak Galeri: ${prefs.galleryGridColumns} kolom", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(2, 3, 4).forEach { cols ->
                             FilterChip(selected = prefs.galleryGridColumns == cols, onClick = { onSetGridColumns(cols) }, label = { Text("$cols") })
@@ -123,7 +123,7 @@ fun SettingsCenterScreen(
                 }
             }
             item {
-                SettingsCard("Bahasa / Language") {
+                SettingsCard("Bahasa") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = prefs.language == "id", onClick = { onSetLanguage("id") }, label = { Text("Bahasa Indonesia") })
                         FilterChip(selected = prefs.language == "en", onClick = { onSetLanguage("en") }, label = { Text("English") })
@@ -131,8 +131,8 @@ fun SettingsCenterScreen(
                 }
             }
             item {
-                SettingsCard("Playback / Pemutaran") {
-                    Text("Kecepatan Default: ${prefs.defaultPlaybackSpeed}x", style = MaterialTheme.typography.labelLarge)
+                SettingsCard("Pemutaran") {
+                    Text("Kecepatan Awal: ${prefs.defaultPlaybackSpeed}x", style = MaterialTheme.typography.labelLarge)
                     Slider(
                         value = prefs.defaultPlaybackSpeed,
                         onValueChange = onSetPlaybackSpeed,
@@ -189,7 +189,7 @@ fun SettingsCenterScreen(
                         onClick = onResetSettings,
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Reset Pengaturan ke Default", color = ext.onAccent) }
+                    ) { Text("Ulang Pengaturan ke Awal", color = ext.onAccent) }
                 }
             }
         }
@@ -241,7 +241,7 @@ fun HelpCenterScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                 Button(onClick = { onNavigate(Routes.FEEDBACK) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Feedback, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Kirim Feedback / Laporan")
+                    Text("Kirim Masukan / Laporan")
                 }
             }
         }

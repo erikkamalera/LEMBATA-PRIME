@@ -341,7 +341,7 @@ internal fun StudioEditorPreviewSection(
                         }
                         AsyncImage(
                             model = File(activeClip.freezeImagePath),
-                            contentDescription = "Freeze Frame ${activeClip.name}",
+                            contentDescription = "Bingkai Beku ${activeClip.name}",
                             contentScale = ContentScale.Fit,
                             colorFilter = if (compareOriginal) null else ColorFilter.colorMatrix(composeColorMatrix),
                             modifier = Modifier
@@ -726,7 +726,7 @@ private fun EmptyStudioCanvas(onAddClipClick: () -> Unit) {
             ) {
                 Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = StudioAccentBlue, modifier = Modifier.size(28.dp))
             }
-            Text("Video Editor", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Editor Video", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
                 "Tambahkan video atau klip pertama untuk mulai mengedit dengan filter, animasi, efek, teks, dan multi-track timeline.",
                 color = Color(0xFF94A3B8),

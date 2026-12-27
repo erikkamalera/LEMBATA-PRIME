@@ -89,6 +89,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -338,38 +339,63 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
                     WhaleBrandHeader(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = ext.borderSubtle)
-                    val drawerItems = listOf(
-                        Triple("Video Editor", Icons.Default.ContentCut, Routes.MEDIA_EDITOR),
-                        Triple("Audio Studio", Icons.Default.GraphicEq, Routes.AUDIO_STUDIO),
-                        Triple("Koleksi Saya", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
-                        Triple("Favorit", Icons.Default.Favorite, Routes.FAVORITES),
-                        Triple("Pencarian Universal", Icons.Default.Search, Routes.SEARCH),
-                        Triple("Playlist Manager", Icons.AutoMirrored.Filled.QueueMusic, Routes.PLAYLISTS),
-                        Triple("Storage Analyzer", Icons.Default.Storage, Routes.STORAGE),
-                        Triple("Media Cleanup & Duplikat", Icons.Default.CleaningServices, Routes.CLEANUP),
-                        Triple("Smart Media Scanner", Icons.Default.Radar, Routes.SCANNER),
-                        Triple("Notification Center", Icons.Default.Notifications, Routes.NOTIFICATIONS),
-                        Triple("DUKUNG KAMI", Icons.Default.VolunteerActivism, Routes.SUPPORT_US),
-                        Triple("Recently Opened", Icons.Default.History, Routes.RECENT_OPENED),
-                        Triple("Recently Downloaded", Icons.Default.Download, Routes.RECENT_DOWNLOADED),
-                        Triple("Pusat Bantuan", Icons.AutoMirrored.Filled.HelpOutline, Routes.HELP),
-                        Triple("Pusat Privasi", Icons.Default.PrivacyTip, Routes.PRIVACY),
-                        Triple("Pusat Pembaruan", Icons.Default.SystemUpdate, Routes.UPDATES),
-                        Triple("Feedback Center", Icons.Default.Feedback, Routes.FEEDBACK),
-                        Triple("Pengaturan", Icons.Default.Settings, Routes.SETTINGS),
-                        Triple("Tentang Aplikasi", Icons.Default.Info, Routes.ABOUT)
-                    )
-                    drawerItems.forEach { (label, icon, route) ->
-                        NavigationDrawerItem(
-                            label = { Text(label) },
-                            icon = { Icon(icon, contentDescription = null, tint = ext.goldAccent) },
-                            selected = currentRoute == route,
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                navigateTo(route)
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                    val drawerSections = listOf(
+                        "Studio Kreatif" to listOf(
+                            Triple("Editor Video", Icons.Default.ContentCut, Routes.MEDIA_EDITOR),
+                            Triple("Studio Audio", Icons.Default.GraphicEq, Routes.AUDIO_STUDIO)
+                        ),
+                        "Koleksi & Riwayat" to listOf(
+                            Triple("Koleksi Saya", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
+                            Triple("Favorit", Icons.Default.Favorite, Routes.FAVORITES),
+                            Triple("Kelola Playlist", Icons.AutoMirrored.Filled.QueueMusic, Routes.PLAYLISTS),
+                            Triple("Pencarian Universal", Icons.Default.Search, Routes.SEARCH),
+                            Triple("Baru Dibuka", Icons.Default.History, Routes.RECENT_OPENED),
+                            Triple("Baru Diunduh", Icons.Default.Download, Routes.RECENT_DOWNLOADED)
+                        ),
+                        "Alat & Penyimpanan" to listOf(
+                            Triple("Analisis Penyimpanan", Icons.Default.Storage, Routes.STORAGE),
+                            Triple("Bersihkan & Duplikat", Icons.Default.CleaningServices, Routes.CLEANUP),
+                            Triple("Pemindai Media", Icons.Default.Radar, Routes.SCANNER),
+                            Triple("Pusat Notifikasi", Icons.Default.Notifications, Routes.NOTIFICATIONS)
+                        ),
+                        "Bantuan & Pengaturan" to listOf(
+                            Triple("Pengaturan", Icons.Default.Settings, Routes.SETTINGS),
+                            Triple("Dukung Kami", Icons.Default.VolunteerActivism, Routes.SUPPORT_US),
+                            Triple("Pusat Bantuan", Icons.AutoMirrored.Filled.HelpOutline, Routes.HELP),
+                            Triple("Kirim Masukan", Icons.Default.Feedback, Routes.FEEDBACK),
+                            Triple("Pusat Privasi", Icons.Default.PrivacyTip, Routes.PRIVACY),
+                            Triple("Pusat Pembaruan", Icons.Default.SystemUpdate, Routes.UPDATES),
+                            Triple("Tentang Aplikasi", Icons.Default.Info, Routes.ABOUT)
                         )
+                    )
+                    drawerSections.forEachIndexed { sectionIndex, (sectionTitle, items) ->
+                        if (sectionIndex > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                color = ext.borderSubtle.copy(alpha = 0.65f)
+                            )
+                        }
+                        Text(
+                            text = sectionTitle,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+                        )
+                        items.forEach { (label, icon, route) ->
+                            NavigationDrawerItem(
+                                label = { Text(label) },
+                                icon = { Icon(icon, contentDescription = null, tint = ext.goldAccent) },
+                                selected = currentRoute == route,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    navigateTo(route)
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(

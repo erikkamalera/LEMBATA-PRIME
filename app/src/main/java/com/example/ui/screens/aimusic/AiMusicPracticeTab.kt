@@ -153,14 +153,14 @@ fun AiMusicPracticeTab(
         // Tuner & Vocal Range Finder
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
-                title = "Tuner Gitar/Bass & Vocal Range Finder",
-                subtitle = "Deteksi nada real-time dari mikrofon menggunakan autocorrelation",
+                title = "Penyetem Gitar/Bass & Rentang Vokal",
+                subtitle = "Deteksi nada langsung dari mikrofon",
                 accent = AiStudioColors.Cyan,
-                badge = if (tunerActive) "LIVE MIC" else "OFF"
+                badge = if (tunerActive) "MIK AKTIF" else "MATI"
             )
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Guitar", "Bass", "Vocal").forEach { m ->
-                    StudioPillButton(m, tunerMode == m, AiStudioColors.Cyan) { tunerMode = m }
+                listOf("Guitar" to "Gitar", "Bass" to "Bass", "Vocal" to "Vokal").forEach { (key, label) ->
+                    StudioPillButton(label, tunerMode == key, AiStudioColors.Cyan) { tunerMode = key }
                 }
             }
             val tuningRef = when (tunerMode) {
@@ -249,15 +249,6 @@ fun AiMusicPracticeTab(
                             }
                         }
                     }
-                    Text(
-                        if (reading != null) {
-                            "${String.format(Locale.US, "%.1f", reading!!.frequencyHz)} Hz • ${String.format(Locale.US, "%+.0f", reading!!.centsOff)} cents"
-                        } else {
-                            "Aktifkan mikrofon lalu petik senar / bernyanyi"
-                        },
-                        fontSize = 12.sp,
-                        color = if (reading?.isInTune == true) MoisesPalette.Master else MoisesPalette.Bass
-                    )
                     if (tunerMode == "Vocal" && vocalMaxMidi >= vocalMinMidi) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
@@ -266,7 +257,7 @@ fun AiMusicPracticeTab(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             )
-                            StudioPillButton("Reset", false, MoisesPalette.Muted) {
+                            StudioPillButton("Ulang", false, MoisesPalette.Muted) {
                                 vocalMinMidi = 999
                                 vocalMaxMidi = 0
                             }
@@ -298,7 +289,7 @@ fun AiMusicPracticeTab(
 
         // Chord Library + Diagrams
         StudioCard(accent = AiStudioColors.Magenta) {
-            StudioSectionHeader("Chord Library (Gitar & Piano)", accent = AiStudioColors.Magenta, badge = selectedChord.name)
+            StudioSectionHeader("Pustaka Akor (Gitar & Piano)", accent = AiStudioColors.Magenta, badge = selectedChord.name)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MusicTheoryUtil.CHORD_LIBRARY.forEach { ch ->
                     StudioPillButton(ch.name, selectedChord.name == ch.name, AiStudioColors.Magenta) { selectedChord = ch }
@@ -320,7 +311,7 @@ fun AiMusicPracticeTab(
 
         // Scale Library & Progressions
         StudioCard(accent = AiStudioColors.Gold) {
-            StudioSectionHeader("Scale Library & Progresi Akor", accent = AiStudioColors.Gold)
+            StudioSectionHeader("Pustaka Tangga Nada & Progresi Akor", accent = AiStudioColors.Gold)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MusicTheoryUtil.NOTE_NAMES.forEachIndexed { idx, n ->
                     StudioPillButton(n, selectedScaleRoot == idx, AiStudioColors.Gold) { selectedScaleRoot = idx }
@@ -350,7 +341,7 @@ fun AiMusicPracticeTab(
 
         // Practice Timer & History
         StudioCard(accent = AiStudioColors.Green) {
-            StudioSectionHeader("Practice Timer & Riwayat Latihan", accent = AiStudioColors.Green)
+            StudioSectionHeader("Pengatur Waktu & Riwayat Latihan", accent = AiStudioColors.Green)
             val mins = elapsedSec / 60L
             val secs = elapsedSec % 60L
             Text(String.format(Locale.US, "%02d:%02d", mins, secs), fontSize = 28.sp, fontWeight = FontWeight.Black, color = AiStudioColors.Green)
@@ -385,7 +376,7 @@ fun AiMusicPracticeTab(
                 )
                 if (elapsedSec > 0L && !timerRunning) {
                     PremiumButton(
-                        text = "Reset",
+                        text = "Ulang",
                         onClick = { elapsedSec = 0L },
                         tier = PremiumButtonTier.SECONDARY,
                         leadingIcon = Icons.Default.Refresh,
@@ -409,7 +400,7 @@ fun AiMusicPracticeTab(
 
         // Setlist Manager
         StudioCard(accent = AiStudioColors.Blue) {
-            StudioSectionHeader("Setlist Manager (Latihan & Panggung)", accent = AiStudioColors.Blue, badge = "${setlist.size} lagu")
+            StudioSectionHeader("Daftar Lagu (Latihan & Panggung)", accent = AiStudioColors.Blue, badge = "${setlist.size} lagu")
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PremiumButton(
                     text = "Tambah Lagu Aktif",
@@ -468,7 +459,7 @@ fun AiMusicPracticeTab(
                             }
                         }
                         IconButton(onClick = { onRemoveSetlistItem(item.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Hapus setlist", tint = AiStudioColors.Red)
+                            Icon(Icons.Default.Delete, contentDescription = "Hapus daftar lagu", tint = AiStudioColors.Red)
                         }
                     }
                 }
