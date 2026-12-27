@@ -164,4 +164,68 @@ class VocalIsolationAndHarmonyTest {
             }
         }
     }
+
+    @Test
+    fun chordDetectionAndChordAwareHarmonyFollowMusicChords() = runBlocking {
+        // Synthesize 4 seconds of stereo backing music: C (0..1s), Am (1..2s), F (2..3s), G (3..4s)
+        val chordMidis = listOf(
+            intArrayOf(48, 55, 60, 64, 67), // C major with C3 bass
+            intArrayOf(45, 52, 57, 60, 64), // A minor with A2 bass
+            intArrayOf(41, 48, 53, 57, 60), // F major with F2 bass
+            intArrayOf(43, 50, 55, 59, 62)  // G major with G2 bass
+        )
+        val totalFrames = sr * 4
+        val stereo = ShortArray(totalFrames * 2)
+        for (chordIdx in 0 until 4) {
+            val startF = chordIdx * sr
+            val notes = chordMidis[chordIdx]
+            for (i in 0 until sr) {
+                var sum = 0.0
+                for (m in notes) {
+                    val hz = 440.0 * Math.pow(2.0, (m - 69) / 12.0)
+                    sum += sin(2.0 * PI * hz * i / sr) * 0.14
+                }
+                val pcm = (sum * 32767.0).toInt().coerceIn(-32767, 32767).toShort()
+                val idx = (startF + i) * 2
+                stereo[idx] = pcm
+                stereo[idx + 1] = pcm
+            }
+        }
+
+        val detected = VocalHarmonyEngine.detectChordsFromMusic(
+            karaokeStereo = stereo,
+            karaokeStartFrame = 0,
+            durationMs = 4000L,
+            offsetMs = 0,
+            scale = PitchScalePreset.C_MAJOR,
+            windowMs = 1000L
+        )
+        val labels = detected.map { it.label }
+        assertEquals("Expected C -> Am -> F -> G chord detection", listOf("C", "Am", "F", "G"), labels)
+
+        // Lead melody singing root notes over each chord, verifying Chromatic chord-aware mode locks to chord tones
+        val lead = listOf(
+            PitchNoteSegment(0, 100, 900, 60f, 0.9f, 0.3f, true, 0f),  // C4 over C -> harmony must be E4/G4
+            PitchNoteSegment(1, 1100, 1900, 57f, 0.9f, 0.3f, true, 0f), // A3 over Am -> harmony must be C4/E4
+            PitchNoteSegment(2, 2100, 2900, 53f, 0.9f, 0.3f, true, 0f), // F3 over F -> harmony must be A3/C4
+            PitchNoteSegment(3, 3100, 3900, 55f, 0.9f, 0.3f, true, 0f)  // G3 over G -> harmony must be B3/D4
+        )
+        val shifts = VocalHarmonyEngine.generateChordAwareHarmonyShifts(
+            leadSegments = lead,
+            scale = PitchScalePreset.CHROMATIC,
+            voiceType = HarmonyVoiceType.HIGH_THIRD,
+            karaokeStereo = stereo,
+            karaokeStartFrame = 0,
+            offsetMs = 0
+        )
+        lead.forEachIndexed { idx, seg ->
+            val harmMidi = (seg.detectedMidi + (shifts[seg.id] ?: 0f)).roundToInt()
+            val harmPc = ((harmMidi % 12) + 12) % 12
+            val expectedPcs = detected[idx].chordPitchClasses
+            assertTrue(
+                "Harmony note MIDI $harmMidi (pc=$harmPc) must belong to detected chord ${detected[idx].label} ($expectedPcs)",
+                harmPc in expectedPcs
+            )
+        }
+    }
 }

@@ -184,10 +184,29 @@ fun AiMusicPitchTempoTab(
                     testTag = "ai_pitch_up_btn"
                 )
             }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(-4, -3, -2, -1, 0, 1, 2, 3, 4).forEach { st ->
+                    StudioPillButton(
+                        text = if (st > 0) "+$st" else "$st",
+                        selected = semitoneShift == st,
+                        accent = AiStudioColors.Magenta,
+                        testTag = "ai_quick_semi_${if (st >= 0) "p$st" else "m${-st}"}"
+                    ) { onSemitoneChange(st) }
+                }
+            }
             if (semitoneShift > 0) {
                 Text(
                     "Saran Gitar: pasang Capo di fret $semitoneShift untuk bermain dengan bentuk akor asli.",
                     color = MoisesPalette.Gold,
+                    fontSize = 11.sp
+                )
+            } else if (semitoneShift < 0) {
+                Text(
+                    "Turun ${-semitoneShift} semitone: cocok untuk vokal lebih santai atau stem gitar lebih rendah.",
+                    color = AiStudioColors.Cyan,
                     fontSize = 11.sp
                 )
             }
@@ -317,7 +336,16 @@ fun AiMusicPitchTempoTab(
             if (sections.isNotEmpty()) {
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     sections.forEach { sec ->
-                        StudioPillButton(sec.name, false, AiStudioColors.Green) { onSelectSectionLoop(sec) }
+                        val secStart = if (durationMs > 0L) (sec.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                        val secEnd = if (durationMs > 0L) (sec.endMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                        val isSelected = loopEnabled && kotlin.math.abs(loopStartFrac - secStart) < 0.03f && kotlin.math.abs(loopEndFrac - secEnd) < 0.03f
+                        val secDurSec = ((sec.endMs - sec.startMs).coerceAtLeast(0L) / 1000L)
+                        StudioPillButton(
+                            text = if (secDurSec > 0L) "${sec.name} · ${secDurSec}d" else sec.name,
+                            selected = isSelected,
+                            accent = AiStudioColors.Green,
+                            testTag = "ai_loop_section_${sec.name.lowercase().replace(" ", "_")}"
+                        ) { onSelectSectionLoop(sec) }
                     }
                 }
             }
@@ -388,9 +416,23 @@ fun AiMusicPitchTempoTab(
                             testTag = "ai_tap_tempo_btn"
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf(2, 3, 4, 5, 6).forEach { b ->
                             StudioPillButton("$b/4", beatsPerBar == b, AiStudioColors.Green) { onBeatsPerBarChange(b) }
+                        }
+                        StudioPillButton("0.5×", false, AiStudioColors.Cyan, "ai_metro_half_btn") {
+                            onMetronomeBpmChange((metronomeBpm * 0.5f).coerceIn(40f, 240f))
+                        }
+                        StudioPillButton("2×", false, AiStudioColors.Cyan, "ai_metro_double_btn") {
+                            onMetronomeBpmChange((metronomeBpm * 2f).coerceIn(40f, 240f))
+                        }
+                        if (detectedBpm >= 40f && kotlin.math.abs(metronomeBpm - detectedBpm) >= 1f) {
+                            StudioPillButton("Ikuti ${detectedBpm.roundToInt()}", false, AiStudioColors.Gold, "ai_metro_sync_song_btn") {
+                                onMetronomeBpmChange(detectedBpm.coerceIn(40f, 240f))
+                            }
                         }
                     }
                 }

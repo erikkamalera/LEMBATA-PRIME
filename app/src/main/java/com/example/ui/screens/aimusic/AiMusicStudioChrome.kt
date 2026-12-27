@@ -131,25 +131,39 @@ internal fun MoisesTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val keyPillInt = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onJumpAnalyzer,
+                    interactionSource = keyPillInt,
                     color = if (semitoneShift != 0) MoisesPalette.Vocals.copy(alpha = 0.2f) else MoisesPalette.RowBg,
-                    shape = RoundedCornerShape(5.dp),
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(0.75.dp, if (semitoneShift != 0) MoisesPalette.Vocals.copy(alpha = 0.55f) else MoisesPalette.Master.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                        .premiumPressFx(keyPillInt, RoundedCornerShape(6.dp), accentGlow = if (semitoneShift != 0) MoisesPalette.Vocals else MoisesPalette.Master, isDark = true)
+                        .testTag("ai_top_key_pill")
                 ) {
                     Text(
                         text = if (displayedKey == "-") "Key —" else "Key $displayedKey",
                         color = if (semitoneShift != 0) MoisesPalette.Vocals else MoisesPalette.Master,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                 }
+                val bpmPillInt = remember { MutableInteractionSource() }
                 Surface(
                     onClick = onJumpTempo,
+                    interactionSource = bpmPillInt,
                     color = if (speedPercent != 100) MoisesPalette.Drums.copy(alpha = 0.2f) else MoisesPalette.RowBg,
-                    shape = RoundedCornerShape(5.dp),
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(0.75.dp, if (speedPercent != 100) MoisesPalette.Drums.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                        .premiumPressFx(bpmPillInt, RoundedCornerShape(6.dp), accentGlow = if (speedPercent != 100) MoisesPalette.Drums else null, isDark = true)
+                        .testTag("ai_top_bpm_pill")
                 ) {
                     Text(
                         text = "$effectiveBpm BPM",
@@ -157,7 +171,7 @@ internal fun MoisesTopBar(
                         fontSize = 9.5.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                 }
             }

@@ -159,6 +159,28 @@ fun AiMusicLiveModeScreen(
                 Text("MODE PANGGUNG • ${formatStudioTimecode(currentPosMs)} / ${formatStudioTimecode(durationMs)}", fontSize = 10.sp, fontWeight = FontWeight.Black, color = MoisesPalette.Master, letterSpacing = 1.sp)
                 Text(trackTitle.ifBlank { "Belum ada lagu" }, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (setlist.size > 1) {
+                IconButton(
+                    onClick = {
+                        val prev = (currentSetIdx - 1 + setlist.size) % setlist.size
+                        currentSetIdx = prev
+                        onSelectSetlistItem(setlist[prev])
+                    },
+                    modifier = Modifier.testTag("ai_live_top_prev_btn")
+                ) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "Lagu sebelumnya", tint = Color.White)
+                }
+                IconButton(
+                    onClick = {
+                        val next = (currentSetIdx + 1) % setlist.size
+                        currentSetIdx = next
+                        onSelectSetlistItem(setlist[next])
+                    },
+                    modifier = Modifier.testTag("ai_live_top_next_btn")
+                ) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Lagu berikutnya", tint = MoisesPalette.Gold)
+                }
+            }
             Box(
                 modifier = Modifier
                     .size(50.dp)
@@ -167,7 +189,22 @@ fun AiMusicLiveModeScreen(
                     .border(2.dp, if (beatNum == 1 && metronomeRunning) MoisesPalette.Gold else MoisesPalette.Master, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (beatNum > 0) "$beatNum" else "•", color = if (flashOn) Color(0xFF041510) else Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (beatNum > 0) "$beatNum" else "•",
+                        color = if (flashOn) Color(0xFF041510) else Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                        lineHeight = 18.sp
+                    )
+                    Text(
+                        "${bpm.roundToInt()}",
+                        color = if (flashOn) Color(0xFF041510).copy(alpha = 0.78f) else MoisesPalette.Master,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
@@ -254,12 +291,15 @@ private fun LiveTeleprompterPanel(
                             modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)
                         )
                     }
-                    Text(
-                        chords.getOrNull(activeIdx + 1)?.transposedLabel(semitoneShift) ?: "—",
-                        color = MoisesPalette.Muted,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("SELANJUTNYA", color = MoisesPalette.Muted.copy(alpha = 0.7f), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            chords.getOrNull(activeIdx + 1)?.transposedLabel(semitoneShift) ?: "—",
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 

@@ -11,6 +11,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -199,6 +201,7 @@ internal fun CapCutTopBar(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .padding(end = 4.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .premiumPressFx(resInteraction, RoundedCornerShape(10.dp), accentGlow = null, isDark = true)
                 .border(
                     1.dp,
@@ -224,6 +227,7 @@ internal fun CapCutTopBar(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .padding(end = 4.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .premiumPressFx(exportInteraction, RoundedCornerShape(10.dp), accentGlow = CapCutPalette.Accent, isDark = true)
                 .background(
                     Brush.verticalGradient(listOf(Color(0xFF5CFFF9), CapCutPalette.Accent, Color(0xFF00B8B2))),
@@ -349,8 +353,8 @@ internal fun CapCutTransportRow(
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .premiumPressFx(playInteraction, CircleShape, accentGlow = if (isPlaying) CapCutPalette.Accent else null, isDark = true)
                     .clip(CircleShape)
+                    .premiumPressFx(playInteraction, CircleShape, accentGlow = if (isPlaying) CapCutPalette.Accent else null, isDark = true)
                     .background(if (isPlaying) CapCutPalette.Accent.copy(alpha = 0.18f) else CapCutPalette.TrackBg)
                     .border(
                         1.dp,
@@ -437,7 +441,11 @@ internal fun CapCutTransportRow(
                     modifier = Modifier.size(18.dp)
                 )
             }
-            IconButton(onClick = onUndo, enabled = canUndo) {
+            IconButton(
+                onClick = onUndo,
+                enabled = canUndo,
+                modifier = Modifier.testTag("ve_transport_undo_btn")
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Undo,
                     contentDescription = "Undo",
@@ -445,7 +453,11 @@ internal fun CapCutTransportRow(
                     modifier = Modifier.size(19.dp)
                 )
             }
-            IconButton(onClick = onRedo, enabled = canRedo) {
+            IconButton(
+                onClick = onRedo,
+                enabled = canRedo,
+                modifier = Modifier.testTag("ve_transport_redo_btn")
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Redo,
                     contentDescription = "Redo",
@@ -453,7 +465,10 @@ internal fun CapCutTransportRow(
                     modifier = Modifier.size(19.dp)
                 )
             }
-            IconButton(onClick = onFullscreen) {
+            IconButton(
+                onClick = onFullscreen,
+                modifier = Modifier.testTag("ve_transport_fullscreen_btn")
+            ) {
                 Icon(
                     Icons.Default.Fullscreen,
                     contentDescription = "Pratinjau layar penuh",
@@ -474,6 +489,7 @@ internal fun CapCutMultiTrackTimeline(
     dpPerSec: Float = TIMELINE_DP_PER_SEC,
     zoomLabel: String = "1×",
     onCycleZoom: () -> Unit = {},
+    onPinchZoomScale: (Float) -> Unit = {},
     onSelectClip: (Int) -> Unit,
     onTrimClipEdge: (deltaStartMs: Long, deltaEndMs: Long) -> Unit,
     onTransitionClick: (Int) -> Unit,
@@ -481,6 +497,7 @@ internal fun CapCutMultiTrackTimeline(
     onCoverClick: () -> Unit,
     onAddClip: () -> Unit,
     onAddOverlay: () -> Unit,
+    onClearOverlay: () -> Unit = {},
     onJumpToAudio: () -> Unit,
     onJumpToText: () -> Unit,
     onSelectTextMs: (Long) -> Unit = { onJumpToText() }
@@ -492,11 +509,28 @@ internal fun CapCutMultiTrackTimeline(
     val rulerWidthDp = (totalSeconds * dpPerSec).dp
     val density = LocalDensity.current
     val pxPerSec = with(density) { dpPerSec.dp.toPx() }.coerceAtLeast(1f)
+    val currentOnPinchZoom by rememberUpdatedState(onPinchZoomScale)
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(0xFF0E0F14))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.size >= 2) {
+                            val zoomFactor = event.calculateZoom()
+                            if (abs(zoomFactor - 1f) > 0.01f) {
+                                currentOnPinchZoom(zoomFactor)
+                                event.changes.forEach { it.consume() }
+                            }
+                        } else if (event.changes.none { it.pressed }) {
+                            break
+                        }
+                    }
+                }
+            }
             .padding(top = 4.dp, bottom = 8.dp)
     ) {
         val trackAreaWidth = (maxWidth - TIMELINE_LEFT_RAIL_DP).coerceAtLeast(180.dp)
@@ -531,6 +565,7 @@ internal fun CapCutMultiTrackTimeline(
                     shape = RoundedCornerShape(5.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(5.dp))
                         .premiumPressFx(coverInteraction, RoundedCornerShape(5.dp), accentGlow = null, isDark = true)
                         .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(5.dp))
                         .testTag("ve_timeline_cover_btn")
@@ -551,6 +586,7 @@ internal fun CapCutMultiTrackTimeline(
                     shape = RoundedCornerShape(5.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(5.dp))
                         .premiumPressFx(zoomInteraction, RoundedCornerShape(5.dp), accentGlow = CapCutPalette.Accent, isDark = true)
                         .border(0.6.dp, CapCutPalette.Accent.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
                         .testTag("ve_timeline_zoom_btn")
@@ -596,6 +632,14 @@ internal fun CapCutMultiTrackTimeline(
                             while (t <= maxSec && beatIdx < 400) {
                                 val bx = t * stepPxPerSec
                                 val isBar = beatIdx % 4 == 0
+                                if (isBar) {
+                                    drawLine(
+                                        color = CapCutPalette.Accent.copy(alpha = 0.45f),
+                                        start = Offset(bx, 2f),
+                                        end = Offset(bx, size.height),
+                                        strokeWidth = 1.2f
+                                    )
+                                }
                                 drawCircle(
                                     color = if (isBar) CapCutPalette.Accent else CapCutPalette.TextTrack.copy(alpha = 0.85f),
                                     radius = if (isBar) 2.8f else 1.8f,
@@ -813,8 +857,8 @@ internal fun CapCutMultiTrackTimeline(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(34.dp)
-                            .premiumPressFx(addClipInteraction, RoundedCornerShape(8.dp), accentGlow = Color.White, isDark = true)
                             .clip(RoundedCornerShape(8.dp))
+                            .premiumPressFx(addClipInteraction, RoundedCornerShape(8.dp), accentGlow = Color.White, isDark = true)
                             .background(Color.White)
                             .clickable(interactionSource = addClipInteraction, indication = null, onClick = onAddClip)
                             .testTag("ve_timeline_add_btn"),
@@ -824,34 +868,65 @@ internal fun CapCutMultiTrackTimeline(
                     }
                 }
 
-                // Overlay / PIP Track (violet capsule)
-                val overlayInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = onAddOverlay,
-                    interactionSource = overlayInteraction,
-                    color = if (state.overlayCount > 0) CapCutPalette.OverlayTrack.copy(alpha = 0.3f) else CapCutPalette.TrackBg.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(5.dp),
-                    modifier = Modifier
-                        .height(21.dp)
-                        .premiumPressFx(overlayInteraction, RoundedCornerShape(5.dp), accentGlow = if (state.overlayCount > 0) CapCutPalette.OverlayTrack else null, isDark = true)
-                        .border(
-                            0.8.dp,
-                            if (state.overlayCount > 0) CapCutPalette.OverlayTrack.copy(alpha = 0.75f) else Color.Transparent,
-                            RoundedCornerShape(5.dp)
-                        )
+                // Overlay / PIP Track (violet capsule + clear chip when active)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                    val overlayInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onAddOverlay,
+                        interactionSource = overlayInteraction,
+                        color = if (state.overlayCount > 0) CapCutPalette.OverlayTrack.copy(alpha = 0.3f) else CapCutPalette.TrackBg.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(5.dp),
+                        modifier = Modifier
+                            .height(21.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .premiumPressFx(overlayInteraction, RoundedCornerShape(5.dp), accentGlow = if (state.overlayCount > 0) CapCutPalette.OverlayTrack else null, isDark = true)
+                            .border(
+                                0.8.dp,
+                                if (state.overlayCount > 0) CapCutPalette.OverlayTrack.copy(alpha = 0.75f) else Color.Transparent,
+                                RoundedCornerShape(5.dp)
+                            )
                     ) {
-                        Icon(Icons.Default.Layers, contentDescription = null, tint = CapCutPalette.OverlayTrack, modifier = Modifier.size(11.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = if (state.overlayCount > 0) "Overlay / PIP (${state.overlayCount} layer)" else "+ Tambah overlay / PIP",
-                            color = if (state.overlayCount > 0) Color.White else CapCutPalette.Muted,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Layers, contentDescription = null, tint = CapCutPalette.OverlayTrack, modifier = Modifier.size(11.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (state.overlayCount > 0) "Overlay / PIP (${state.overlayCount} layer)" else "+ Tambah overlay / PIP",
+                                color = if (state.overlayCount > 0) Color.White else CapCutPalette.Muted,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    if (state.overlayCount > 0) {
+                        val clearOverlayInt = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = onClearOverlay,
+                            interactionSource = clearOverlayInt,
+                            color = CapCutPalette.Danger.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(5.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(21.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .premiumPressFx(clearOverlayInt, RoundedCornerShape(5.dp), accentGlow = CapCutPalette.Danger, isDark = true)
+                                .border(0.75.dp, CapCutPalette.Danger.copy(alpha = 0.6f), RoundedCornerShape(5.dp))
+                                .testTag("ve_timeline_clear_overlay_btn")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Hapus satu overlay", tint = CapCutPalette.Danger, modifier = Modifier.size(10.dp))
+                                Spacer(Modifier.width(2.dp))
+                                Text("-1", color = CapCutPalette.Danger, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black)
+                            }
+                        }
                     }
                 }
 
@@ -926,12 +1001,14 @@ internal fun CapCutMultiTrackTimeline(
                     modifier = Modifier
                         .height(24.dp)
                         .widthIn(min = 178.dp, max = rulerWidthDp.coerceAtLeast(180.dp))
+                        .clip(RoundedCornerShape(5.dp))
                         .premiumPressFx(audioInteraction, RoundedCornerShape(5.dp), accentGlow = if (state.audioTitle.isNotBlank()) CapCutPalette.AudioTrack else null, isDark = true)
                         .border(
                             1.dp,
                             if (state.audioTitle.isNotBlank()) CapCutPalette.AudioTrack.copy(alpha = 0.65f) else Color.Transparent,
                             RoundedCornerShape(5.dp)
                         )
+                        .testTag("ve_timeline_audio_track")
                 ) {
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (state.audioTitle.isNotBlank()) {
@@ -1084,8 +1161,8 @@ internal fun CapCutBottomToolbar(
                             .minimumInteractiveComponentSize()
                             .width(42.dp)
                             .height(48.dp)
-                            .premiumPressFx(backClipInteraction, RoundedCornerShape(10.dp), accentGlow = null, isDark = true)
                             .clip(RoundedCornerShape(10.dp))
+                            .premiumPressFx(backClipInteraction, RoundedCornerShape(10.dp), accentGlow = null, isDark = true)
                             .background(CapCutPalette.TrackBg)
                             .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
                             .clickable(interactionSource = backClipInteraction, indication = null, onClick = onExitClipMode)
@@ -1114,13 +1191,13 @@ internal fun CapCutBottomToolbar(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .widthIn(min = 54.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .premiumPressFx(
                                         interactionSource = itemInteraction,
                                         shape = RoundedCornerShape(10.dp),
                                         accentGlow = if (isDanger) CapCutPalette.Danger else null,
                                         isDark = true
                                     )
-                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable(
                                         interactionSource = itemInteraction,
                                         indication = androidx.compose.material3.ripple(color = Color.White.copy(alpha = 0.22f)),
@@ -1166,23 +1243,23 @@ internal fun CapCutBottomToolbar(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .widthIn(min = 58.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .premiumPressFx(
                                     interactionSource = secInteraction,
                                     shape = RoundedCornerShape(10.dp),
                                     accentGlow = if (selected) CapCutPalette.Accent else null,
                                     isDark = true
                                 )
-                                .clip(RoundedCornerShape(10.dp))
                                 .background(if (selected) Color.White.copy(alpha = 0.08f) else Color.Transparent)
                                 .clickable(
                                     interactionSource = secInteraction,
                                     indication = androidx.compose.material3.ripple(color = Color.White.copy(alpha = 0.22f)),
                                     onClick = { onSelectSection(sec) }
                                 )
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
                                 .testTag("ve_tab_${sec.name.lowercase()}"),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Icon(
                                 imageVector = icon,
@@ -1196,6 +1273,13 @@ internal fun CapCutBottomToolbar(
                                 fontSize = 10.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(16.dp)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) CapCutPalette.Accent else Color.Transparent)
                             )
                         }
                     }

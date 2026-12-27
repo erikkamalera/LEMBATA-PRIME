@@ -205,10 +205,17 @@ internal fun VideoEditorCapCutExportSheet(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Resolusi", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    val dims = when (state.exportResolution) {
+                        "480p" -> "854 × 480"
+                        "720p" -> "1280 × 720"
+                        "2K" -> "2560 × 1440"
+                        "4K" -> "3840 × 2160"
+                        else -> "1920 × 1080"
+                    }
                     Text(
-                        text = state.exportResolution,
+                        text = "${state.exportResolution} ($dims)",
                         color = CapCutPalette.Accent,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Black
                     )
                 }

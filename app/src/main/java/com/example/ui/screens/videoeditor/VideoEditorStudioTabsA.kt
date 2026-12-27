@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -148,7 +150,9 @@ fun VideoTimelineTab(
                         val selected = idx == state.selectedClipIdx
                         Column(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .width(124.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(
                                     if (selected) AiStudioColors.Cyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
                                     RoundedCornerShape(10.dp)
@@ -270,6 +274,14 @@ fun VideoTimelineTab(
                     StudioPillButton("Flip V", active.flipV, AiStudioColors.Cyan) { onUpdateClip { it.copy(flipV = !it.flipV) } }
                     StudioPillButton("Reverse", active.reversed, AiStudioColors.Magenta) { onUpdateClip { it.copy(reversed = !it.reversed) } }
                     StudioPillButton("Stabilisasi", active.stabilized, AiStudioColors.Green) { onUpdateClip { it.copy(stabilized = !it.stabilized) } }
+                    val isModified = active.cropZoom > 1.02f || active.rotationDeg != 0 || active.flipH || active.flipV || active.reversed || active.stabilized
+                    if (isModified) {
+                        StudioPillButton("Reset Klip", false, AiStudioColors.Amber, "ve_edit_reset_clip_btn") {
+                            onUpdateClip {
+                                it.copy(cropZoom = 1f, rotationDeg = 0, flipH = false, flipV = false, reversed = false, stabilized = false)
+                            }
+                        }
+                    }
                 }
 
                 // Mask & Blend

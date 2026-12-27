@@ -25,8 +25,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +49,7 @@ import com.example.media.SongSection
 import com.example.media.formatStudioTimecode
 import com.example.ui.components.PremiumButton
 import com.example.ui.components.PremiumButtonTier
+import com.example.ui.components.premiumPressFx
 import java.util.Locale
 
 @Composable
@@ -66,6 +70,7 @@ fun AiMusicAnalyzerTab(
     onExportPdf: () -> Unit
 ) {
     var chordDiagramMode by remember { mutableStateOf("GITAR") } // GITAR, PIANO, OFF
+    var chordChartMode by remember { mutableStateOf("TICKER") } // TICKER, GRID
     var capoFret by remember { mutableIntStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
@@ -202,6 +207,14 @@ fun AiMusicAnalyzerTab(
                         StudioPillButton("Gitar", chordDiagramMode == "GITAR", MoisesPalette.Master, "ai_chord_mode_guitar") { chordDiagramMode = "GITAR" }
                         StudioPillButton("Piano", chordDiagramMode == "PIANO", MoisesPalette.Bass, "ai_chord_mode_piano") { chordDiagramMode = "PIANO" }
                         StudioPillButton("Sembunyikan", chordDiagramMode == "OFF", MoisesPalette.Muted) { chordDiagramMode = "OFF" }
+                        StudioPillButton(
+                            if (chordChartMode == "GRID") "Tampilan: Grid" else "Tampilan: Ticker",
+                            chordChartMode == "GRID",
+                            AiStudioColors.Magenta,
+                            "ai_chord_chart_view_toggle"
+                        ) {
+                            chordChartMode = if (chordChartMode == "GRID") "TICKER" else "GRID"
+                        }
                     }
 
                     if (chordDiagramMode == "GITAR") {
@@ -220,7 +233,64 @@ fun AiMusicAnalyzerTab(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Text("Saran Capo (Fret $capoFret):", color = MoisesPalette.Muted, fontSize = 10.5.sp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("Saran Capo (Fret $capoFret):", color = MoisesPalette.Muted, fontSize = 10.5.sp)
+                                    val openChords = remember { setOf("C", "D", "E", "G", "A", "Am", "Dm", "Em") }
+                                    val autoCapoInt = remember { MutableInteractionSource() }
+                                    Surface(
+                                        onClick = {
+                                            val bestFret = (0..7).maxByOrNull { fret ->
+                                                analysis.chords.count { ch ->
+                                                    ch.transposedLabel(semitoneShift - fret) in openChords
+                                                }
+                                            } ?: 0
+                                            capoFret = bestFret
+                                        },
+                                        interactionSource = autoCapoInt,
+                                        color = MoisesPalette.Master.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .premiumPressFx(autoCapoInt, RoundedCornerShape(6.dp), accentGlow = MoisesPalette.Master, isDark = true)
+                                            .border(0.75.dp, MoisesPalette.Master.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                            .testTag("ai_auto_capo_btn")
+                                    ) {
+                                        Text(
+                                            text = "Auto Capo Mudah",
+                                            color = MoisesPalette.Master,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    if (capoFret > 0) {
+                                        val rstCapoInt = remember { MutableInteractionSource() }
+                                        Surface(
+                                            onClick = { capoFret = 0 },
+                                            interactionSource = rstCapoInt,
+                                            color = Color.White.copy(alpha = 0.08f),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .premiumPressFx(rstCapoInt, RoundedCornerShape(6.dp), accentGlow = MoisesPalette.Gold, isDark = true)
+                                                .border(0.7.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                                                .testTag("ai_reset_capo_btn")
+                                        ) {
+                                            Text(
+                                                text = "Reset",
+                                                color = MoisesPalette.Gold,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -247,25 +317,69 @@ fun AiMusicAnalyzerTab(
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    analysis.chords.forEach { chord ->
-                        val isNow = chord == activeChord
-                        Surface(
-                            color = if (isNow) AiStudioColors.Magenta.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.06f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .border(1.dp, if (isNow) AiStudioColors.Magenta else Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
-                                .clickable { onJumpToMs(chord.startMs) }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                if (chordChartMode == "GRID") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        analysis.chords.chunked(4).forEach { rowChords ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(chord.transposedLabel(semitoneShift - capoFret), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                Text(formatStudioTimecode(chord.startMs), color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
+                                rowChords.forEach { chord ->
+                                    val isNow = chord == activeChord
+                                    val chordInt = remember(chord.startMs, chord.rootIndex, "grid") { MutableInteractionSource() }
+                                    Surface(
+                                        onClick = { onJumpToMs(chord.startMs) },
+                                        interactionSource = chordInt,
+                                        color = if (isNow) AiStudioColors.Magenta.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.06f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .premiumPressFx(chordInt, RoundedCornerShape(10.dp), accentGlow = if (isNow) AiStudioColors.Magenta else null, isDark = true)
+                                            .border(1.dp, if (isNow) AiStudioColors.Magenta else Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(chord.transposedLabel(semitoneShift - capoFret), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            Text(formatStudioTimecode(chord.startMs), color = Color.White.copy(alpha = 0.6f), fontSize = 9.sp)
+                                        }
+                                    }
+                                }
+                                repeat(4 - rowChords.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        analysis.chords.forEach { chord ->
+                            val isNow = chord == activeChord
+                            val chordInt = remember(chord.startMs, chord.rootIndex) { MutableInteractionSource() }
+                            Surface(
+                                onClick = { onJumpToMs(chord.startMs) },
+                                interactionSource = chordInt,
+                                color = if (isNow) AiStudioColors.Magenta.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.06f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .premiumPressFx(chordInt, RoundedCornerShape(10.dp), accentGlow = if (isNow) AiStudioColors.Magenta else null, isDark = true)
+                                    .border(1.dp, if (isNow) AiStudioColors.Magenta else Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(chord.transposedLabel(semitoneShift - capoFret), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text(formatStudioTimecode(chord.startMs), color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
+                                }
                             }
                         }
                     }

@@ -196,6 +196,27 @@ fun AiMusicPracticeTab(
                         fontWeight = FontWeight.Black,
                         color = if (reading?.isInTune == true) MoisesPalette.Master else Color.White
                     )
+                    val curReading = reading
+                    if (curReading != null) {
+                        val cOff = curReading.centsOff.roundToInt()
+                        val tuneLabel = when {
+                            curReading.isInTune -> "PAS • ${String.format(Locale.US, "%.1f", curReading.frequencyHz)} Hz"
+                            cOff < 0 -> "Terlalu rendah $cOff ct • ${String.format(Locale.US, "%.1f", curReading.frequencyHz)} Hz"
+                            else -> "Terlalu tinggi +$cOff ct • ${String.format(Locale.US, "%.1f", curReading.frequencyHz)} Hz"
+                        }
+                        Text(
+                            text = tuneLabel,
+                            color = if (curReading.isInTune) MoisesPalette.Master else MoisesPalette.Gold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Text(
+                            text = "Aktifkan mikrofon lalu bunyikan senar / nada vokal",
+                            color = MoisesPalette.Muted,
+                            fontSize = 10.5.sp
+                        )
+                    }
                     // Visual Cents Needle Meter (-50 .. 0 .. +50)
                     val centsFrac = ((reading?.centsOff ?: 0f) / 50f).coerceIn(-1f, 1f)
                     Box(

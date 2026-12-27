@@ -65,6 +65,28 @@ enum class HarmonyStackPreset(
  *    4-point Catmull-Rom cubic interpolation, WSOLA grain alignment, subtle backing-vocal EQ
  *    tucking, micro-delay humanization (prevents comb filtering), and equal-power stereo spread.
  */
+data class DetectedChordSpan(
+    val startMs: Long,
+    val endMs: Long,
+    val rootPc: Int,
+    val isMinor: Boolean,
+    val confidence: Float
+) {
+    val label: String
+        get() = NOTE_LABELS[((rootPc % 12) + 12) % 12] + if (isMinor) "m" else ""
+
+    val chordPitchClasses: Set<Int>
+        get() {
+            val r = ((rootPc % 12) + 12) % 12
+            val third = if (isMinor) 3 else 4
+            return setOf(r, (r + third) % 12, (r + 7) % 12)
+        }
+
+    companion object {
+        private val NOTE_LABELS = arrayOf("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
+    }
+}
+
 object VocalHarmonyEngine {
 
     // Krumhansl-Schmuckler tonic-normalized key profiles
@@ -262,11 +284,163 @@ object VocalHarmonyEngine {
         return map
     }
 
+    private data class FittedTriad(val rootPc: Int, val isMinor: Boolean, val score: Double, val confidence: Float)
+
+    private fun fitBestTriadChord(
+        chroma: DoubleArray,
+        bassChroma: DoubleArray,
+        scale: PitchScalePreset
+    ): FittedTriad {
+        val sumChroma = chroma.sum().coerceAtLeast(1e-6)
+        val hasBass = bassChroma.sum() > 1e-4
+        val scalePcs = if (scale != PitchScalePreset.CHROMATIC) scale.pitchClasses else emptySet()
+        var bestRoot = 0
+        var bestMinor = false
+        var bestScore = -1e9
+        var secondScore = -1e9
+        for (root in 0 until 12) {
+            for (isMinor in booleanArrayOf(false, true)) {
+                val third = (root + if (isMinor) 3 else 4) % 12
+                val fifth = (root + 7) % 12
+                val triadSum = chroma[root] * 1.25 + chroma[third] * 1.10 + chroma[fifth] * 0.90
+                val nonTriadSum = (sumChroma - (chroma[root] + chroma[third] + chroma[fifth])).coerceAtLeast(0.0)
+                val bassBoost = if (hasBass) bassChroma[root] * 0.52 + bassChroma[fifth] * 0.14 else 0.0
+                val diatonicBoost = if (scalePcs.isNotEmpty()) {
+                    var inScale = 0
+                    if (root in scalePcs) inScale++
+                    if (third in scalePcs) inScale++
+                    if (fifth in scalePcs) inScale++
+                    when (inScale) {
+                        3 -> 0.42
+                        2 -> 0.06
+                        else -> -0.35
+                    }
+                } else 0.0
+                val score = triadSum - nonTriadSum * 0.16 + bassBoost + diatonicBoost
+                if (score > bestScore) {
+                    secondScore = bestScore
+                    bestScore = score
+                    bestRoot = root
+                    bestMinor = isMinor
+                } else if (score > secondScore) {
+                    secondScore = score
+                }
+            }
+        }
+        val margin = ((bestScore - secondScore.coerceAtLeast(0.0)) / bestScore.coerceAtLeast(0.8)).coerceIn(0.15, 0.98)
+        return FittedTriad(bestRoot, bestMinor, bestScore, margin.toFloat())
+    }
+
     /**
-     * Smart chord-aware vocal harmonizer: reads the local Goertzel chromagram of the aligned
-     * karaoke backing track inside each note's exact time window and picks diatonic harmony notes
-     * that belong to the active chord with smooth voice-leading. Falls back to standard diatonic
-     * harmony when karaoke backing audio is unavailable.
+     * Extracts a time-aligned chord progression directly from the karaoke backing track using
+     * Goertzel chromagrams (full + bass root weighting) and 24 Major/Minor triad templates.
+     */
+    suspend fun detectChordsFromMusic(
+        karaokeStereo: ShortArray?,
+        karaokeStartFrame: Int,
+        durationMs: Long,
+        offsetMs: Int,
+        scale: PitchScalePreset = PitchScalePreset.CHROMATIC,
+        windowMs: Long = 1000L,
+        sampleRate: Int = STUDIO_SAMPLE_RATE
+    ): List<DetectedChordSpan> = withContext(Dispatchers.Default) {
+        if (karaokeStereo == null || karaokeStereo.size < sampleRate || durationMs < 400L) {
+            return@withContext emptyList()
+        }
+        val kTotal = karaokeStereo.size / 2
+        val kStart = karaokeStartFrame.coerceIn(0, max(0, kTotal - 1))
+        val winSize = 4096
+        val hann = DoubleArray(winSize) { i -> 0.5 * (1.0 - cos(2.0 * PI * i / (winSize - 1))) }
+        val midiNotes = (40..76).toList()
+        val coeffs = DoubleArray(midiNotes.size) { idx ->
+            val hz = 440.0 * 2.0.pow((midiNotes[idx] - 69) / 12.0)
+            2.0 * cos(2.0 * PI * hz / sampleRate)
+        }
+        val buf = DoubleArray(winSize)
+        val chroma = DoubleArray(12)
+        val bassChroma = DoubleArray(12)
+        val prevChroma = DoubleArray(12)
+        var hasPrev = false
+        val raw = ArrayList<DetectedChordSpan>()
+        val safeWin = windowMs.coerceIn(500L, 2500L)
+        var t = 0L
+        while (t < durationMs) {
+            val endT = min(durationMs, t + safeWin)
+            for (c in 0 until 12) {
+                chroma[c] = 0.0
+                bassChroma[c] = 0.0
+            }
+            var slices = 0
+            for (frac in doubleArrayOf(0.25, 0.5, 0.75)) {
+                val songMs = t + ((endT - t) * frac).toLong() + offsetMs
+                val centerFrame = kStart + ((songMs * sampleRate) / 1000L).toInt()
+                val startF = (centerFrame - winSize / 2).coerceIn(0, max(0, kTotal - winSize - 1))
+                if (startF + winSize >= kTotal) continue
+                var energySq = 0.0
+                for (i in 0 until winSize) {
+                    val p = (startF + i) * 2
+                    val mono = (karaokeStereo[p] + karaokeStereo[p + 1]) * (0.5 / 32768.0)
+                    val x = mono * hann[i]
+                    buf[i] = x
+                    energySq += x * x
+                }
+                if (sqrt(energySq / winSize) < 0.011) continue
+                for (mIdx in midiNotes.indices) {
+                    val midi = midiNotes[mIdx]
+                    val c = coeffs[mIdx]
+                    var s1 = 0.0
+                    var s2 = 0.0
+                    for (i in 0 until winSize) {
+                        val s0 = buf[i] + c * s1 - s2
+                        s2 = s1
+                        s1 = s0
+                    }
+                    val mag = sqrt((s1 * s1 + s2 * s2 - c * s1 * s2).coerceAtLeast(0.0))
+                    val pc = midi % 12
+                    chroma[pc] += mag
+                    if (midi <= 52) bassChroma[pc] += mag
+                }
+                slices++
+            }
+            if (slices > 0) {
+                val cMax = chroma.maxOrNull()?.coerceAtLeast(1e-6) ?: 1e-6
+                val bMax = bassChroma.maxOrNull()?.coerceAtLeast(1e-6) ?: 1e-6
+                for (c in 0 until 12) {
+                    val cur = chroma[c] / cMax
+                    chroma[c] = if (hasPrev) cur * 0.78 + prevChroma[c] * 0.22 else cur
+                    prevChroma[c] = chroma[c]
+                    bassChroma[c] /= bMax
+                }
+                hasPrev = true
+                val fit = fitBestTriadChord(chroma, bassChroma, scale)
+                raw.add(DetectedChordSpan(t, endT, fit.rootPc, fit.isMinor, fit.confidence))
+            } else if (raw.isNotEmpty()) {
+                val last = raw.last()
+                raw[raw.lastIndex] = last.copy(endMs = endT)
+            }
+            t = endT
+        }
+        // Merge consecutive identical chords into clean spans
+        val merged = ArrayList<DetectedChordSpan>()
+        for (span in raw) {
+            val prev = merged.lastOrNull()
+            if (prev != null && prev.rootPc == span.rootPc && prev.isMinor == span.isMinor) {
+                merged[merged.lastIndex] = prev.copy(
+                    endMs = span.endMs,
+                    confidence = (prev.confidence + span.confidence) * 0.5f
+                )
+            } else {
+                merged.add(span)
+            }
+        }
+        merged
+    }
+
+    /**
+     * Smart chord-aware vocal harmonizer: extracts both full (E2..E5) and bass (E2..E3) Goertzel
+     * chromagrams of the aligned karaoke backing track, fits the active 24-triad chord template
+     * per vocal note window, and locks harmony notes cleanly to active chord tones with smooth
+     * voice-leading (works in both diatonic scales and Chromatic auto-detect mode).
      */
     suspend fun generateChordAwareHarmonyShifts(
         leadSegments: List<PitchNoteSegment>,
@@ -278,13 +452,13 @@ object VocalHarmonyEngine {
         sampleRate: Int = STUDIO_SAMPLE_RATE
     ): Map<Int, Float> = withContext(Dispatchers.Default) {
         val baseShifts = generateDiatonicNoteShifts(leadSegments, scale, voiceType)
-        if (karaokeStereo == null || karaokeStereo.size < sampleRate || scale == PitchScalePreset.CHROMATIC) {
+        if (karaokeStereo == null || karaokeStereo.size < sampleRate) {
             return@withContext baseShifts
         }
 
         val kTotal = karaokeStereo.size / 2
         val kStart = karaokeStartFrame.coerceIn(0, max(0, kTotal - 1))
-        val winSize = 2048
+        val winSize = 4096
         val hann = DoubleArray(winSize) { i -> 0.5 * (1.0 - cos(2.0 * PI * i / (winSize - 1))) }
         val midiNotes = (40..76).toList() // E2..E5 full chord & bass resolution
         val coeffs = DoubleArray(midiNotes.size) { idx ->
@@ -293,18 +467,30 @@ object VocalHarmonyEngine {
         }
         val buf = DoubleArray(winSize)
         val chroma = DoubleArray(12)
+        val bassChroma = DoubleArray(12)
+        val prevChroma = DoubleArray(12)
+        var hasPrevChroma = false
         val subChroma = DoubleArray(12)
+        val subBass = DoubleArray(12)
         val out = HashMap<Int, Float>(leadSegments.size)
         var prevHarmMidi: Float? = null
         val sampleFracs = doubleArrayOf(0.25, 0.50, 0.75)
 
         for (seg in leadSegments) {
             if (!seg.isVoiced) continue
-            val snappedLead = scale.nearestMidiNote(seg.targetMidi).roundToInt()
-            val idealMidi = walkDiatonicSteps(snappedLead, scale.pitchClasses, voiceType.diatonicStep)
+            val isChromatic = scale == PitchScalePreset.CHROMATIC
+            val snappedLead = if (isChromatic) seg.targetMidi.roundToInt() else scale.nearestMidiNote(seg.targetMidi).roundToInt()
+            val idealMidi = if (isChromatic) {
+                (snappedLead + voiceType.chromaticFallback).roundToInt()
+            } else {
+                walkDiatonicSteps(snappedLead, scale.pitchClasses, voiceType.diatonicStep)
+            }
 
             val segDur = (seg.endMs - seg.startMs).coerceAtLeast(1L)
-            for (c in 0 until 12) chroma[c] = 0.0
+            for (c in 0 until 12) {
+                chroma[c] = 0.0
+                bassChroma[c] = 0.0
+            }
             var validSlices = 0
 
             for (frac in sampleFracs) {
@@ -324,8 +510,12 @@ object VocalHarmonyEngine {
                 val rms = sqrt(energySq / winSize)
                 if (rms < 0.011) continue
 
-                for (c in 0 until 12) subChroma[c] = 0.0
+                for (c in 0 until 12) {
+                    subChroma[c] = 0.0
+                    subBass[c] = 0.0
+                }
                 for (mIdx in midiNotes.indices) {
+                    val midi = midiNotes[mIdx]
                     val c = coeffs[mIdx]
                     var s1 = 0.0
                     var s2 = 0.0
@@ -334,42 +524,76 @@ object VocalHarmonyEngine {
                         s2 = s1
                         s1 = s0
                     }
-                    val pwr = (s1 * s1 + s2 * s2 - c * s1 * s2).coerceAtLeast(0.0)
-                    subChroma[midiNotes[mIdx] % 12] += sqrt(pwr)
+                    val mag = sqrt((s1 * s1 + s2 * s2 - c * s1 * s2).coerceAtLeast(0.0))
+                    val pc = midi % 12
+                    subChroma[pc] += mag
+                    if (midi <= 52) subBass[pc] += mag
                 }
                 val subMax = subChroma.maxOrNull()?.coerceAtLeast(1e-6) ?: 1e-6
-                for (c in 0 until 12) chroma[c] += subChroma[c] / subMax
+                val subBassMax = subBass.maxOrNull()?.coerceAtLeast(1e-6) ?: 1e-6
+                for (c in 0 until 12) {
+                    chroma[c] += subChroma[c] / subMax
+                    bassChroma[c] += subBass[c] / subBassMax
+                }
                 validSlices++
             }
 
-            if (validSlices == 0) {
+            if (validSlices == 0 && !hasPrevChroma) {
                 out[seg.id] = baseShifts[seg.id] ?: (idealMidi - seg.detectedMidi).coerceIn(-12f, 12f)
                 prevHarmMidi = idealMidi.toFloat()
                 continue
             }
 
-            val cMax = chroma.maxOrNull()?.coerceAtLeast(1e-6) ?: 1e-6
-            for (c in 0 until 12) chroma[c] /= cMax
-
-            // Keep octave doubles strictly locked to the octave (±7 diatonic steps) so they never clash as 7ths/9ths;
-            // allow neighboring diatonic steps only for 3rd/5th harmony voices.
-            val candidates = when (voiceType) {
-                HarmonyVoiceType.HIGH_OCTAVE, HarmonyVoiceType.LOW_OCTAVE -> listOf(
-                    voiceType.diatonicStep to 1.0
-                )
-                else -> listOf(
-                    voiceType.diatonicStep to 1.0,
-                    (voiceType.diatonicStep + if (voiceType.isHigh) 1 else -1) to 0.72,
-                    (voiceType.diatonicStep + if (voiceType.isHigh) -1 else 1) to 0.72
-                )
+            if (validSlices > 0) {
+                val cMax = chroma.maxOrNull()?.coerceAtLeast(1e-6) ?: 1e-6
+                val bMax = bassChroma.maxOrNull()?.coerceAtLeast(1e-6) ?: 1e-6
+                for (c in 0 until 12) {
+                    val cur = chroma[c] / cMax
+                    chroma[c] = if (hasPrevChroma) cur * 0.85 + prevChroma[c] * 0.15 else cur
+                    prevChroma[c] = chroma[c]
+                    bassChroma[c] /= bMax
+                }
+                hasPrevChroma = true
+            } else {
+                for (c in 0 until 12) chroma[c] = prevChroma[c]
             }
+
+            val triad = fitBestTriadChord(chroma, bassChroma, scale)
+            val chordPcs = setOf(
+                triad.rootPc,
+                (triad.rootPc + if (triad.isMinor) 3 else 4) % 12,
+                (triad.rootPc + 7) % 12
+            )
+
+            // Keep octave doubles strictly locked to the octave; allow chord-tone adaptation for 3rd/5th voices
+            val candidateMidis: List<Pair<Int, Double>> = when (voiceType) {
+                HarmonyVoiceType.HIGH_OCTAVE, HarmonyVoiceType.LOW_OCTAVE -> listOf(
+                    idealMidi to 1.0
+                )
+                else -> if (isChromatic) {
+                    val base = voiceType.chromaticFallback.roundToInt()
+                    val deltas = if (voiceType.isHigh) listOf(-1, 0, 1, 2, -2) else listOf(1, 0, -1, -2, 2)
+                    deltas.mapNotNull { d ->
+                        val stepSemi = base + d
+                        if (stepSemi == 0 || (voiceType.isHigh && stepSemi < 0) || (!voiceType.isHigh && stepSemi > 0)) null
+                        else (snappedLead + stepSemi) to (1.0 - abs(d) * 0.14)
+                    }
+                } else {
+                    listOf(
+                        walkDiatonicSteps(snappedLead, scale.pitchClasses, voiceType.diatonicStep) to 1.0,
+                        walkDiatonicSteps(snappedLead, scale.pitchClasses, voiceType.diatonicStep + if (voiceType.isHigh) 1 else -1) to 0.76,
+                        walkDiatonicSteps(snappedLead, scale.pitchClasses, voiceType.diatonicStep + if (voiceType.isHigh) -1 else 1) to 0.76
+                    )
+                }
+            }
+
             var bestMidi = idealMidi
             var bestScore = -1e9
-            for ((step, basePref) in candidates) {
-                if (step == 0) continue
-                val candMidi = walkDiatonicSteps(snappedLead, scale.pitchClasses, step)
+            for ((candMidi, basePref) in candidateMidis) {
                 val pc = ((candMidi % 12) + 12) % 12
                 val chordFit = chroma[pc]
+                val isTriadTone = pc in chordPcs
+                val triadBonus = if (isTriadTone) 0.90 else -0.45
                 val leadDist = abs(candMidi - snappedLead)
                 val intervalMod12 = leadDist % 12
                 val clashPenalty = when {
@@ -385,7 +609,7 @@ object VocalHarmonyEngine {
                 }
                 val lowMudPenalty = if (candMidi < 46 && voiceType != HarmonyVoiceType.LOW_OCTAVE) 0.35 else 0.0
                 val leapPenalty = prevHarmMidi?.let { min(0.45, abs(candMidi - it) * 0.042) } ?: 0.0
-                val score = chordFit * 1.05 + basePref * 0.46 + consonanceBonus - clashPenalty - lowMudPenalty - leapPenalty
+                val score = chordFit * 0.92 + triadBonus + basePref * 0.44 + consonanceBonus - clashPenalty - lowMudPenalty - leapPenalty
                 if (score > bestScore) {
                     bestScore = score
                     bestMidi = candMidi
@@ -414,7 +638,7 @@ object VocalHarmonyEngine {
     ): List<Map<Int, Float>> = withContext(Dispatchers.Default) {
         if (voiceTypes.isEmpty()) return@withContext emptyList()
         val individual = voiceTypes.map { vt ->
-            if (useChordSmart && karaokeStereo != null && scale != PitchScalePreset.CHROMATIC) {
+            if (useChordSmart && karaokeStereo != null) {
                 generateChordAwareHarmonyShifts(
                     leadSegments = leadSegments,
                     scale = scale,

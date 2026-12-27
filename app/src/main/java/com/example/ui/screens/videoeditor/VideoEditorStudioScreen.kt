@@ -18,7 +18,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -411,6 +414,22 @@ fun VideoEditorStudioScreen(
         }
     }
 
+    // Keep preview monitor & clip toolbar synced with the clip under the playhead during manual scrubbing
+    LaunchedEffect(playheadMs, state.clips, isPlaying) {
+        if (!isPlaying && state.clips.size > 1) {
+            var acc = 0L
+            for (i in state.clips.indices) {
+                acc += state.clips[i].activeDurationMs
+                if (playheadMs < acc || i == state.clips.lastIndex) {
+                    if (state.selectedClipIdx != i) {
+                        state = state.copy(selectedClipIdx = i)
+                    }
+                    break
+                }
+            }
+        }
+    }
+
     fun splitActiveClipAtPlayhead() {
         val c = state.activeClip ?: return
         var clipStartOnTimeline = 0L
@@ -700,6 +719,29 @@ fun VideoEditorStudioScreen(
                 .fillMaxWidth()
                 .then(if (isDrawerExpanded) Modifier.height(166.dp) else Modifier.weight(1f))
                 .background(CapCutPalette.CanvasBg)
+                .pointerInput(state.selectedClipIdx, state.clips.isNotEmpty()) {
+                    awaitEachGesture {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.size >= 2) {
+                                val zoomFactor = event.calculateZoom()
+                                if (kotlin.math.abs(zoomFactor - 1f) > 0.015f) {
+                                    val idx = state.selectedClipIdx
+                                    val cur = state.clips.getOrNull(idx)
+                                    if (cur != null) {
+                                        val nextZoom = (cur.cropZoom * zoomFactor).coerceIn(1f, 2.5f)
+                                        val list = state.clips.toMutableList()
+                                        list[idx] = cur.copy(cropZoom = nextZoom)
+                                        state = state.copy(clips = list)
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                }
+                            } else if (event.changes.none { it.pressed }) {
+                                break
+                            }
+                        }
+                    }
+                }
                 .clickable(enabled = isClipSelectedMode) { isClipSelectedMode = false },
             contentAlignment = Alignment.Center
         ) {
@@ -793,6 +835,37 @@ fun VideoEditorStudioScreen(
                         fontWeight = FontWeight.Black,
                         color = Color.White.copy(alpha = 0.72f),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                    )
+                }
+            }
+            if (active != null && (active.cropZoom > 1.02f || active.rotationDeg != 0)) {
+                Surface(
+                    onClick = {
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) {
+                                list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(cropZoom = 1f, rotationDeg = 0)
+                            }
+                            st.copy(clips = list)
+                        }
+                        onShowMessage("Zoom & rotasi klip direset (1× / 0°).")
+                    },
+                    color = Color.Black.copy(alpha = 0.68f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 8.dp)
+                        .minimumInteractiveComponentSize()
+                        .border(0.75.dp, CapCutPalette.Accent.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                        .testTag("ve_preview_reset_transform_btn")
+                ) {
+                    Text(
+                        text = "${String.format(Locale.US, "%.2f", active.cropZoom)}×${if (active.rotationDeg != 0) " • ${active.rotationDeg}°" else ""} ↺",
+                        color = CapCutPalette.Accent,
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -956,12 +1029,15 @@ fun VideoEditorStudioScreen(
             isClipSelectedMode = isClipSelectedMode,
             timelineScrollState = timelineScrollState,
             dpPerSec = effectiveDpPerSec,
-            zoomLabel = if (timelineZoomLevel == 1.0f) "1×" else "${timelineZoomLevel}×",
+            zoomLabel = String.format(Locale.US, "%.1f×", timelineZoomLevel).replace(".0×", "×"),
             onCycleZoom = {
                 val levels = listOf(0.7f, 1.0f, 1.5f, 2.0f)
                 val next = levels[(levels.indexOfFirst { kotlin.math.abs(it - timelineZoomLevel) < 0.08f } + 1) % levels.size]
                 timelineZoomLevel = next
                 onShowMessage("Zoom timeline: ${next}×")
+            },
+            onPinchZoomScale = { factor ->
+                timelineZoomLevel = (timelineZoomLevel * factor).coerceIn(0.6f, 2.5f)
             },
             onSelectClip = { idx ->
                 isPlaying = false
@@ -1013,6 +1089,13 @@ fun VideoEditorStudioScreen(
                 pushState { it.copy(overlayCount = it.overlayCount + 1) }
                 onShowMessage("Layer overlay ditambahkan (${state.overlayCount + 1}).")
             },
+            onClearOverlay = {
+                if (state.overlayCount > 0) {
+                    val nextCount = (state.overlayCount - 1).coerceAtLeast(0)
+                    pushState { it.copy(overlayCount = nextCount) }
+                    onShowMessage(if (nextCount == 0) "Semua layer overlay dihapus." else "Overlay dikurangi ($nextCount tersisa).")
+                }
+            },
             onJumpToAudio = {
                 isClipSelectedMode = false
                 activeSection = VideoStudioSection.AUDIO
@@ -1057,15 +1140,27 @@ fun VideoEditorStudioScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = if (isClipSelectedMode && state.activeClip != null) "Edit Klip • ${state.activeClip?.name}" else activeSection.fullTitle,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isClipSelectedMode && state.activeClip != null) "Edit Klip • ${state.activeClip?.name}" else activeSection.fullTitle,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (state.clips.isNotEmpty()) {
+                        val totalDurSec = state.clips.sumOf { it.activeDurationMs } / 1000.0
+                        Text(
+                            text = "${state.clips.size} klip • ${String.format(Locale.US, "%.1fd", totalDurSec)}" +
+                                if (state.overlayCount > 0) " • ${state.overlayCount} PIP" else "",
+                            color = CapCutPalette.Muted,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .width(34.dp)
@@ -1235,7 +1330,7 @@ fun VideoEditorStudioScreen(
                     onApplySfx = { sfx ->
                         scope.launch {
                             MediaEditorEngine.generateSfxWav(context, sfx).onSuccess { (uri, _) ->
-                                pushState { it.copy(audioUri = uri, audioTitle = "SFX_${sfx.label}.wav") }
+                                pushState { it.copy(audioUri = uri, audioTitle = "SFX_${sfx.label}.wav", detectedBpm = 0f, beatSyncEnabled = false) }
                                 onShowMessage("SFX '${sfx.label}' ditambahkan!")
                             }.onFailure { onShowMessage(it.message ?: "Gagal membuat SFX.") }
                         }

@@ -170,6 +170,7 @@ fun AiMusicSeparatorTab(
                     shape = CircleShape,
                     modifier = Modifier
                         .size(48.dp)
+                        .clip(CircleShape)
                         .premiumPressFx(stemPlayInteraction, CircleShape, accentGlow = MoisesPalette.Master, isDark = true)
                         .background(
                             Brush.verticalGradient(listOf(Color(0xFF56FFD4), MoisesPalette.Master, Color(0xFF00A880))),
@@ -215,6 +216,18 @@ fun AiMusicSeparatorTab(
                         accent = MoisesPalette.Gold,
                         testTag = "ai_quick_preset_${preset.name.lowercase()}",
                         onClick = { onApplyPreset(preset) }
+                    )
+                }
+                val isMixerModified = listOf(vocalsMix, drumsMix, bassMix, otherMix).any {
+                    it.muted || it.solo || kotlin.math.abs(it.gain - 1f) > 0.03f
+                } || auditionMode != "MIX"
+                if (isMixerModified) {
+                    StudioPillButton(
+                        text = "Reset",
+                        selected = false,
+                        accent = MoisesPalette.Drums,
+                        testTag = "ai_stem_quick_reset_btn",
+                        onClick = onResetMixer
                     )
                 }
             }
@@ -672,16 +685,18 @@ private fun MoisesStemTrackRow(
                         }
                     }
                     // M (Mute) circular button with 48.dp touch target
+                    val stemKey = name.lowercase().replace(Regex("[^a-z0-9]+"), "_")
                     val muteInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(30.dp)
-                            .premiumPressFx(muteInteraction, CircleShape, accentGlow = if (mix.muted) AiStudioColors.Red else null, isDark = true)
                             .clip(CircleShape)
+                            .premiumPressFx(muteInteraction, CircleShape, accentGlow = if (mix.muted) AiStudioColors.Red else null, isDark = true)
                             .background(if (mix.muted) AiStudioColors.Red else Color.White.copy(alpha = 0.08f))
                             .border(0.75.dp, if (mix.muted) Color.White.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.14f), CircleShape)
-                            .clickable(interactionSource = muteInteraction, indication = null) { onChange(mix.copy(muted = !mix.muted)) },
+                            .clickable(interactionSource = muteInteraction, indication = null) { onChange(mix.copy(muted = !mix.muted)) }
+                            .testTag("ai_stem_mute_$stemKey"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -697,11 +712,12 @@ private fun MoisesStemTrackRow(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(30.dp)
-                            .premiumPressFx(soloInteraction, CircleShape, accentGlow = if (mix.solo) MoisesPalette.Drums else null, isDark = true)
                             .clip(CircleShape)
+                            .premiumPressFx(soloInteraction, CircleShape, accentGlow = if (mix.solo) MoisesPalette.Drums else null, isDark = true)
                             .background(if (mix.solo) MoisesPalette.Drums else Color.White.copy(alpha = 0.08f))
                             .border(0.75.dp, if (mix.solo) Color.White.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.14f), CircleShape)
-                            .clickable(interactionSource = soloInteraction, indication = null) { onChange(mix.copy(solo = !mix.solo)) },
+                            .clickable(interactionSource = soloInteraction, indication = null) { onChange(mix.copy(solo = !mix.solo)) }
+                            .testTag("ai_stem_solo_$stemKey"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -711,7 +727,10 @@ private fun MoisesStemTrackRow(
                             fontWeight = FontWeight.Black
                         )
                     }
-                    IconButton(onClick = onExport) {
+                    IconButton(
+                        onClick = onExport,
+                        modifier = Modifier.testTag("ai_stem_export_$stemKey")
+                    ) {
                         Icon(
                             Icons.Default.Download,
                             contentDescription = "Unduh stem $name",
@@ -858,6 +877,7 @@ private fun SmartMetronomeMixerRow(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
                             .premiumPressFx(countInInteraction, RoundedCornerShape(10.dp), accentGlow = if (countInEnabled) MoisesPalette.Master else null, isDark = true)
                             .border(
                                 1.dp,
