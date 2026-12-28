@@ -111,8 +111,8 @@ fun SupportUsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
-            title = "DUKUNG KAMI",
-            subtitle = "WATCH, SHARE & SUPPORT",
+            title = "Dukung Kami",
+            subtitle = "Tonton, bagikan & dukung kanal resmi",
             onBack = onBack,
             actions = {
                 IconButton(
@@ -316,7 +316,7 @@ fun SupportUsScreen(
                                     ) {
                                         Icon(Icons.Default.Subscriptions, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("SUBSCRIBE", color = Color.White, maxLines = 1)
+                                        Text("Langganan", color = Color.White, maxLines = 1)
                                     }
                                     Button(
                                         onClick = { openUrl(OFFICIAL_SUPPORT_CHANNEL_URL) },
@@ -325,7 +325,7 @@ fun SupportUsScreen(
                                     ) {
                                         Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = ext.onAccent, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("KUNJUNGI", color = ext.onAccent, maxLines = 1)
+                                        Text("Kunjungi", color = ext.onAccent, maxLines = 1)
                                     }
                                 }
 
@@ -341,7 +341,7 @@ fun SupportUsScreen(
                                 ) {
                                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("BAGIKAN CHANNEL")
+                                    Text("Bagikan Kanal")
                                 }
                             }
                         }

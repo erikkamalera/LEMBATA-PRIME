@@ -290,7 +290,6 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
             NavTab(Routes.HOME, "Beranda", "Home", Icons.Default.Home),
             NavTab(Routes.VIDEO, "Video", "Video", Icons.Default.VideoLibrary),
             NavTab(Routes.MUSIC, "Musik", "Music", Icons.Default.MusicNote),
-            NavTab(Routes.AUDIO_STUDIO, "Audio", "Audio Studio", Icons.Default.GraphicEq),
             NavTab(Routes.YOUTUBE, "YouTube", "YouTube", Icons.Default.OndemandVideo),
             NavTab(Routes.DOWNLOADS, "Unduhan", "Downloads", Icons.Default.Download)
         )
@@ -336,38 +335,75 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
         gesturesEnabled = !isFullScreenMedia,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(vertical = 16.dp)
+                ) {
                     WhaleBrandHeader(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = ext.borderSubtle)
-                    val drawerSections = listOf(
-                        "Studio Kreatif" to listOf(
-                            Triple("Editor Video", Icons.Default.ContentCut, Routes.MEDIA_EDITOR),
-                            Triple("Studio Audio", Icons.Default.GraphicEq, Routes.AUDIO_STUDIO)
-                        ),
-                        "Koleksi & Riwayat" to listOf(
-                            Triple("Koleksi Saya", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
-                            Triple("Favorit", Icons.Default.Favorite, Routes.FAVORITES),
-                            Triple("Kelola Playlist", Icons.AutoMirrored.Filled.QueueMusic, Routes.PLAYLISTS),
-                            Triple("Pencarian Universal", Icons.Default.Search, Routes.SEARCH),
-                            Triple("Baru Dibuka", Icons.Default.History, Routes.RECENT_OPENED),
-                            Triple("Baru Diunduh", Icons.Default.Download, Routes.RECENT_DOWNLOADED)
-                        ),
-                        "Alat & Penyimpanan" to listOf(
-                            Triple("Analisis Penyimpanan", Icons.Default.Storage, Routes.STORAGE),
-                            Triple("Bersihkan & Duplikat", Icons.Default.CleaningServices, Routes.CLEANUP),
-                            Triple("Pemindai Media", Icons.Default.Radar, Routes.SCANNER),
-                            Triple("Pusat Notifikasi", Icons.Default.Notifications, Routes.NOTIFICATIONS)
-                        ),
-                        "Bantuan & Pengaturan" to listOf(
-                            Triple("Pengaturan", Icons.Default.Settings, Routes.SETTINGS),
-                            Triple("Dukung Kami", Icons.Default.VolunteerActivism, Routes.SUPPORT_US),
-                            Triple("Pusat Bantuan", Icons.AutoMirrored.Filled.HelpOutline, Routes.HELP),
-                            Triple("Kirim Masukan", Icons.Default.Feedback, Routes.FEEDBACK),
-                            Triple("Pusat Privasi", Icons.Default.PrivacyTip, Routes.PRIVACY),
-                            Triple("Pusat Pembaruan", Icons.Default.SystemUpdate, Routes.UPDATES),
-                            Triple("Tentang Aplikasi", Icons.Default.Info, Routes.ABOUT)
+                    val drawerSections = if (isIndonesian) {
+                        listOf(
+                            "Studio Kreatif" to listOf(
+                                Triple("Editor Video", Icons.Default.ContentCut, Routes.MEDIA_EDITOR),
+                                Triple("Studio Audio", Icons.Default.GraphicEq, Routes.AUDIO_STUDIO)
+                            ),
+                            "Koleksi & Galeri" to listOf(
+                                Triple("Galeri Foto", Icons.Default.PhotoLibrary, Routes.GALLERY),
+                                Triple("Favorit", Icons.Default.Favorite, Routes.FAVORITES),
+                                Triple("Playlist Saya", Icons.AutoMirrored.Filled.QueueMusic, Routes.PLAYLISTS),
+                                Triple("Semua Koleksi", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
+                                Triple("Riwayat Putar", Icons.Default.History, Routes.RECENT_OPENED),
+                                Triple("Baru Diunduh", Icons.Default.Download, Routes.RECENT_DOWNLOADED)
+                            ),
+                            "Alat Perangkat" to listOf(
+                                Triple("Pindai Media", Icons.Default.Radar, Routes.SCANNER),
+                                Triple("Penyimpanan", Icons.Default.Storage, Routes.STORAGE),
+                                Triple("Bersihkan Duplikat", Icons.Default.CleaningServices, Routes.CLEANUP),
+                                Triple("Notifikasi", Icons.Default.Notifications, Routes.NOTIFICATIONS)
+                            ),
+                            "Pengaturan & Bantuan" to listOf(
+                                Triple("Pengaturan", Icons.Default.Settings, Routes.SETTINGS),
+                                Triple("Bantuan", Icons.AutoMirrored.Filled.HelpOutline, Routes.HELP),
+                                Triple("Kirim Masukan", Icons.Default.Feedback, Routes.FEEDBACK),
+                                Triple("Privasi", Icons.Default.PrivacyTip, Routes.PRIVACY),
+                                Triple("Pembaruan", Icons.Default.SystemUpdate, Routes.UPDATES),
+                                Triple("Dukung Kami", Icons.Default.VolunteerActivism, Routes.SUPPORT_US),
+                                Triple("Tentang Aplikasi", Icons.Default.Info, Routes.ABOUT)
+                            )
                         )
-                    )
+                    } else {
+                        listOf(
+                            "Creative Studio" to listOf(
+                                Triple("Video Editor", Icons.Default.ContentCut, Routes.MEDIA_EDITOR),
+                                Triple("Audio Studio", Icons.Default.GraphicEq, Routes.AUDIO_STUDIO)
+                            ),
+                            "Library & Gallery" to listOf(
+                                Triple("Photo Gallery", Icons.Default.PhotoLibrary, Routes.GALLERY),
+                                Triple("Favorites", Icons.Default.Favorite, Routes.FAVORITES),
+                                Triple("My Playlists", Icons.AutoMirrored.Filled.QueueMusic, Routes.PLAYLISTS),
+                                Triple("All Collections", Icons.Default.CollectionsBookmark, Routes.COLLECTIONS),
+                                Triple("Recent History", Icons.Default.History, Routes.RECENT_OPENED),
+                                Triple("Recent Downloads", Icons.Default.Download, Routes.RECENT_DOWNLOADED)
+                            ),
+                            "Device Tools" to listOf(
+                                Triple("Scan Media", Icons.Default.Radar, Routes.SCANNER),
+                                Triple("Storage", Icons.Default.Storage, Routes.STORAGE),
+                                Triple("Clean Duplicates", Icons.Default.CleaningServices, Routes.CLEANUP),
+                                Triple("Notifications", Icons.Default.Notifications, Routes.NOTIFICATIONS)
+                            ),
+                            "Settings & Help" to listOf(
+                                Triple("Settings", Icons.Default.Settings, Routes.SETTINGS),
+                                Triple("Help", Icons.AutoMirrored.Filled.HelpOutline, Routes.HELP),
+                                Triple("Send Feedback", Icons.Default.Feedback, Routes.FEEDBACK),
+                                Triple("Privacy", Icons.Default.PrivacyTip, Routes.PRIVACY),
+                                Triple("Updates", Icons.Default.SystemUpdate, Routes.UPDATES),
+                                Triple("Support Us", Icons.Default.VolunteerActivism, Routes.SUPPORT_US),
+                                Triple("About App", Icons.Default.Info, Routes.ABOUT)
+                            )
+                        )
+                    }
                     drawerSections.forEachIndexed { sectionIndex, (sectionTitle, items) ->
                         if (sectionIndex > 0) {
                             HorizontalDivider(
@@ -525,10 +561,10 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                             label = {
                                                 Text(
                                                     text = if (isIndonesian) tab.labelId else tab.labelEn,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     maxLines = 1,
                                                     softWrap = false,
-                                                    overflow = TextOverflow.Clip
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             },
                                             colors = NavigationBarItemDefaults.colors(

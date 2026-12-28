@@ -1080,7 +1080,7 @@ internal fun VocalRecorderPanel(
                         }
                     }
                     Text(
-                        "${distancePreset.description} Peredam derau ruangan & penyaring suara otomatis aktif. (Catatan: mikrofon HP menangkap suara dari berbagai arah; lakukan kalibrasi ruangan dan rekam di tempat tenang untuk hasil isolasi paling jernih.)",
+                        "${distancePreset.description} Peredam derau aktif otomatis. Rekam di tempat tenang untuk hasil paling jernih.",
                         color = Color.White.copy(alpha = 0.58f),
                         fontSize = 10.sp,
                         lineHeight = 13.5.sp

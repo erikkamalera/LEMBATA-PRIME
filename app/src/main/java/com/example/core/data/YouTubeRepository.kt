@@ -230,54 +230,322 @@ class YouTubeRepository {
     private val cacheTtlMs = 10 * 60 * 1000L
 
     suspend fun search(query: String, type: String = "video"): Result<List<YouTubeVideoUi>> {
-        if (!isApiKeyConfigured) {
-            return Result.failure(IllegalStateException("Mode Web YouTube aktif untuk pencarian langsung."))
-        }
-        return runCatching {
-            val response = service.search(query = query, type = type, apiKey = apiKey)
-            val baseList = response.items.mapNotNull { item ->
-                val s = item.snippet ?: return@mapNotNull null
-                val isChannel = type == "channel"
-                val id = if (isChannel) item.id?.channelId else item.id?.videoId
-                if (id.isNullOrBlank()) return@mapNotNull null
-                YouTubeVideoUi(
-                    id = id,
-                    title = s.title,
-                    channelTitle = s.channelTitle,
-                    channelId = s.channelId,
-                    thumbnailUrl = s.thumbnails?.bestUrl().orEmpty(),
-                    description = s.description,
-                    publishedAt = s.publishedAt.take(10),
-                    isChannel = isChannel
-                )
+        val cleanQuery = query.trim()
+        if (cleanQuery.isBlank()) return getTrending("ID")
+        if (isApiKeyConfigured) {
+            val apiResult = runCatching {
+                val response = service.search(query = cleanQuery, type = type, apiKey = apiKey)
+                val baseList = response.items.mapNotNull { item ->
+                    val s = item.snippet ?: return@mapNotNull null
+                    val isChannel = type == "channel"
+                    val id = if (isChannel) item.id?.channelId else item.id?.videoId
+                    if (id.isNullOrBlank()) return@mapNotNull null
+                    YouTubeVideoUi(
+                        id = id,
+                        title = s.title,
+                        channelTitle = s.channelTitle,
+                        channelId = s.channelId,
+                        thumbnailUrl = s.thumbnails?.bestUrl().orEmpty(),
+                        description = s.description,
+                        publishedAt = s.publishedAt.take(10),
+                        isChannel = isChannel
+                    )
+                }
+                if (type == "video" && baseList.isNotEmpty()) enrichVideos(baseList) else baseList
             }
-            if (type == "video" && baseList.isNotEmpty()) enrichVideos(baseList) else baseList
-        }.recoverCatching { throw mapApiError(it) }
+            if (apiResult.isSuccess && apiResult.getOrNull().orEmpty().isNotEmpty()) {
+                return apiResult
+            }
+        }
+        return searchFromWeb(cleanQuery, type)
     }
 
     suspend fun getTrending(regionCode: String = "ID"): Result<List<YouTubeVideoUi>> {
-        if (!isApiKeyConfigured) {
-            return Result.failure(IllegalStateException("Mode Web YouTube aktif untuk menjelajahi video populer."))
+        if (isApiKeyConfigured) {
+            val apiResult = runCatching {
+                val response = service.trendingVideos(regionCode = regionCode, apiKey = apiKey)
+                response.items.mapNotNull { item ->
+                    val s = item.snippet ?: return@mapNotNull null
+                    if (item.id.isBlank()) return@mapNotNull null
+                    YouTubeVideoUi(
+                        id = item.id,
+                        title = s.title,
+                        channelTitle = s.channelTitle,
+                        channelId = s.channelId,
+                        thumbnailUrl = s.thumbnails?.bestUrl().orEmpty(),
+                        description = s.description,
+                        publishedAt = s.publishedAt.take(10),
+                        durationLabel = formatIsoDuration(item.contentDetails?.duration),
+                        viewCountLabel = formatCompactCount(item.statistics?.viewCount),
+                        isChannel = false
+                    )
+                }
+            }
+            if (apiResult.isSuccess && apiResult.getOrNull().orEmpty().isNotEmpty()) {
+                return apiResult
+            }
         }
-        return runCatching {
-            val response = service.trendingVideos(regionCode = regionCode, apiKey = apiKey)
-            response.items.mapNotNull { item ->
-                val s = item.snippet ?: return@mapNotNull null
-                if (item.id.isBlank()) return@mapNotNull null
+        return fetchHomeFeedFromWeb(regionCode)
+    }
+
+    /**
+     * Fetches real YouTube Home / Trending videos directly from public YouTube web pages
+     * (ytInitialData) without requiring a Data API key.
+     */
+    suspend fun fetchHomeFeedFromWeb(regionCode: String = "ID"): Result<List<YouTubeVideoUi>> =
+        withContext(Dispatchers.IO) {
+            val candidates = listOf(
+                "https://www.youtube.com/feed/trending?gl=$regionCode&hl=id",
+                "https://www.youtube.com/?gl=$regionCode&hl=id",
+                "https://www.youtube.com/results?search_query=populer+indonesia+terbaru&gl=$regionCode&hl=id"
+            )
+            var lastError: Throwable? = null
+            for (url in candidates) {
+                val attempt = runCatching {
+                    val html = fetchYouTubeHtml(url)
+                    val jsonStr = extractYtInitialDataJson(html)
+                        ?: throw IOException("Struktur beranda YouTube tidak terbaca.")
+                    parseYtInitialData(jsonStr, onlyChannels = false)
+                }
+                val list = attempt.getOrNull()
+                if (!list.isNullOrEmpty()) {
+                    return@withContext Result.success(list)
+                }
+                lastError = attempt.exceptionOrNull()
+            }
+            Result.failure(
+                mapApiError(
+                    lastError ?: IOException("Gagal memuat beranda YouTube. Periksa koneksi internet Anda.")
+                )
+            )
+        }
+
+    /**
+     * Fetches real YouTube search results directly from public YouTube search HTML
+     * (ytInitialData) without requiring a Data API key.
+     */
+    suspend fun searchFromWeb(query: String, type: String = "video"): Result<List<YouTubeVideoUi>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+                val spParam = if (type == "channel") "&sp=EgIQAg%253D%253D" else "&sp=EgIQAQ%253D%253D"
+                val url = "https://www.youtube.com/results?search_query=$encoded$spParam&gl=ID&hl=id"
+                val html = fetchYouTubeHtml(url)
+                val jsonStr = extractYtInitialDataJson(html)
+                    ?: throw IOException("Hasil pencarian YouTube tidak terbaca. Coba kata kunci lain.")
+                val parsed = parseYtInitialData(jsonStr, onlyChannels = (type == "channel"))
+                if (parsed.isEmpty()) {
+                    // Fallback without strict type filter
+                    val broader = parseYtInitialData(jsonStr, onlyChannels = false)
+                    broader
+                } else {
+                    parsed
+                }
+            }.recoverCatching { throw mapApiError(it) }
+        }
+
+    private fun fetchYouTubeHtml(url: String): String {
+        val request = Request.Builder()
+            .url(url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            )
+            .header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Cookie", "CONSENT=YES+cb.20230531-04-p0.id+FX+908")
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Server YouTube merespons HTTP ${response.code}.")
+            }
+            val body = response.body?.string().orEmpty()
+            if (body.isBlank()) throw IOException("Halaman YouTube kosong.")
+            return body
+        }
+    }
+
+    internal fun extractYtInitialDataJson(html: String): String? {
+        val markers = listOf(
+            "var ytInitialData = ",
+            "window[\"ytInitialData\"] = ",
+            "window['ytInitialData'] = ",
+            "ytInitialData = "
+        )
+        for (marker in markers) {
+            val idx = html.indexOf(marker)
+            if (idx < 0) continue
+            val start = html.indexOf('{', idx + marker.length)
+            if (start < 0) continue
+            val extracted = extractBalancedJsonObject(html, start)
+            if (extracted != null) return extracted
+        }
+        return null
+    }
+
+    private fun extractBalancedJsonObject(src: String, startIdx: Int): String? {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in startIdx until src.length) {
+            val c = src[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (c == '\\') {
+                    escaped = true
+                } else if (c == '"') {
+                    inString = false
+                }
+            } else {
+                when (c) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) {
+                            return src.substring(startIdx, i + 1)
+                        }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    internal fun parseYtInitialData(jsonStr: String, onlyChannels: Boolean = false): List<YouTubeVideoUi> {
+        val root = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return emptyList()
+        val results = mutableListOf<YouTubeVideoUi>()
+        val seenIds = mutableSetOf<String>()
+
+        fun readText(node: Any?): String {
+            if (node == null) return ""
+            if (node is String) return node
+            if (node !is JSONObject) return ""
+            node.optString("simpleText").takeIf { it.isNotBlank() }?.let { return it }
+            val runs = node.optJSONArray("runs") ?: return ""
+            val sb = StringBuilder()
+            for (i in 0 until runs.length()) {
+                val r = runs.optJSONObject(i) ?: continue
+                sb.append(r.optString("text"))
+            }
+            return sb.toString().trim()
+        }
+
+        fun bestThumb(obj: JSONObject?, fallbackVideoId: String): String {
+            val thumbs = obj?.optJSONArray("thumbnails")
+            var best = ""
+            if (thumbs != null) {
+                for (i in thumbs.length() - 1 downTo 0) {
+                    val u = thumbs.optJSONObject(i)?.optString("url").orEmpty()
+                    if (u.isNotBlank()) {
+                        best = if (u.startsWith("//")) "https:$u" else u
+                        break
+                    }
+                }
+            }
+            return best.ifBlank {
+                if (fallbackVideoId.isNotBlank()) "https://i.ytimg.com/vi/$fallbackVideoId/hqdefault.jpg" else ""
+            }
+        }
+
+        fun parseVideoObj(v: JSONObject) {
+            val id = v.optString("videoId").trim()
+            if (id.length < 6 || !seenIds.add(id)) return
+            val title = readText(v.opt("title")).trim()
+            if (title.isBlank()) return
+            val channelTitle = readText(v.opt("ownerText"))
+                .ifBlank { readText(v.opt("longBylineText")) }
+                .ifBlank { readText(v.opt("shortBylineText")) }
+                .ifBlank { "YouTube" }
+            val channelId = v.optJSONObject("ownerText")
+                ?.optJSONArray("runs")?.optJSONObject(0)
+                ?.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optString("browseId").orEmpty()
+            val duration = readText(v.opt("lengthText"))
+            val views = readText(v.opt("shortViewCountText"))
+                .ifBlank { readText(v.opt("viewCountText")) }
+                .replace("x ditonton", "")
+                .replace("views", "")
+                .replace("tayangan", "")
+                .trim()
+            val published = readText(v.opt("publishedTimeText"))
+            val desc = readText(v.opt("descriptionSnippet"))
+                .ifBlank {
+                    v.optJSONArray("detailedMetadataSnippets")
+                        ?.optJSONObject(0)
+                        ?.opt("snippetText")?.let { readText(it) }.orEmpty()
+                }
+            results.add(
                 YouTubeVideoUi(
-                    id = item.id,
-                    title = s.title,
-                    channelTitle = s.channelTitle,
-                    channelId = s.channelId,
-                    thumbnailUrl = s.thumbnails?.bestUrl().orEmpty(),
-                    description = s.description,
-                    publishedAt = s.publishedAt.take(10),
-                    durationLabel = formatIsoDuration(item.contentDetails?.duration),
-                    viewCountLabel = formatCompactCount(item.statistics?.viewCount),
+                    id = id,
+                    title = title,
+                    channelTitle = channelTitle,
+                    channelId = channelId,
+                    thumbnailUrl = bestThumb(v.optJSONObject("thumbnail"), id),
+                    description = desc,
+                    publishedAt = published,
+                    durationLabel = duration,
+                    viewCountLabel = views,
                     isChannel = false
                 )
+            )
+        }
+
+        fun parseChannelObj(ch: JSONObject) {
+            val id = ch.optString("channelId").trim()
+            if (id.isBlank() || !seenIds.add(id)) return
+            val title = readText(ch.opt("title")).trim()
+            if (title.isBlank()) return
+            val subs = readText(ch.opt("subscriberCountText"))
+                .ifBlank { readText(ch.opt("videoCountText")) }
+            val desc = readText(ch.opt("descriptionSnippet"))
+            results.add(
+                YouTubeVideoUi(
+                    id = id,
+                    title = title,
+                    channelTitle = title,
+                    channelId = id,
+                    thumbnailUrl = bestThumb(ch.optJSONObject("thumbnail"), ""),
+                    description = desc,
+                    publishedAt = "",
+                    durationLabel = "",
+                    viewCountLabel = subs,
+                    isChannel = true
+                )
+            )
+        }
+
+        fun walk(node: Any?, depth: Int) {
+            if (node == null || depth > 22 || results.size >= 40) return
+            when (node) {
+                is JSONObject -> {
+                    if (onlyChannels) {
+                        node.optJSONObject("channelRenderer")?.let { parseChannelObj(it); return }
+                    } else {
+                        node.optJSONObject("videoRenderer")?.let { parseVideoObj(it); return }
+                        node.optJSONObject("compactVideoRenderer")?.let { parseVideoObj(it); return }
+                        node.optJSONObject("gridVideoRenderer")?.let { parseVideoObj(it); return }
+                        node.optJSONObject("videoWithContextRenderer")?.let { parseVideoObj(it); return }
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext() && results.size < 40) {
+                        val k = keys.next()
+                        walk(node.opt(k), depth + 1)
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until node.length()) {
+                        if (results.size >= 40) break
+                        walk(node.opt(i), depth + 1)
+                    }
+                }
             }
-        }.recoverCatching { throw mapApiError(it) }
+        }
+
+        walk(root, 0)
+        return results
     }
 
     suspend fun getChannelInfo(

@@ -91,10 +91,10 @@ fun SettingsCenterScreen(
     val context = LocalContext.current
     val ext = LocalLembataColors.current
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "PENGATURAN", subtitle = "Tampilan, Pemutaran, Penyimpanan, Privasi & Sistem", onBack = onBack)
+        LuxuryTopBar(title = "Pengaturan", subtitle = "Tampilan, bahasa, pemutaran & privasi", onBack = onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
-                SettingsCard("Appearance / Tampilan") {
+                SettingsCard("Tampilan") {
                     Text("Tema", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppThemeMode.entries.forEach { mode ->
@@ -221,16 +221,16 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @Composable
 fun HelpCenterScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     val guides = listOf(
-        "Panduan Smart Gallery" to "Gunakan tab kategori (Semua, Favorit, Screenshot, Folder, Album). Tekan lama foto untuk multi-select, atau ketuk untuk viewer fullscreen dengan pinch-to-zoom dan slideshow.",
-        "Panduan Video Player" to "Geser kiri untuk kecerahan, geser kanan untuk volume, geser horizontal untuk seek. Tersedia Picture-in-Picture, subtitle eksternal SRT/VTT, sleep timer, dan kecepatan 0.25x–4x.",
-        "Panduan Music Player" to "Mendukung pemutaran latar belakang melalui Media3 MediaSessionService, antrean, shuffle/repeat, equalizer perangkat keras, bass boost, virtualizer, dan mini player.",
-        "Panduan YouTube Center" to "Jelajahi, cari, dan tonton video YouTube langsung di dalam aplikasi melalui integrasi resmi YouTube (Data API v3 & tampilan web resmi YouTube).",
-        "Panduan Download Manager" to "Masukkan tautan HTTP/HTTPS langsung dari sumber resmi yang mengizinkan pengunduhan. Tautan YouTube tidak didukung untuk unduhan tidak resmi demi kepatuhan kebijakan.",
-        "Panduan Izin & Privasi" to "LEMBATA PRIME memproses media secara lokal di perangkat Anda. Media pribadi tidak pernah diunggah tanpa persetujuan eksplisit.",
-        "FAQ & Troubleshooting" to "Jika media baru belum tampil, buka menu Scanner lalu jalankan Pindai Cepat atau tambahkan folder melalui SAF."
+        "Galeri Foto" to "Lihat foto berdasarkan album, favorit, atau screenshot. Tekan lama foto untuk memilih banyak sekaligus, atau ketuk untuk memperbesar dan memutar slideshow.",
+        "Pemutar Video" to "Geser kiri layar untuk kecerahan, geser kanan untuk volume, dan geser mendatar untuk maju/mundur. Mendukung subtitle, putar layar kecil (PiP), dan kecepatan 0.25x–4x.",
+        "Pemutar Musik" to "Putar lagu di latar belakang, atur antrean dan pengatur waktu tidur, serta sesuaikan suara lewat equalizer dan penguat bass.",
+        "Editor Video" to "Potong klip, atur kecepatan, tambah teks, overlay, filter, efek, lalu ekspor video dari 480p hingga 4K dengan pilihan 24–60 FPS.",
+        "Studio Audio" to "Pisahkan vokal dan instrumen, rekam vokal dengan panduan 3 langkah, rapikan nada, dan buat harmoni suara otomatis.",
+        "YouTube" to "Tonton beranda YouTube, cari video atau kanal, simpan ke favorit atau daftar tonton nanti langsung dari dalam aplikasi.",
+        "Unduhan & Media Hilang" to "Unduhan YouTube dan hasil edit studio tersimpan di tab Unduhan. Jika file baru belum muncul di galeri, buka menu Pindai Media lalu tekan Pindai Cepat."
     )
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "PUSAT BANTUAN", subtitle = "Panduan Pengguna, FAQ & Troubleshooting", onBack = onBack)
+        LuxuryTopBar(title = "Pusat Bantuan", subtitle = "Panduan singkat setiap fitur", onBack = onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(guides) { (title, body) ->
                 SettingsCard(title) {
@@ -257,7 +257,7 @@ fun PrivacyCenterScreen(
 ) {
     val ext = LocalLembataColors.current
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "PUSAT PRIVASI", subtitle = "Keamanan data lokal & izin minimal", onBack = onBack)
+        LuxuryTopBar(title = "Privasi", subtitle = "Keamanan data lokal & izin minimal", onBack = onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 SettingsCard("Komitmen Privasi LEMBATA PRIME") {
@@ -289,7 +289,7 @@ fun UpdateCenterScreen(onBack: () -> Unit) {
     val ext = LocalLembataColors.current
     var checkedText by remember { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "PUSAT PEMBARUAN", subtitle = "Versi aplikasi & catatan rilis", onBack = onBack)
+        LuxuryTopBar(title = "Pembaruan", subtitle = "Versi aplikasi & catatan rilis", onBack = onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 SettingsCard("Status Versi Saat Ini") {
@@ -298,14 +298,14 @@ fun UpdateCenterScreen(onBack: () -> Unit) {
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text("LEMBATA PRIME v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-                            Text("Build Number: ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Kode Rilis: ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     checkedText?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = EmeraldGreen)
                     }
                     Button(
-                        onClick = { checkedText = "Anda menggunakan versi rilis lokal terbaru (${BuildConfig.VERSION_NAME})." },
+                        onClick = { checkedText = "Anda menggunakan versi terbaru (${BuildConfig.VERSION_NAME})." },
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Periksa Status Rilis", color = ext.onAccent) }
@@ -314,7 +314,7 @@ fun UpdateCenterScreen(onBack: () -> Unit) {
             item {
                 SettingsCard("Yang Baru (v1.0.0)") {
                     Text(
-                        "• Identitas resmi paus emas LEMBATA PRIME\n• Smart Gallery dengan pinch-to-zoom, slideshow & multi-select\n• Advanced Media3 ExoPlayer dengan gestur, subtitle & PiP\n• Premium Music Player dengan equalizer & visualisasi audio\n• YouTube Center resmi & Download Manager berbasis WorkManager\n• Smart Media Scanner, Storage Analyzer, Duplicate Finder & Pusat Pengaturan lengkap",
+                        "• Identitas visual paus emas LEMBATA PRIME\n• Galeri foto dengan zoom, tampilan slide & pilih banyak\n• Pemutar video layar penuh dengan gestur, subtitle & jendela kecil\n• Pemutar musik dengan equalizer & tampilan gelombang suara\n• Pusat YouTube, pengelola unduhan & editor video lengkap\n• Studio audio & vokal untuk rekam, campur & olah nada\n• Pindai media, cek penyimpanan & bersihkan file ganda",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -327,10 +327,10 @@ fun UpdateCenterScreen(onBack: () -> Unit) {
 fun FeedbackCenterScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val ext = LocalLembataColors.current
-    var subject by remember { mutableStateOf("Feedback LEMBATA PRIME v${BuildConfig.VERSION_NAME}") }
+    var subject by remember { mutableStateOf("Masukan LEMBATA PRIME v${BuildConfig.VERSION_NAME}") }
     var message by remember { mutableStateOf("") }
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "FEEDBACK CENTER", subtitle = "Bagikan saran atau laporan masalah", onBack = onBack)
+        LuxuryTopBar(title = "Kirim Masukan", subtitle = "Bagikan saran atau laporan masalah", onBack = onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 SettingsCard("Kirim Pesan") {
@@ -344,12 +344,12 @@ fun FeedbackCenterScreen(onBack: () -> Unit) {
                     Button(
                         onClick = {
                             if (message.isNotBlank()) {
-                                shareText(context, subject, "$message\n\n— LEMBATA PRIME v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
+                                shareText(context, subject, "$message\n\n— LEMBATA PRIME v${BuildConfig.VERSION_NAME} (Kode ${BuildConfig.VERSION_CODE})")
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Kirim / Bagikan Laporan", color = ext.onAccent) }
+                    ) { Text("Bagikan Masukan", color = ext.onAccent) }
                 }
             }
         }
@@ -363,7 +363,7 @@ fun AboutApplicationScreen(onBack: () -> Unit) {
     val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "TENTANG APLIKASI", subtitle = "Identitas resmi & lisensi", onBack = onBack)
+        LuxuryTopBar(title = "Tentang Aplikasi", subtitle = "Identitas resmi & lisensi", onBack = onBack)
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

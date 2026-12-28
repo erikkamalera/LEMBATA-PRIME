@@ -37,7 +37,7 @@ class StudioExportWorker(
 
             val videoClips = project.clips.filterNot { it.isFreezeFrame }
             if (videoClips.isEmpty()) {
-                return Result.failure(workDataOf(KEY_ERROR to "Tidak ada klip video untuk diekspor (hanya Freeze Frame)."))
+                return Result.failure(workDataOf(KEY_ERROR to "Tidak ada klip video untuk diekspor (hanya Bingkai Beku)."))
             }
 
             val report = DevicePerformanceEngine.inspect(applicationContext)

@@ -275,7 +275,7 @@ internal fun MelodyneNoteReadoutBar(
                     )
                 }
             } else {
-                Text("Pilih potongan nada di bawah untuk inspeksi MIDI, Hz & cent.", color = MelMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                Text("Ketuk potongan nada di bawah untuk melihat detail nada & ketukan.", color = MelMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val snapInt = remember { MutableInteractionSource() }

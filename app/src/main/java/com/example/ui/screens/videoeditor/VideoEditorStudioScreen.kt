@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,15 +45,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -87,6 +97,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.example.core.database.MediaItemEntity
 import com.example.media.AiMusicExportHelper
 import com.example.media.DevicePerformanceEngine
@@ -141,17 +159,24 @@ fun VideoEditorStudioScreen(
     var showFullRenderEngine by remember { mutableStateOf(false) }
     var showProjectHub by remember { mutableStateOf(initialMedia == null) }
     var showExportSheet by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameDraft by remember { mutableStateOf("") }
+    // null = hidden, "SPEED" = speed slider panel, "VOLUME" = volume slider panel
+    var activeQuickPanel by remember { mutableStateOf<String?>(null) }
+    var showInlineFullscreen by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var timelineZoomLevel by remember { mutableStateOf(1.0f) }
     var transitionPulse by remember { mutableStateOf(0f) }
     var isClipSelectedMode by remember { mutableStateOf(false) }
-    var isDrawerExpanded by remember { mutableStateOf(true) }
+    // Match CapCut Android: large pure-black preview monitor & timeline by default; tool drawer opens when a tool tab is tapped
+    var isDrawerExpanded by remember { mutableStateOf(false) }
     var savedDrafts by remember { mutableStateOf<List<StudioDraftSummary>>(emptyList()) }
     var fullEngineMode by remember { mutableStateOf(initialMode) }
     var activeSection by remember { mutableStateOf(VideoStudioSection.TIMELINE) }
     var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var customTypeface by remember { mutableStateOf<Typeface?>(null) }
     var previewThumb by remember { mutableStateOf<Bitmap?>(null) }
+    var clipThumbs by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
     var isDetectingBeat by remember { mutableStateOf(false) }
 
     LaunchedEffect(showProjectHub) {
@@ -196,16 +221,38 @@ fun VideoEditorStudioScreen(
         )
     }
 
-    // Load real preview frame for the active video/photo clip cleanly off main thread
+    // Load real preview frames for every clip in timeline cleanly off main thread (CapCut Android filmstrip parity)
     val activePreviewUri = state.activeClip?.uri
     val activePreviewIsVideo = state.activeClip?.isVideo ?: true
-    LaunchedEffect(activePreviewUri, activePreviewIsVideo) {
+    val clipUriKey = remember(state.clips) { state.clips.joinToString("|") { "${it.uri}:${it.isVideo}" } }
+    LaunchedEffect(clipUriKey) {
+        val missing = state.clips.filter { it.uri.isNotBlank() && it.uri !in clipThumbs }.distinctBy { it.uri }
+        if (missing.isEmpty()) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            missing.mapNotNull { clip ->
+                val bmp = loadPreviewThumbnail(context, Uri.parse(clip.uri), clip.isVideo)
+                if (bmp != null) clip.uri to bmp else null
+            }.toMap()
+        }
+        if (loaded.isNotEmpty()) {
+            clipThumbs = clipThumbs + loaded
+        }
+    }
+    LaunchedEffect(activePreviewUri, activePreviewIsVideo, clipThumbs) {
         if (activePreviewUri.isNullOrBlank()) {
             previewThumb = null
             return@LaunchedEffect
         }
+        val cached = clipThumbs[activePreviewUri]
+        if (cached != null && !cached.isRecycled) {
+            previewThumb = cached
+            return@LaunchedEffect
+        }
         val bmp = withContext(Dispatchers.IO) {
             loadPreviewThumbnail(context, Uri.parse(activePreviewUri), activePreviewIsVideo)
+        }
+        if (bmp != null) {
+            clipThumbs = clipThumbs + (activePreviewUri to bmp)
         }
         previewThumb = bmp
     }
@@ -445,8 +492,9 @@ fun VideoEditorStudioScreen(
             clipStartOnTimeline += state.clips.getOrNull(i)?.activeDurationMs ?: 0L
         }
         val offsetInClip = playheadMs - clipStartOnTimeline
+        val speedFactor = c.speed.coerceIn(0.25f, 4f)
         val splitPoint = if (offsetInClip in 350L..(c.activeDurationMs - 350L)) {
-            c.trimStartMs + offsetInClip
+            (c.trimStartMs + (offsetInClip * speedFactor).toLong()).coerceIn(c.trimStartMs + 350L, c.trimEndMs - 350L)
         } else {
             (c.trimStartMs + c.trimEndMs) / 2L
         }
@@ -663,7 +711,11 @@ fun VideoEditorStudioScreen(
 
     BackHandler {
         when {
+            showInlineFullscreen -> showInlineFullscreen = false
+            showRenameDialog -> showRenameDialog = false
+            activeQuickPanel != null -> activeQuickPanel = null
             showExportSheet -> showExportSheet = false
+            isDrawerExpanded -> isDrawerExpanded = false
             isClipSelectedMode -> isClipSelectedMode = false
             else -> onBack()
         }
@@ -688,6 +740,7 @@ fun VideoEditorStudioScreen(
         MaskShape.NONE -> RoundedCornerShape(8.dp)
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -711,8 +764,22 @@ fun VideoEditorStudioScreen(
             onExportClick = {
                 isPlaying = false
                 showExportSheet = true
+            },
+            onRenameProjectClick = {
+                renameDraft = state.projectName
+                showRenameDialog = true
             }
         )
+
+        // Sync added background music track during both inline and fullscreen preview playback
+        if (state.audioUri.isNotBlank()) {
+            InlineCapCutBgMusicSync(
+                uri = state.audioUri,
+                playheadMs = playheadMs,
+                isPlaying = isPlaying,
+                volume = state.audioVolume
+            )
+        }
 
         // Full-bleed Pure Black Preview Monitor (tap background to exit clip edit mode like CapCut)
         val playProgress = (playheadMs.toFloat() / totalTimelineMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
@@ -750,7 +817,10 @@ fun VideoEditorStudioScreen(
                         }
                     }
                 }
-                .clickable(enabled = isClipSelectedMode) { isClipSelectedMode = false },
+                .clickable(enabled = isClipSelectedMode || isDrawerExpanded) {
+                    isClipSelectedMode = false
+                    isDrawerExpanded = false
+                },
             contentAlignment = Alignment.Center
         ) {
             val active = state.activeClip
@@ -777,7 +847,32 @@ fun VideoEditorStudioScreen(
                 contentAlignment = Alignment.Center
             ) {
                 val thumb = previewThumb
-                if (thumb != null && !thumb.isRecycled) {
+                if (active != null && active.isVideo && active.uri.isNotBlank()) {
+                    var clipStartMs = 0L
+                    for (i in 0 until state.selectedClipIdx) {
+                        clipStartMs += state.clips.getOrNull(i)?.activeDurationMs ?: 0L
+                    }
+                    val targetClipPosMs = (active.trimStartMs + ((playheadMs - clipStartMs).coerceAtLeast(0L) * active.speed.coerceIn(0.25f, 4f)).toLong())
+                        .coerceIn(0L, active.durationMs.coerceAtLeast(0L))
+                    if (thumb != null && !thumb.isRecycled) {
+                        Image(
+                            bitmap = thumb.asImageBitmap(),
+                            contentDescription = active.name,
+                            contentScale = ContentScale.Crop,
+                            colorFilter = previewColorFilter,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    InlineCapCutExoPreview(
+                        uri = active.uri,
+                        targetPositionMs = targetClipPosMs,
+                        isPlaying = isPlaying && !showInlineFullscreen,
+                        speed = active.speed,
+                        volume = active.volume,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.08f)))
+                } else if (thumb != null && !thumb.isRecycled) {
                     Image(
                         bitmap = thumb.asImageBitmap(),
                         contentDescription = active?.name ?: "Pratinjau media",
@@ -785,7 +880,7 @@ fun VideoEditorStudioScreen(
                         colorFilter = previewColorFilter,
                         modifier = Modifier.fillMaxSize()
                     )
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.16f)))
                 }
                 Box(modifier = Modifier.fillMaxSize().background(VideoEditorCatalogs.filterTint(state.activeFilter)))
                 if (transitionPulse > 0.01f) {
@@ -834,6 +929,57 @@ fun VideoEditorStudioScreen(
                             color = AiStudioColors.Green,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                         )
+                    }
+                }
+                if (state.overlayCount > 0) {
+                    // Visible CapCut-style Picture-in-Picture mini layer frame
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(width = 48.dp, height = 34.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(CapCutPalette.OverlayTrack.copy(alpha = 0.34f))
+                            .border(1.2.dp, CapCutPalette.OverlayTrack, RoundedCornerShape(6.dp))
+                            .testTag("ve_preview_pip_badge"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (state.overlayCount > 1) "PIP ×${state.overlayCount}" else "PIP",
+                            color = Color.White,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                }
+                if (active != null && (active.speed != 1f || active.volume <= 0.05f)) {
+                    Row(
+                        modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (active.speed != 1f) {
+                            Surface(color = Color.Black.copy(alpha = 0.68f), shape = RoundedCornerShape(4.dp)) {
+                                Text(
+                                    text = "${String.format(Locale.US, "%.1f", active.speed)}×",
+                                    color = CapCutPalette.Accent,
+                                    fontSize = 8.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (active.volume <= 0.05f) {
+                            Surface(color = Color.Black.copy(alpha = 0.68f), shape = RoundedCornerShape(4.dp)) {
+                                Text(
+                                    text = "BISU",
+                                    color = CapCutPalette.Danger,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                 }
                 if (state.showWatermark) {
@@ -995,17 +1141,14 @@ fun VideoEditorStudioScreen(
             }
             IconButton(
                 onClick = {
-                    isPlaying = false
-                    onPauseMainPlayer()
-                    fullEngineMode = "TRIM_VIDEO"
-                    showFullRenderEngine = true
+                    showInlineFullscreen = true
                 },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp)
             ) {
                 Icon(
                     Icons.Default.Fullscreen,
-                    contentDescription = "Buka mesin render penuh",
-                    tint = Color.White.copy(alpha = 0.8f),
+                    contentDescription = "Perbesar pratinjau layar penuh",
+                    tint = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1099,10 +1242,7 @@ fun VideoEditorStudioScreen(
                 }
             },
             onFullscreen = {
-                isPlaying = false
-                onPauseMainPlayer()
-                fullEngineMode = "TRIM_VIDEO"
-                showFullRenderEngine = true
+                showInlineFullscreen = true
             }
         )
 
@@ -1110,6 +1250,7 @@ fun VideoEditorStudioScreen(
         CapCutMultiTrackTimeline(
             state = state,
             previewThumb = previewThumb,
+            clipThumbs = clipThumbs,
             isClipSelectedMode = isClipSelectedMode,
             timelineScrollState = timelineScrollState,
             dpPerSec = effectiveDpPerSec,
@@ -1133,8 +1274,11 @@ fun VideoEditorStudioScreen(
                 val idx = state.selectedClipIdx
                 val c = state.clips.getOrNull(idx) ?: return@CapCutMultiTrackTimeline
                 val maxDur = c.durationMs.coerceAtLeast(1000L)
-                val nextStart = (c.trimStartMs + deltaStartMs).coerceIn(0L, (c.trimEndMs - 400L).coerceAtLeast(0L))
-                val nextEnd = (c.trimEndMs + deltaEndMs).coerceIn((nextStart + 400L).coerceAtMost(maxDur), maxDur)
+                val speedFactor = c.speed.coerceIn(0.25f, 4f)
+                val scaledStartDelta = (deltaStartMs * speedFactor).toLong()
+                val scaledEndDelta = (deltaEndMs * speedFactor).toLong()
+                val nextStart = (c.trimStartMs + scaledStartDelta).coerceIn(0L, (c.trimEndMs - 400L).coerceAtLeast(0L))
+                val nextEnd = (c.trimEndMs + scaledEndDelta).coerceIn((nextStart + 400L).coerceAtMost(maxDur), maxDur)
                 if (nextStart != c.trimStartMs || nextEnd != c.trimEndMs) {
                     val list = state.clips.toMutableList()
                     list[idx] = c.copy(trimStartMs = nextStart, trimEndMs = nextEnd)
@@ -1198,78 +1342,112 @@ fun VideoEditorStudioScreen(
                 val pxPerMs = (effectiveDpPerSec * density.density) / 1000f
                 val targetPx = (textStartMs.coerceIn(0L, totalTimelineMs) * pxPerMs).toInt().coerceIn(0, timelineScrollState.maxValue)
                 scope.launch { timelineScrollState.animateScrollTo(targetPx) }
+            },
+            onToggleEnding = {
+                val next = !state.showWatermark
+                pushState { it.copy(showWatermark = next) }
+                onShowMessage(if (next) "Label akhir LEMBATA diaktifkan." else "Label akhir disembunyikan.")
             }
         )
 
-        // Contextual Rounded Tool Drawer (collapsible for wide canvas editing)
+        // Contextual Rounded Tool Drawer (slim handle when collapsed so CapCut preview monitor dominates)
         Column(
             modifier = Modifier
-                .then(if (isDrawerExpanded) Modifier.weight(1f) else Modifier.height(44.dp))
+                .then(if (isDrawerExpanded) Modifier.weight(1f) else Modifier.height(28.dp))
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                .background(CapCutPalette.Surface)
+                .clip(RoundedCornerShape(topStart = if (isDrawerExpanded) 18.dp else 10.dp, topEnd = if (isDrawerExpanded) 18.dp else 10.dp))
+                .background(if (isDrawerExpanded) CapCutPalette.Surface else CapCutPalette.Bg)
                 .border(
-                    width = 0.8.dp,
-                    color = CapCutPalette.Hairline,
+                    width = if (isDrawerExpanded) 0.8.dp else 0.dp,
+                    color = if (isDrawerExpanded) CapCutPalette.Hairline else Color.Transparent,
                     shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
                 )
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .clickable { isDrawerExpanded = !isDrawerExpanded }
-                    .padding(horizontal = 14.dp, vertical = 5.dp)
-                    .testTag("ve_drawer_toggle_btn"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isClipSelectedMode && state.activeClip != null) "Edit Klip • ${state.activeClip?.name}" else activeSection.fullTitle,
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (state.clips.isNotEmpty()) {
-                        val totalDurSec = state.clips.sumOf { it.activeDurationMs } / 1000.0
+            if (!isDrawerExpanded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable { isDrawerExpanded = true }
+                        .testTag("ve_drawer_toggle_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(32.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color.White.copy(alpha = 0.28f))
+                        )
                         Text(
-                            text = "${state.clips.size} klip • ${String.format(Locale.US, "%.1fd", totalDurSec)}" +
-                                if (state.overlayCount > 0) " • ${state.overlayCount} PIP" else "",
+                            text = "Panel ${activeSection.shortLabel}",
                             color = CapCutPalette.Muted,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .width(34.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White.copy(alpha = 0.25f))
-                )
+            } else {
                 Row(
-                    modifier = Modifier.weight(0.55f),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clickable { isDrawerExpanded = false }
+                        .padding(horizontal = 14.dp, vertical = 5.dp)
+                        .testTag("ve_drawer_toggle_btn"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "${activeSection.number}/09",
-                        color = CapCutPalette.Accent,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isClipSelectedMode && state.activeClip != null) "Edit Klip • ${state.activeClip?.name}" else activeSection.fullTitle,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (state.clips.isNotEmpty()) {
+                            val totalDurSec = state.clips.sumOf { it.activeDurationMs } / 1000.0
+                            Text(
+                                text = "${state.clips.size} klip • ${String.format(Locale.US, "%.1fd", totalDurSec)}" +
+                                    if (state.overlayCount > 0) " • ${state.overlayCount} PIP" else "",
+                                color = CapCutPalette.Muted,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(34.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.25f))
                     )
-                    Icon(
-                        if (isDrawerExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                        contentDescription = if (isDrawerExpanded) "Tutup panel alat" else "Buka panel alat",
-                        tint = CapCutPalette.Muted,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Row(
+                        modifier = Modifier.weight(0.55f),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${activeSection.number}/09",
+                            color = CapCutPalette.Accent,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Tutup panel alat",
+                            tint = CapCutPalette.Muted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
             if (isDrawerExpanded) {
@@ -1514,43 +1692,73 @@ fun VideoEditorStudioScreen(
             }
         }
 
+        // Docked CapCut-style quick slider panels for Speed & Volume
+        val quickClip = state.activeClip
+        if (quickClip != null && isClipSelectedMode && activeQuickPanel == "SPEED") {
+            CapCutSpeedQuickPanel(
+                clip = quickClip,
+                onChangeSpeed = { nextSpeed ->
+                    val list = state.clips.toMutableList()
+                    if (state.selectedClipIdx in list.indices) {
+                        list[state.selectedClipIdx] = list[state.selectedClipIdx].copy(speed = nextSpeed)
+                        state = state.copy(clips = list)
+                    }
+                },
+                onDone = { activeQuickPanel = null }
+            )
+        } else if (quickClip != null && isClipSelectedMode && activeQuickPanel == "VOLUME") {
+            CapCutVolumeQuickPanel(
+                clip = quickClip,
+                onChangeVolume = { nextVol ->
+                    val list = state.clips.toMutableList()
+                    if (state.selectedClipIdx in list.indices) {
+                        list[state.selectedClipIdx] = list[state.selectedClipIdx].copy(volume = nextVol)
+                        state = state.copy(clips = list)
+                    }
+                },
+                onDone = { activeQuickPanel = null }
+            )
+        }
+
         // Dual-mode Sticky CapCut Bottom Toolbar (Top-level <-> Contextual Clip Actions)
         CapCutBottomToolbar(
             activeSection = activeSection,
             isClipSelectedMode = isClipSelectedMode,
             hasActiveClip = state.activeClip != null,
+            activeClip = state.activeClip,
+            ratioLabel = state.ratio.label,
             onSelectSection = { sec ->
-                activeSection = sec
-                isDrawerExpanded = true
+                activeQuickPanel = null
+                if (sec == VideoStudioSection.TIMELINE && state.clips.isNotEmpty() && !isDrawerExpanded) {
+                    activeSection = sec
+                    isClipSelectedMode = true
+                } else {
+                    activeSection = sec
+                    isDrawerExpanded = true
+                }
             },
-            onExitClipMode = { isClipSelectedMode = false },
+            onQuickOverlay = {
+                pushState { it.copy(overlayCount = it.overlayCount + 1) }
+                onShowMessage("Layer Overlay / PIP ditambahkan (${state.overlayCount + 1}).")
+            },
+            onCycleRatio = {
+                val ratios = EditorAspectRatio.entries
+                val next = ratios[(ratios.indexOf(state.ratio) + 1) % ratios.size]
+                pushState { it.copy(ratio = next) }
+                onShowMessage("Rasio kanvas: ${next.label}")
+            },
+            onExitClipMode = {
+                activeQuickPanel = null
+                isClipSelectedMode = false
+            },
             onClipAction = { action ->
                 when (action) {
                     CapCutClipAction.SPLIT -> splitActiveClipAtPlayhead()
                     CapCutClipAction.SPEED -> {
-                        val speeds = listOf(0.5f, 1.0f, 1.5f, 2.0f)
-                        val cur = state.activeClip?.speed ?: 1f
-                        val next = speeds[(speeds.indexOfFirst { kotlin.math.abs(it - cur) < 0.05f } + 1) % speeds.size]
-                        pushState { st ->
-                            val list = st.clips.toMutableList()
-                            if (st.selectedClipIdx in list.indices) list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(speed = next)
-                            st.copy(clips = list)
-                        }
-                        onShowMessage("Kecepatan klip: ${next}×")
+                        activeQuickPanel = if (activeQuickPanel == "SPEED") null else "SPEED"
                     }
                     CapCutClipAction.VOLUME -> {
-                        val cur = state.activeClip?.volume ?: 1f
-                        val next = when {
-                            cur <= 0.05f -> 0.5f
-                            cur <= 0.6f -> 1.0f
-                            else -> 0f
-                        }
-                        pushState { st ->
-                            val list = st.clips.toMutableList()
-                            if (st.selectedClipIdx in list.indices) list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(volume = next)
-                            st.copy(clips = list)
-                        }
-                        onShowMessage("Volume klip: ${(next * 100).toInt()}%")
+                        activeQuickPanel = if (activeQuickPanel == "VOLUME") null else "VOLUME"
                     }
                     CapCutClipAction.ANIMATION -> {
                         isClipSelectedMode = false
@@ -1560,6 +1768,36 @@ fun VideoEditorStudioScreen(
                     CapCutClipAction.DELETE -> deleteActiveClip()
                     CapCutClipAction.DUPLICATE -> duplicateActiveClip()
                     CapCutClipAction.REPLACE -> replaceMediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    CapCutClipAction.MOVE_LEFT -> {
+                        val idx = state.selectedClipIdx
+                        if (idx > 0 && idx < state.clips.size) {
+                            pushState { st ->
+                                val list = st.clips.toMutableList()
+                                val tmp = list[idx - 1]
+                                list[idx - 1] = list[idx]
+                                list[idx] = tmp
+                                st.copy(clips = list, selectedClipIdx = idx - 1)
+                            }
+                            onShowMessage("Klip digeser ke kiri.")
+                        } else {
+                            onShowMessage("Klip sudah berada di posisi paling awal.")
+                        }
+                    }
+                    CapCutClipAction.MOVE_RIGHT -> {
+                        val idx = state.selectedClipIdx
+                        if (idx >= 0 && idx < state.clips.lastIndex) {
+                            pushState { st ->
+                                val list = st.clips.toMutableList()
+                                val tmp = list[idx + 1]
+                                list[idx + 1] = list[idx]
+                                list[idx] = tmp
+                                st.copy(clips = list, selectedClipIdx = idx + 1)
+                            }
+                            onShowMessage("Klip digeser ke kanan.")
+                        } else {
+                            onShowMessage("Klip sudah berada di posisi paling akhir.")
+                        }
+                    }
                     CapCutClipAction.ROTATE -> {
                         pushState { st ->
                             val list = st.clips.toMutableList()
@@ -1674,6 +1912,283 @@ fun VideoEditorStudioScreen(
             }
         )
     }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            containerColor = CapCutPalette.Surface,
+            titleContentColor = Color.White,
+            title = { Text("Ubah Nama Proyek", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it.take(40) },
+                    label = { Text("Nama proyek", color = CapCutPalette.Muted) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = CapCutPalette.Accent,
+                        focusedBorderColor = CapCutPalette.Accent,
+                        unfocusedBorderColor = CapCutPalette.Hairline
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("ve_rename_project_input")
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cleaned = renameDraft.trim()
+                        if (cleaned.isNotEmpty()) {
+                            pushState { it.copy(projectName = cleaned) }
+                            onShowMessage("Nama proyek diperbarui: $cleaned")
+                        }
+                        showRenameDialog = false
+                    }
+                ) {
+                    Text("Simpan", color = CapCutPalette.Accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text("Batal", color = CapCutPalette.Muted)
+                }
+            },
+            modifier = Modifier.testTag("ve_rename_project_dialog")
+        )
+    }
+
+    if (showInlineFullscreen) {
+        val fsActive = state.activeClip
+        val fsThumb = previewThumb
+        val fsProgress = (playheadMs.toFloat() / totalTimelineMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        val keyframeZoom = if (state.keyframeZoomEnd > 1.01f) {
+            state.keyframeZoomStart + (state.keyframeZoomEnd - state.keyframeZoomStart) * fsProgress
+        } else 1f
+        val activeOverlayText = state.texts.firstOrNull { playheadMs in it.startMs..it.endMs } ?: state.texts.lastOrNull()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .statusBarsPadding()
+                .testTag("ve_inline_fullscreen_overlay")
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 56.dp, bottom = 92.dp, start = 12.dp, end = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .aspectRatio(previewRatio, matchHeightConstraintsFirst = true)
+                        .clip(activeMaskShape)
+                        .background(Color(0xFF101218))
+                        .graphicsLayer {
+                            if (fsActive != null) {
+                                alpha = fsActive.opacity.coerceIn(0.15f, 1f)
+                                rotationZ = fsActive.rotationDeg.toFloat()
+                                val combinedZoom = fsActive.cropZoom * keyframeZoom
+                                scaleX = combinedZoom * (if (fsActive.flipH) -1f else 1f)
+                                scaleY = combinedZoom * (if (fsActive.flipV) -1f else 1f)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (fsActive != null && fsActive.isVideo && fsActive.uri.isNotBlank()) {
+                        var fsClipStartMs = 0L
+                        for (i in 0 until state.selectedClipIdx) {
+                            fsClipStartMs += state.clips.getOrNull(i)?.activeDurationMs ?: 0L
+                        }
+                        val fsTargetClipPosMs = (fsActive.trimStartMs + ((playheadMs - fsClipStartMs).coerceAtLeast(0L) * fsActive.speed.coerceIn(0.25f, 4f)).toLong())
+                            .coerceIn(0L, fsActive.durationMs.coerceAtLeast(0L))
+                        if (fsThumb != null && !fsThumb.isRecycled) {
+                            Image(
+                                bitmap = fsThumb.asImageBitmap(),
+                                contentDescription = fsActive.name,
+                                contentScale = ContentScale.Crop,
+                                colorFilter = previewColorFilter,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        InlineCapCutExoPreview(
+                            uri = fsActive.uri,
+                            targetPositionMs = fsTargetClipPosMs,
+                            isPlaying = isPlaying,
+                            speed = fsActive.speed,
+                            volume = fsActive.volume,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (fsThumb != null && !fsThumb.isRecycled) {
+                        Image(
+                            bitmap = fsThumb.asImageBitmap(),
+                            contentDescription = fsActive?.name ?: "Pratinjau penuh",
+                            contentScale = ContentScale.Crop,
+                            colorFilter = previewColorFilter,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxSize().background(VideoEditorCatalogs.filterTint(state.activeFilter)))
+                    activeOverlayText?.let { latestText ->
+                        Text(
+                            latestText.text,
+                            color = if (latestText.karaokeHighlight) CapCutPalette.TextTrack else Color.White,
+                            fontFamily = customTypeface?.let { FontFamily(it) } ?: FontFamily.Default,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Black,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                    if (state.overlayCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(12.dp)
+                                .size(width = 74.dp, height = 52.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(CapCutPalette.OverlayTrack.copy(alpha = 0.34f))
+                                .border(1.5.dp, CapCutPalette.OverlayTrack, RoundedCornerShape(8.dp))
+                                .testTag("ve_fullscreen_pip_badge"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (state.overlayCount > 1) "PIP ×${state.overlayCount}" else "PIP",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+                    if (fsActive != null && (fsActive.speed != 1f || fsActive.volume <= 0.05f)) {
+                        Row(
+                            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (fsActive.speed != 1f) {
+                                Surface(color = Color.Black.copy(alpha = 0.68f), shape = RoundedCornerShape(5.dp)) {
+                                    Text(
+                                        text = "${String.format(Locale.US, "%.1f", fsActive.speed)}×",
+                                        color = CapCutPalette.Accent,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            if (fsActive.volume <= 0.05f) {
+                                Surface(color = Color.Black.copy(alpha = 0.68f), shape = RoundedCornerShape(5.dp)) {
+                                    Text(
+                                        text = "BISU",
+                                        color = CapCutPalette.Danger,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (state.showWatermark) {
+                        Text(
+                            "LEMBATA",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${state.projectName} • ${state.ratio.label}",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { showInlineFullscreen = false },
+                    modifier = Modifier.testTag("ve_inline_fullscreen_exit")
+                ) {
+                    Icon(Icons.Default.FullscreenExit, contentDescription = "Tutup layar penuh", tint = Color.White)
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Slider(
+                    value = playheadMs.toFloat().coerceIn(0f, totalTimelineMs.toFloat().coerceAtLeast(1f)),
+                    onValueChange = { nextMs ->
+                        isPlaying = false
+                        val pxPerMs = (effectiveDpPerSec * density.density) / 1000f
+                        val targetPx = (nextMs * pxPerMs).toInt().coerceIn(0, timelineScrollState.maxValue)
+                        scope.launch { timelineScrollState.scrollTo(targetPx) }
+                    },
+                    valueRange = 0f..totalTimelineMs.toFloat().coerceAtLeast(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = CapCutPalette.Accent,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                    )
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${com.example.media.formatStudioTimecode(playheadMs)} / ${com.example.media.formatStudioTimecode(totalTimelineMs)}",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    IconButton(onClick = {
+                        if (state.clips.isEmpty()) onShowMessage("Tambahkan klip media terlebih dahulu.")
+                        else isPlaying = !isPlaying
+                    }) {
+                        Icon(
+                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "Jeda" else "Putar",
+                            tint = CapCutPalette.Accent,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = { showInlineFullscreen = false },
+                        color = CapCutPalette.TrackBg,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "Tutup",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+    }
 }
 
 private fun queryDisplayName(context: android.content.Context, uri: Uri): String? = runCatching {
@@ -1719,3 +2234,147 @@ private fun loadPreviewThumbnail(context: android.content.Context, uri: Uri, isV
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
     }
 }.getOrNull()
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun InlineCapCutExoPreview(
+    uri: String,
+    targetPositionMs: Long,
+    isPlaying: Boolean,
+    speed: Float,
+    volume: Float,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var firstFrameRendered by remember(uri) { mutableStateOf(false) }
+
+    val exoPlayer = remember(context) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_OFF
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                firstFrameRendered = true
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            runCatching { exoPlayer.release() }
+        }
+    }
+
+    LaunchedEffect(uri) {
+        firstFrameRendered = false
+        runCatching {
+            exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
+            exoPlayer.prepare()
+            exoPlayer.seekTo(targetPositionMs.coerceAtLeast(0L))
+        }
+    }
+
+    LaunchedEffect(speed, volume) {
+        runCatching {
+            exoPlayer.playbackParameters = PlaybackParameters(speed.coerceIn(0.25f, 4f))
+            exoPlayer.volume = volume.coerceIn(0f, 1f)
+        }
+    }
+
+    LaunchedEffect(isPlaying) {
+        runCatching {
+            if (isPlaying && kotlin.math.abs(exoPlayer.currentPosition - targetPositionMs) > 250L) {
+                exoPlayer.seekTo(targetPositionMs.coerceAtLeast(0L))
+            }
+            exoPlayer.playWhenReady = isPlaying
+        }
+    }
+
+    // Keep paused preview frame synced when user drags the CapCut timeline
+    LaunchedEffect(targetPositionMs, isPlaying) {
+        if (!isPlaying) {
+            runCatching {
+                val cur = exoPlayer.currentPosition
+                if (kotlin.math.abs(cur - targetPositionMs) > 120L) {
+                    exoPlayer.seekTo(targetPositionMs.coerceAtLeast(0L))
+                }
+            }
+        }
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                player = exoPlayer
+            }
+        },
+        update = { view ->
+            if (view.player !== exoPlayer) {
+                view.player = exoPlayer
+            }
+        },
+        modifier = modifier.graphicsLayer {
+            alpha = if (firstFrameRendered) 1f else 0f
+        }
+    )
+}
+
+@Composable
+private fun InlineCapCutBgMusicSync(
+    uri: String,
+    playheadMs: Long,
+    isPlaying: Boolean,
+    volume: Float
+) {
+    val context = LocalContext.current
+    val musicPlayer = remember(context) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+        }
+    }
+
+    DisposableEffect(musicPlayer) {
+        onDispose {
+            runCatching { musicPlayer.release() }
+        }
+    }
+
+    LaunchedEffect(uri) {
+        runCatching {
+            musicPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
+            musicPlayer.prepare()
+            musicPlayer.seekTo(playheadMs.coerceAtLeast(0L))
+        }
+    }
+
+    LaunchedEffect(volume) {
+        runCatching {
+            musicPlayer.volume = volume.coerceIn(0f, 1f)
+        }
+    }
+
+    LaunchedEffect(isPlaying) {
+        runCatching {
+            if (isPlaying && kotlin.math.abs(musicPlayer.currentPosition - playheadMs) > 250L) {
+                musicPlayer.seekTo(playheadMs.coerceAtLeast(0L))
+            }
+            musicPlayer.playWhenReady = isPlaying
+        }
+    }
+
+    LaunchedEffect(playheadMs, isPlaying) {
+        if (!isPlaying) {
+            runCatching {
+                if (kotlin.math.abs(musicPlayer.currentPosition - playheadMs) > 200L) {
+                    musicPlayer.seekTo(playheadMs.coerceAtLeast(0L))
+                }
+            }
+        }
+    }
+}
+
+

@@ -85,7 +85,7 @@ fun ScannerScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "SMART MEDIA SCANNER", subtitle = "MediaStore & SAF Incremental Engine", onBack = onBack)
+        LuxuryTopBar(title = "Pindai Media", subtitle = "Temukan foto, video & lagu terbaru", onBack = onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Surface(
@@ -99,7 +99,7 @@ fun ScannerScreen(
                             Text("Pemindaian Cerdas", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            "Pemindaian inkremental hanya memperbarui file baru, berubah, atau dihapus agar aplikasi tetap ringan dan hemat baterai.",
+                            "Pindai Cepat hanya memeriksa file baru, berubah, atau dihapus agar tetap ringan dan hemat baterai.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -120,7 +120,7 @@ fun ScannerScreen(
                         OutlinedButton(onClick = { safPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Tambah Folder via SAF")
+                            Text("Tambah Folder Manual")
                         }
                     }
                 }
@@ -164,7 +164,7 @@ fun StorageAnalyzerScreen(
     val ext = LocalLembataColors.current
     val total = stats.totalBytes.coerceAtLeast(1L).toFloat()
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "STORAGE ANALYZER", subtitle = "Analisis ruang perangkat & media", onBack = onBack)
+        LuxuryTopBar(title = "Penyimpanan", subtitle = "Ringkasan ruang perangkat & media", onBack = onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Surface(
@@ -244,7 +244,7 @@ fun CleanupScreen(
     var pendingDelete by remember { mutableStateOf<MediaItemEntity?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "MEDIA CLEANUP", subtitle = "Penemuan duplikat & pembersih aman", onBack = onBack)
+        LuxuryTopBar(title = "Bersihkan Duplikat", subtitle = "Temukan file ganda & rapikan aman", onBack = onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Surface(
@@ -313,7 +313,7 @@ fun NotificationsScreen(
     val ext = LocalLembataColors.current
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
-            title = "NOTIFIKASI",
+            title = "Notifikasi",
             subtitle = "${notifications.count { !it.isRead }} belum dibaca",
             onBack = onBack,
             actions = {
@@ -355,7 +355,7 @@ fun RecentMediaScreen(
 ) {
     val ext = LocalLembataColors.current
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "BARU DIBUKA", subtitle = "${items.size} riwayat pemutaran", onBack = onBack)
+        LuxuryTopBar(title = "Riwayat Putar", subtitle = "${items.size} media terakhir dibuka", onBack = onBack)
         if (items.isEmpty()) {
             LuxuryEmptyState(Icons.Default.History, "Belum ada riwayat", "Media yang Anda putar atau buka akan tampil di sini.")
         } else {
@@ -399,7 +399,7 @@ fun RecentDownloadsScreen(
     }
     val ext = LocalLembataColors.current
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "UNDUHAN YOUTUBE", subtitle = "${ytItems.size} Video & Audio tersimpan", onBack = onBack)
+        LuxuryTopBar(title = "Baru Diunduh", subtitle = "${ytItems.size} video & audio YouTube tersimpan", onBack = onBack)
         if (ytItems.isEmpty()) {
             LuxuryEmptyState(Icons.Default.Download, "Belum ada unduhan YouTube", "Video dan Audio dari YouTube yang Anda pilih akan muncul di sini.")
         } else {

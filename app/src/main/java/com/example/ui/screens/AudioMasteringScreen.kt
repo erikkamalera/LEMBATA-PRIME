@@ -308,7 +308,7 @@ fun AudioMasteringScreen(
                 Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
-                            Text("METER POLES AKHIR", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                            Text("Meter Poles Akhir", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.3.sp)
                             Text(telemetry.platformBadge, color = MsCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         }
                         Surface(
@@ -439,7 +439,7 @@ fun AudioMasteringScreen(
             // 7 Pro Song Mastering Presets
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("PRESET KARAKTER LAGU", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    Text("Preset Karakter Lagu", color = MsGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp)
                     Surface(
                         onClick = { params = StudioMasteringPresets.byId(params.presetId).params },
                         color = MsCard,
@@ -486,9 +486,9 @@ fun AudioMasteringScreen(
             // Tone & Mastering EQ Rack with Live Curve
             Surface(color = MsPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("EQ & KESEIMBANGAN NADA", color = MsCyan, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    Text("EQ & Keseimbangan Nada", color = MsCyan, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp)
                     EqCurveVisualizer(
-                        title = "KURVA NADA LANGSUNG",
+                        title = "Kurva Nada Langsung",
                         accentColor = MsCyan,
                         filters = eqFilters,
                         minDb = -8f,

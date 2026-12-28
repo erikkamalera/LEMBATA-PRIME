@@ -168,16 +168,39 @@ internal fun MelodyneFullScreenOverlay(
                     .padding(horizontal = 2.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                val exitInt = remember { MutableInteractionSource() }
+                Surface(
                     onClick = onExit,
-                    modifier = Modifier.testTag("melodyne_fullscreen_exit_btn")
+                    interactionSource = exitInt,
+                    color = MelTeal.copy(alpha = 0.20f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .padding(horizontal = 3.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .premiumPressFx(exitInt, RoundedCornerShape(8.dp), accentGlow = MelTeal, isDark = true)
+                        .border(0.85.dp, MelTeal.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                        .testTag("melodyne_fullscreen_exit_btn")
                 ) {
-                    Icon(
-                        Icons.Default.FullscreenExit,
-                        contentDescription = "Keluar layar penuh piano roll",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.FullscreenExit,
+                            contentDescription = "Keluar layar penuh piano roll",
+                            tint = MelTeal,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            "Tutup",
+                            color = MelTeal,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(

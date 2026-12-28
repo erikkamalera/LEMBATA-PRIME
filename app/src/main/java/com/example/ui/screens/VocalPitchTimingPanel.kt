@@ -213,7 +213,7 @@ fun PitchBeatSyncPanel(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Icon(Icons.Default.Timer, contentDescription = null, tint = PtAccent, modifier = Modifier.size(14.dp))
-                            Text("DETEKSI OTOMATIS & RAPIKAN KETUKAN", color = PtAccent, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp)
+                            Text("Deteksi & Rapikan Ketukan", color = PtAccent, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.2.sp)
                         }
                     }
 
@@ -408,7 +408,7 @@ fun PitchBeatSyncPanel(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text("AUTO PAS", color = PtGold, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                Text("Pas Otomatis", color = PtGold, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
                             }
                         }
                     }

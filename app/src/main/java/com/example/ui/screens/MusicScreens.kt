@@ -176,20 +176,20 @@ fun MusicLibraryScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
-            title = "MUSIC PLAYER",
-            subtitle = "${tracks.size} lagu • Hi-Fi Audio & Mixing",
+            title = "Musik",
+            subtitle = "${tracks.size} lagu di perangkat",
             actions = {
                 IconButton(
                     onClick = { onOpenEditor("TRIM_AUDIO", musicState.currentTrack) },
                     modifier = Modifier.testTag("music_open_editor_button")
                 ) {
-                    Icon(Icons.Default.ContentCut, contentDescription = "Video Editor", tint = ext.goldAccent)
+                    Icon(Icons.Default.ContentCut, contentDescription = "Buka Editor Video", tint = ext.goldAccent)
                 }
                 IconButton(
                     onClick = { onOpenMixer(musicState.currentTrack) },
                     modifier = Modifier.testTag("music_open_audio_studio_button")
                 ) {
-                    Icon(Icons.Default.Tune, contentDescription = "Audio Studio", tint = ext.goldAccent)
+                    Icon(Icons.Default.Tune, contentDescription = "Buka Studio Audio", tint = ext.goldAccent)
                 }
                 Box {
                     IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("music_sort_button")) {
@@ -206,7 +206,7 @@ fun MusicLibraryScreen(
                 }
                 if (tracks.isNotEmpty()) {
                     IconButton(onClick = { onPlayQueue(tracks.shuffled(), 0); onOpenNowPlaying() }) {
-                        Icon(Icons.Default.Shuffle, contentDescription = "Shuffle all", tint = ext.goldAccent)
+                        Icon(Icons.Default.Shuffle, contentDescription = "Putar acak semua lagu", tint = ext.goldAccent)
                     }
                 }
             }

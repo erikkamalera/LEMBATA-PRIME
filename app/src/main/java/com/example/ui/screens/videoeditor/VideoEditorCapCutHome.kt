@@ -543,24 +543,28 @@ internal fun VideoEditorProjectHubScreen(
                 label = "Ubah",
                 icon = Icons.Default.ContentCut,
                 selected = true,
+                testTag = "ve_home_tab_edit",
                 onClick = onResumeActiveEditor
             )
             HubNavTab(
                 label = "Template",
                 icon = Icons.Default.GridView,
                 selected = false,
+                testTag = "ve_home_tab_templates",
                 onClick = { onOpenSection(VideoStudioSection.TEMPLATES) }
             )
             HubNavTab(
                 label = "Video AI",
                 icon = Icons.Default.AutoAwesome,
                 selected = false,
+                testTag = "ve_home_tab_ai",
                 onClick = { onOpenSection(VideoStudioSection.AI_VIDEO) }
             )
             HubNavTab(
                 label = "Hasil Jadi",
                 icon = Icons.Default.PlayArrow,
                 selected = false,
+                testTag = "ve_home_tab_export",
                 onClick = onOpenFullRenderEngine
             )
         }
@@ -572,6 +576,7 @@ private fun HubNavTab(
     label: String,
     icon: ImageVector,
     selected: Boolean,
+    testTag: String = "",
     onClick: () -> Unit
 ) {
     Column(
@@ -580,7 +585,8 @@ private fun HubNavTab(
             .widthIn(min = 68.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {

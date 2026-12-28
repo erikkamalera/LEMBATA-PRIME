@@ -377,6 +377,25 @@ class UpgradedFeaturesVerificationTest {
         assertEquals("Kolam Susu & Remix", cached[0].title)
     }
 
+    @Test
+    fun `youtube ytInitialData extractor parses nested videoRenderer search and home results`() {
+        val sampleHtml = """
+            <html><body><script>
+            var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"dQw4w9WgXcQ","title":{"runs":[{"text":"Tutorial Edit Video CapCut"}]},"ownerText":{"runs":[{"text":"Studio Kreator","navigationEndpoint":{"browseEndpoint":{"browseId":"UC123456"}}}]},"lengthText":{"simpleText":"08:12"},"shortViewCountText":{"simpleText":"120 rb x ditonton"},"publishedTimeText":{"simpleText":"2 hari yang lalu"},"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"}]}}}]}}]}}}}};
+            </script></body></html>
+        """.trimIndent()
+        val repo = com.example.core.data.YouTubeRepository()
+        val json = repo.extractYtInitialDataJson(sampleHtml)
+        assertNotNull("Expected extracted ytInitialData JSON", json)
+        val parsed = repo.parseYtInitialData(json!!, onlyChannels = false)
+        assertEquals(1, parsed.size)
+        assertEquals("dQw4w9WgXcQ", parsed[0].id)
+        assertEquals("Tutorial Edit Video CapCut", parsed[0].title)
+        assertEquals("Studio Kreator", parsed[0].channelTitle)
+        assertEquals("08:12", parsed[0].durationLabel)
+        assertEquals("120 rb", parsed[0].viewCountLabel)
+    }
+
     // 7. AI MUSIC STUDIO DSP, ANALYZER, TUNER, LYRICS & PROJECT STORE
     @Test
     fun `ai music dsp pitch shift preserves length and time stretch changes duration`() {

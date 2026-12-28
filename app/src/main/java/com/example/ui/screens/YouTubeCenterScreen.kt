@@ -108,6 +108,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -192,7 +200,8 @@ private fun buildYouTubeEmbedHtml(videoId: String): String {
         </head>
         <body>
           <iframe
-            src="https://www.youtube-nocookie.com/embed/$safeId?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=https://com.aistudio.lembataprime.xkvqwm"
+            src="https://www.youtube.com/embed/$safeId?autoplay=1&playsinline=1&rel=0&modestbranding=1"
+            referrerpolicy="strict-origin-when-cross-origin"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
             allowfullscreen>
           </iframe>
@@ -298,7 +307,7 @@ fun OfficialYouTubePlayerCard(
                                     isLoading = true
                                     loadedVideoId = video.id
                                     webViewRef?.loadDataWithBaseURL(
-                                        "https://com.aistudio.lembataprime.xkvqwm",
+                                        "https://www.youtube.com",
                                         buildYouTubeEmbedHtml(video.id),
                                         "text/html",
                                         "utf-8",
@@ -379,7 +388,7 @@ fun OfficialYouTubePlayerCard(
                                 }
                                 loadedVideoId = video.id
                                 loadDataWithBaseURL(
-                                    "https://com.aistudio.lembataprime.xkvqwm",
+                                    "https://www.youtube.com",
                                     buildYouTubeEmbedHtml(video.id),
                                     "text/html",
                                     "utf-8",
@@ -395,7 +404,7 @@ fun OfficialYouTubePlayerCard(
                                 isLoading = true
                                 hasLoadError = false
                                 web.loadDataWithBaseURL(
-                                    "https://com.aistudio.lembataprime.xkvqwm",
+                                    "https://www.youtube.com",
                                     buildYouTubeEmbedHtml(video.id),
                                     "text/html",
                                     "utf-8",
@@ -639,6 +648,7 @@ fun YouTubeCenterScreen(
     onPauseBackgroundMusic: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val ext = LocalLembataColors.current
     val homeUrl = "https://m.youtube.com/"
     var webTargetUrl by remember { mutableStateOf(homeUrl) }
@@ -647,33 +657,34 @@ fun YouTubeCenterScreen(
         (context.applicationContext as? com.example.LembataPrimeApp)?.youtubeRepository
             ?: com.example.core.data.YouTubeRepository()
     }
-    // Default directly to real YouTube Home (https://m.youtube.com/), never the Support Us channel
-    var useNativeFeed by remember { mutableStateOf(false) }
-    var feedRepoVideos by remember { mutableStateOf<List<YouTubeVideoUi>>(emptyList()) }
-    var feedLoading by remember { mutableStateOf(false) }
-    var feedError by remember { mutableStateOf<String?>(null) }
-    var feedRefreshToken by remember { mutableIntStateOf(0) }
+    // Default to native Feed & Cari (works with or without API key) with 1-tap switch to live m.youtube.com WebView
+    var useNativeFeed by remember { mutableStateOf(true) }
+    var cachedHomeVideos by remember {
+        mutableStateOf(ytRepo.loadCachedFeed(context, channelId = "HOME_GLOBAL_ID"))
+    }
+    var selectedCategory by remember { mutableStateOf("Beranda") }
     var offlineDialogVideo by remember { mutableStateOf<YouTubeVideoUi?>(null) }
 
     LaunchedEffect(Unit) {
         onPauseBackgroundMusic()
     }
 
-    LaunchedEffect(useNativeFeed, isApiKeyConfigured, feedRefreshToken, state.query) {
+    LaunchedEffect(useNativeFeed) {
         if (!useNativeFeed) return@LaunchedEffect
-        if (isApiKeyConfigured) {
-            if (state.trending.isEmpty() && state.results.isEmpty() && !state.isLoading) {
-                onRefreshTrending()
-            }
-        } else {
-            feedRepoVideos = emptyList()
-            feedLoading = false
-            feedError = null
+        if (state.trending.isEmpty() && state.results.isEmpty() && !state.isLoading) {
+            onRefreshTrending()
+        }
+    }
+
+    LaunchedEffect(state.trending) {
+        if (state.trending.isNotEmpty()) {
+            cachedHomeVideos = state.trending
+            ytRepo.saveCachedFeed(context, state.trending, channelId = "HOME_GLOBAL_ID")
         }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFF060A28))) {
-        // Slim dual-mode switcher: Beranda YouTube (Default) <-> Tren / API
+        // Slim dual-mode switcher: Feed & Cari (instant real YouTube home/search) <-> Web YouTube (m.youtube.com)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -683,28 +694,9 @@ fun YouTubeCenterScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             FilterChip(
-                selected = !useNativeFeed,
-                onClick = {
-                    useNativeFeed = false
-                    if (webTargetUrl.isBlank()) {
-                        webTargetUrl = homeUrl
-                        webNavToken++
-                    }
-                },
-                label = { Text("Beranda YouTube", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = {
-                    Icon(
-                        Icons.Default.Language,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                modifier = Modifier.weight(1f).testTag("yt_mode_webview")
-            )
-            FilterChip(
                 selected = useNativeFeed,
                 onClick = { useNativeFeed = true },
-                label = { Text("Tren / API", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = { Text("Feed & Cari", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = {
                     Icon(
                         Icons.Default.OndemandVideo,
@@ -713,6 +705,28 @@ fun YouTubeCenterScreen(
                     )
                 },
                 modifier = Modifier.weight(1f).testTag("yt_mode_native_feed")
+            )
+            FilterChip(
+                selected = !useNativeFeed,
+                onClick = {
+                    useNativeFeed = false
+                    val clean = state.query.trim()
+                    webTargetUrl = if (clean.isNotBlank()) {
+                        "https://m.youtube.com/results?search_query=${Uri.encode(clean)}"
+                    } else {
+                        homeUrl
+                    }
+                    webNavToken++
+                },
+                label = { Text("Web YouTube", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.Language,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("yt_mode_webview")
             )
         }
 
@@ -724,6 +738,7 @@ fun YouTubeCenterScreen(
                 onQueryChange = onQueryChange,
                 onSubmitSearch = { q ->
                     val clean = q.trim()
+                    onQueryChange(clean)
                     webTargetUrl = if (clean.isNotBlank()) {
                         "https://m.youtube.com/results?search_query=${Uri.encode(clean)}"
                     } else {
@@ -732,7 +747,10 @@ fun YouTubeCenterScreen(
                     webNavToken++
                 },
                 onOpenSupportUs = onOpenSupportUs,
-                onSwitchToFeed = { useNativeFeed = true },
+                onSwitchToFeed = {
+                    useNativeFeed = true
+                    if (state.query.isNotBlank()) onSearch() else if (state.trending.isEmpty()) onRefreshTrending()
+                },
                 onOpenExternal = { url ->
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 },
@@ -740,71 +758,24 @@ fun YouTubeCenterScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
         } else {
-            val activeList = if (isApiKeyConfigured) {
-                if (state.results.isNotEmpty()) state.results else state.trending
-            } else feedRepoVideos
-            val isLoadingNow = if (isApiKeyConfigured) state.isLoading else feedLoading
-            val activeError = if (isApiKeyConfigured) state.error else feedError
+            val showingSearchResults = state.query.isNotBlank() && state.results.isNotEmpty()
+            val activeList = when {
+                showingSearchResults -> state.results
+                state.trending.isNotEmpty() -> state.trending
+                state.results.isNotEmpty() -> state.results
+                else -> cachedHomeVideos
+            }
+            val isLoadingNow = state.isLoading
+            val activeError = state.error
             val favIds = remember(favorites) { favorites.map { it.videoId }.toSet() }
             val wlIds = remember(watchLater) { watchLater.map { it.videoId }.toSet() }
 
             Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (!isApiKeyConfigured) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            Icons.Default.OndemandVideo,
-                            contentDescription = null,
-                            tint = YouTubeRed,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "Beranda YouTube Lengkap Tersedia Langsung",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Gunakan tab Beranda YouTube untuk melihat halaman utama, rekomendasi, dan pencarian YouTube secara langsung tanpa kunci API.",
-                            color = Color.White.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = {
-                                    useNativeFeed = false
-                                    webTargetUrl = homeUrl
-                                    webNavToken++
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White)
-                            ) {
-                                Text("Buka Beranda", maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(homeUrl)))
-                                    }
-                                }
-                            ) {
-                                Text("App Resmi", color = ext.goldAccent, maxLines = 1)
-                            }
-                        }
-                    }
-                } else {
+                // High-contrast YouTube Search Bar with IME Search + Clear button
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -813,17 +784,67 @@ fun YouTubeCenterScreen(
                         onValueChange = onQueryChange,
                         placeholder = {
                             Text(
-                                "Cari video YouTube...",
+                                "Cari video atau channel YouTube...",
+                                color = Color.White.copy(alpha = 0.55f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
+                        trailingIcon = if (state.query.isNotBlank()) {
+                            {
+                                IconButton(
+                                    onClick = {
+                                        onQueryChange("")
+                                        selectedCategory = "Beranda"
+                                        if (state.trending.isEmpty()) onRefreshTrending()
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Hapus kata kunci",
+                                        tint = Color.White.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        } else null,
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                keyboardController?.hide()
+                                if (state.query.isNotBlank()) {
+                                    selectedCategory = "Cari"
+                                    onSearch()
+                                } else {
+                                    selectedCategory = "Beranda"
+                                    onRefreshTrending()
+                                }
+                            }
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            cursorColor = YouTubeRed,
+                            focusedBorderColor = YouTubeRed,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                            focusedContainerColor = Color(0xFF0E1442),
+                            unfocusedContainerColor = Color(0xFF0E1442)
+                        ),
                         modifier = Modifier.weight(1f).testTag("yt_feed_search_input")
                     )
                     Button(
-                        onClick = onSearch,
+                        onClick = {
+                            keyboardController?.hide()
+                            if (state.query.isNotBlank()) {
+                                selectedCategory = "Cari"
+                                onSearch()
+                            } else {
+                                selectedCategory = "Beranda"
+                                onRefreshTrending()
+                            }
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.height(50.dp).testTag("yt_feed_search_btn")
@@ -831,15 +852,72 @@ fun YouTubeCenterScreen(
                         Icon(Icons.Default.Search, contentDescription = "Cari")
                     }
                     IconButton(
-                        onClick = onRefreshTrending,
+                        onClick = {
+                            if (state.query.isNotBlank()) onSearch() else onRefreshTrending()
+                        },
                         modifier = Modifier.testTag("yt_feed_refresh_btn")
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "Muat ulang feed", tint = ext.goldAccent)
                     }
                 }
 
+                // Category chips for instant YouTube Home browsing & Video/Channel toggle
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        "Beranda" to "",
+                        "Trending" to "trending indonesia terbaru",
+                        "Musik" to "musik indonesia terbaru",
+                        "Berita" to "berita terkini indonesia",
+                        "Tutorial" to "tutorial editing video android",
+                        "Karaoke" to "karaoke lagu indonesia",
+                        "Gaming" to "gaming indonesia terbaru"
+                    ).forEach { (label, queryVal) ->
+                        val active = selectedCategory == label
+                        Surface(
+                            onClick = {
+                                keyboardController?.hide()
+                                selectedCategory = label
+                                onQueryChange(queryVal)
+                                if (queryVal.isBlank()) {
+                                    onTypeChange("video")
+                                    onRefreshTrending()
+                                } else {
+                                    onTypeChange("video")
+                                    onSearch()
+                                }
+                            },
+                            color = if (active) YouTubeRed else Color.White.copy(alpha = 0.1f),
+                            shape = RoundedCornerShape(99.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (isLoadingNow && activeList.isNotEmpty()) {
+                    LinearProgressIndicator(
+                        color = YouTubeRed,
+                        trackColor = Color.White.copy(alpha = 0.1f),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(2.5.dp)
+                    )
+                }
+
                 state.activeVideo?.let { sel ->
-                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                         OfficialYouTubePlayerCard(
                             video = sel,
                             isFavorite = sel.id in favIds,
@@ -860,7 +938,11 @@ fun YouTubeCenterScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 CircularProgressIndicator(color = YouTubeRed)
-                                Text("Memuat Beranda Feed YouTube...", color = Color.White.copy(alpha = 0.8f))
+                                Text(
+                                    if (state.query.isNotBlank()) "Mencari '${state.query}' di YouTube..."
+                                    else "Memuat Beranda YouTube...",
+                                    color = Color.White.copy(alpha = 0.85f)
+                                )
                             }
                         }
                     }
@@ -876,19 +958,30 @@ fun YouTubeCenterScreen(
                             Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
-                                    onClick = {
-                                        if (isApiKeyConfigured) onRefreshTrending() else feedRefreshToken++
-                                    },
+                                    onClick = { if (state.query.isNotBlank()) onSearch() else onRefreshTrending() },
                                     colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White)
                                 ) {
                                     Text("Coba Lagi")
                                 }
                                 OutlinedButton(onClick = {
+                                    useNativeFeed = false
+                                    val clean = state.query.trim()
+                                    webTargetUrl = if (clean.isNotBlank()) {
+                                        "https://m.youtube.com/results?search_query=${Uri.encode(clean)}"
+                                    } else homeUrl
+                                    webNavToken++
+                                }) {
+                                    Text("Web YouTube", color = ext.goldAccent)
+                                }
+                                OutlinedButton(onClick = {
                                     runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/")))
+                                        val target = if (state.query.isNotBlank()) {
+                                            "https://www.youtube.com/results?search_query=${Uri.encode(state.query.trim())}"
+                                        } else "https://www.youtube.com/"
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
                                     }
                                 }) {
-                                    Text("Buka YouTube", color = ext.goldAccent)
+                                    Text("App Resmi", color = Color.White)
                                 }
                             }
                         }
@@ -898,10 +991,10 @@ fun YouTubeCenterScreen(
                             LuxuryEmptyState(
                                 icon = Icons.Default.OndemandVideo,
                                 title = "Tidak ada video ditemukan",
-                                description = "Coba kata kunci lain atau ketuk muat ulang untuk menampilkan feed terbaru.",
+                                description = "Coba kata kunci lain, muat ulang beranda, atau buka Web YouTube langsung.",
                                 actionLabel = "Muat Ulang",
                                 onAction = {
-                                    if (isApiKeyConfigured) onRefreshTrending() else feedRefreshToken++
+                                    if (state.query.isNotBlank()) onSearch() else onRefreshTrending()
                                 }
                             )
                         }
@@ -912,6 +1005,31 @@ fun YouTubeCenterScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            if (state.query.isNotBlank() && showingSearchResults) {
+                                item(key = "yt_search_header") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Hasil pencarian: \"${state.query.trim()}\" (${activeList.size})",
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = {
+                                            onQueryChange("")
+                                            selectedCategory = "Beranda"
+                                            if (state.trending.isEmpty()) onRefreshTrending()
+                                        }) {
+                                            Text("Beranda", color = ext.goldAccent)
+                                        }
+                                    }
+                                }
+                            }
                             items(activeList, key = { it.id }) { video ->
                                 YouTubeVideoCard(
                                     video = video,
@@ -926,7 +1044,6 @@ fun YouTubeCenterScreen(
                         }
                     }
                 }
-            }
             }
         }
     }
@@ -998,24 +1115,60 @@ fun YouTubeVideoCard(
                 }
             }
             Column(modifier = Modifier.padding(12.dp)) {
-                Text(video.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (video.description.isNotBlank()) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(video.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(YouTubeRed.copy(alpha = 0.2f))
+                            .border(1.dp, YouTubeRed.copy(alpha = 0.55f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = video.channelTitle.trim().firstOrNull()?.uppercase() ?: "Y",
+                            color = YouTubeRed,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            video.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        val meta = listOfNotNull(
+                            video.channelTitle.takeIf { it.isNotBlank() },
+                            video.viewCountLabel.takeIf { it.isNotBlank() }?.let { "$it tayangan" },
+                            video.publishedAt.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
+                        if (meta.isNotBlank()) {
+                            Text(
+                                meta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (video.description.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        listOfNotNull(
-                            video.publishedAt.takeIf { it.isNotBlank() },
-                            video.viewCountLabel.takeIf { it.isNotBlank() }?.let { "$it tayangan" }
-                        ).joinToString(" • "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ext.goldAccent,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
+                        video.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                     if (showShareButton) {
                         IconButton(onClick = {
                             shareText(context, video.title, "${video.title}\nhttps://www.youtube.com/watch?v=${video.id}")

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -144,7 +145,11 @@ fun HomeDashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onOpenDrawer, modifier = Modifier.testTag("home_menu_button")) {
-                    Icon(Icons.Default.Menu, contentDescription = "Buka menu navigasi", tint = Color.White)
+                    Icon(
+                        Icons.Default.Menu,
+                        contentDescription = if (isIndonesian) "Buka menu" else "Open menu",
+                        tint = if (ext.isDark) Color.White else MaterialTheme.colorScheme.onBackground
+                    )
                 }
                 WhaleBrandHeader(modifier = Modifier.weight(1f))
                 IconButton(
@@ -265,18 +270,20 @@ fun HomeDashboardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isIndonesian) "Nikmati\nMusik, Video &\nYouTube Pro" else "Enjoy\nMusic, Video &\nYouTube Pro",
+                                text = if (isIndonesian) "Semua Media &\nStudio dalam Satu\nAplikasi" else "All Your Media &\nStudio in One\nSimple App",
                                 color = Color.White,
                                 fontSize = 20.sp,
                                 lineHeight = 24.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(4.dp))
                             Text(
-                                text = if (isIndonesian) "Dalam Satu Aplikasi Studio" else "All In One Media Studio",
+                                text = if (isIndonesian) "Putar, edit video, olah audio & tonton YouTube" else "Play, edit video, mix audio & watch YouTube",
                                 color = Color(0xFFD6E4FF),
                                 fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Box(
@@ -321,7 +328,7 @@ fun HomeDashboardScreen(
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color(0xFF0A144A), modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = if (isIndonesian) "Mulai Studio" else "Open Studio",
+                                    text = if (isIndonesian) "Buka Studio" else "Open Studio",
                                     color = Color(0xFF0A144A),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -344,10 +351,10 @@ fun HomeDashboardScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Search, contentDescription = "Cari", tint = ChampagneGold, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Search, contentDescription = if (isIndonesian) "Cari" else "Search", tint = ChampagneGold, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(7.dp))
                                 Text(
-                                    text = if (isIndonesian) "Cari media..." else "Search...",
+                                    text = if (isIndonesian) "Cari media..." else "Search media...",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFD6E4FF),
                                     maxLines = 1,
@@ -390,7 +397,7 @@ fun HomeDashboardScreen(
                     modifier = Modifier.weight(1f).testTag("home_card_youtube"),
                     icon = Icons.Default.OndemandVideo,
                     title = "YouTube",
-                    subtitle = if (isIndonesian) "Jelajahi" else "Explore",
+                    subtitle = if (isIndonesian) "Tonton & Cari" else "Watch & Search",
                     topColor = NeonYouTubeTop,
                     bottomColor = NeonYouTubeBottom,
                     onClick = { onNavigate(Routes.YOUTUBE) }
@@ -434,8 +441,12 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Studio Vokal & Video Editor Quick Banners
+        // Studio Kreatif (with clear section title so users know what both editors do)
         item {
+            SectionTitle(
+                title = if (isIndonesian) "Studio Kreatif" else "Creative Studio"
+            )
+            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -473,8 +484,8 @@ fun HomeDashboardScreen(
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Studio Audio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
-                            Text("Rekam, Nada & Harmoni", color = Color(0xFFC5B4FF), fontSize = 10.sp, maxLines = 1)
+                            Text(if (isIndonesian) "Studio Audio" else "Audio Studio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
+                            Text(if (isIndonesian) "Pisah, rekam & nada" else "Stems, voice & pitch", color = Color(0xFFC5B4FF), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -509,18 +520,18 @@ fun HomeDashboardScreen(
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Editor Video", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
-                            Text("Filter, Efek & Potong", color = Color(0xFFB5D4FF), fontSize = 10.sp, maxLines = 1)
+                            Text(if (isIndonesian) "Editor Video" else "Video Editor", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
+                            Text(if (isIndonesian) "Potong, efek & ekspor" else "Cut, effects & export", color = Color(0xFFB5D4FF), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
 
-        // Rekomendasi Untuk Anda (matching reference horizontal thumbnail cards!)
+        // Baru & Lanjutkan (local files the user recently added or paused)
         item {
             SectionHeaderRow(
-                title = if (isIndonesian) "Rekomendasi Untuk Anda" else "Recommended For You",
+                title = if (isIndonesian) "Baru & Lanjutkan" else "Recent & Continue",
                 actionText = if (isIndonesian) "Lihat Semua" else "See All",
                 onAction = { onNavigate(if (videosCount > 0) Routes.VIDEO else Routes.MUSIC) }
             )
@@ -649,7 +660,7 @@ fun HomeDashboardScreen(
                             Spacer(Modifier.height(5.dp))
                             Text(
                                 text = item.displayName,
-                                color = Color.White,
+                                color = if (ext.isDark) Color.White else MaterialTheme.colorScheme.onBackground,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
@@ -662,23 +673,22 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Playlist Pilihan (vibrant glossy tile cards matching bottom-left reference!)
+        // Koleksi & Alat (clearer name than "Playlist Pilihan" + direct Galeri Foto access)
         item {
             SectionHeaderRow(
-                title = if (isIndonesian) "Playlist Pilihan" else "Featured Collections",
-                actionText = if (isIndonesian) "Lihat Semua" else "See All",
+                title = if (isIndonesian) "Koleksi & Alat" else "Library & Tools",
+                actionText = if (isIndonesian) "Semua" else "All",
                 onAction = { onNavigate(Routes.COLLECTIONS) }
             )
             Spacer(Modifier.height(10.dp))
             val featured = listOf(
+                Triple(if (isIndonesian) "Galeri ($imagesCount)" else "Gallery ($imagesCount)", Icons.Default.PhotoLibrary, Pair(Color(0xFFFF6E9D), NeonPink) to Routes.GALLERY),
                 Triple(if (isIndonesian) "Favorit ($favoritesCount)" else "Favorites ($favoritesCount)", Icons.Default.Favorite, Pair(NeonPink, Color(0xFFAA1066)) to Routes.FAVORITES),
-                Triple(if (isIndonesian) "Playlist Saya" else "My Playlists", Icons.AutoMirrored.Filled.QueueMusic, Pair(NeonAmber, NeonOrange) to Routes.PLAYLISTS),
-                Triple(if (isIndonesian) "Koleksi Media" else "Collections", Icons.Default.CollectionsBookmark, Pair(Color(0xFF1DB8FF), Color(0xFF0A4AFF)) to Routes.COLLECTIONS),
-                Triple(if (isIndonesian) "Unduhan" else "Downloads", Icons.Default.Download, Pair(NeonMagenta, NeonPurple) to Routes.DOWNLOADS),
-                Triple(if (isIndonesian) "Pemindai" else "Scanner", Icons.Default.Radar, Pair(Color(0xFF00D9B5), Color(0xFF00789E)) to Routes.SCANNER),
+                Triple(if (isIndonesian) "Playlist" else "Playlists", Icons.AutoMirrored.Filled.QueueMusic, Pair(NeonAmber, NeonOrange) to Routes.PLAYLISTS),
+                Triple(if (isIndonesian) "Pindai" else "Scanner", Icons.Default.Radar, Pair(Color(0xFF00D9B5), Color(0xFF00789E)) to Routes.SCANNER),
                 Triple(if (isIndonesian) "Bersihkan" else "Cleanup", Icons.Default.CleaningServices, Pair(Color(0xFFFF7A45), Color(0xFFC82850)) to Routes.CLEANUP),
-                Triple(if (isIndonesian) "Dukung Kami" else "Support Us", Icons.Default.VolunteerActivism, Pair(Color(0xFFFF4F7A), Color(0xFFAD0E48)) to Routes.SUPPORT_US),
-                Triple(if (isIndonesian) "Info & Bantuan" else "Help", Icons.AutoMirrored.Filled.HelpOutline, Pair(Color(0xFF6B8AFF), Color(0xFF283799)) to Routes.HELP)
+                Triple(if (isIndonesian) "Bantuan" else "Help", Icons.AutoMirrored.Filled.HelpOutline, Pair(Color(0xFF6B8AFF), Color(0xFF283799)) to Routes.HELP),
+                Triple(if (isIndonesian) "Dukung" else "Support", Icons.Default.VolunteerActivism, Pair(Color(0xFFFF4F7A), Color(0xFFAD0E48)) to Routes.SUPPORT_US)
             )
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -695,7 +705,7 @@ fun HomeDashboardScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(88.dp)
+                                .height(84.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(Brush.linearGradient(listOf(colors.first, colors.second)))
                                 .border(0.9.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
@@ -703,7 +713,7 @@ fun HomeDashboardScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(34.dp)
+                                    .height(32.dp)
                                     .background(
                                         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.Transparent))
                                     )
@@ -712,14 +722,14 @@ fun HomeDashboardScreen(
                                 icon,
                                 contentDescription = label,
                                 tint = Color.White,
-                                modifier = Modifier.size(34.dp).align(Alignment.Center)
+                                modifier = Modifier.size(32.dp).align(Alignment.Center)
                             )
                         }
                         Spacer(Modifier.height(5.dp))
                         Text(
                             text = label,
-                            color = Color.White,
-                            fontSize = 11.sp,
+                            color = if (ext.isDark) Color.White else MaterialTheme.colorScheme.onBackground,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -974,6 +984,8 @@ private fun SectionHeaderRow(
     actionText: String,
     onAction: () -> Unit
 ) {
+    val ext = LocalLembataColors.current
+    val actionColor = if (ext.isDark) Color(0xFFB8C9F8) else MaterialTheme.colorScheme.primary
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -983,7 +995,7 @@ private fun SectionHeaderRow(
     ) {
         Text(
             text = title,
-            color = Color.White,
+            color = if (ext.isDark) Color.White else MaterialTheme.colorScheme.onBackground,
             fontSize = 16.sp,
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.weight(1f),
@@ -992,22 +1004,23 @@ private fun SectionHeaderRow(
         )
         Row(
             modifier = Modifier
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(99.dp))
                 .clickable(onClick = onAction)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = actionText,
-                color = Color(0xFFB8C9F8),
-                fontSize = 11.5.sp,
+                color = actionColor,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = actionText,
-                tint = Color(0xFFB8C9F8),
-                modifier = Modifier.size(16.dp)
+                tint = actionColor,
+                modifier = Modifier.size(18.dp)
             )
         }
     }

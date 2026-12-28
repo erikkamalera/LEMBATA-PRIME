@@ -41,6 +41,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -87,7 +88,7 @@ fun VideoEffectsTab(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Magenta) {
-            StudioSectionHeader("5. Efek Visual & Kategori", accent = AiStudioColors.Magenta, badge = state.activeEffect)
+            StudioSectionHeader("Efek Visual", accent = AiStudioColors.Magenta, badge = state.activeEffect)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 categories.forEach { cat ->
                     StudioPillButton(cat, selectedGroup == cat, AiStudioColors.Magenta) { selectedGroup = cat }
@@ -99,7 +100,6 @@ fun VideoEffectsTab(
                     StudioPillButton(ef, state.activeEffect == ef, AiStudioColors.Cyan) { onUpdateState { it.copy(activeEffect = ef) } }
                 }
             }
-            Text("Catatan: Efek AI generatif lanjutan memerlukan server AI awan.", fontSize = 11.sp, color = AiStudioColors.Amber)
         }
 
         StudioCard(accent = AiStudioColors.Gold) {
@@ -136,7 +136,7 @@ fun VideoAnimationMotionTab(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
-            StudioSectionHeader("6. Animasi Masuk / Keluar / Gabungan", accent = AiStudioColors.Cyan)
+            StudioSectionHeader("Animasi Klip", accent = AiStudioColors.Cyan)
             Text("Animasi Masuk", fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoEditorCatalogs.IN_ANIMATIONS.forEach { a -> StudioPillButton(a, state.inAnimation == a, AiStudioColors.Green) { onUpdateState { it.copy(inAnimation = a) } } }
@@ -183,7 +183,7 @@ fun VideoAnimationMotionTab(
                 }
                 drawPath(path, AiStudioColors.Cyan, style = Stroke(3f))
             }
-            Text("Catatan: Pelacakan Gerak & interpolasi bingkai penuh memerlukan akselerasi awan tambahan.", fontSize = 11.sp, color = AiStudioColors.Amber)
+            Text("Pilih kurva untuk mengatur transisi tempo gerak lambat dan cepat.", fontSize = 11.sp, color = Color.White.copy(alpha = 0.65f))
         }
     }
 }
@@ -205,11 +205,25 @@ fun VideoPhotoEditorTab(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
-            StudioSectionHeader("7. Editor Foto & Penyesuaian Gambar", accent = AiStudioColors.Cyan)
+            StudioSectionHeader("Penyesuaian Warna", accent = AiStudioColors.Cyan)
             StudioLabeledSlider("Kecerahan", "${(state.photoBrightness * 100).toInt()}%", state.photoBrightness, -0.6f..0.6f, AiStudioColors.Gold, { v -> onUpdateState { it.copy(photoBrightness = v) } })
             StudioLabeledSlider("Kontras", "${String.format(Locale.US, "%.2f", state.photoContrast)}", state.photoContrast, 0.5f..1.8f, AiStudioColors.Cyan, { v -> onUpdateState { it.copy(photoContrast = v) } })
             StudioLabeledSlider("Saturasi", "${String.format(Locale.US, "%.2f", state.photoSaturation)}", state.photoSaturation, 0f..2f, AiStudioColors.Magenta, { v -> onUpdateState { it.copy(photoSaturation = v) } })
             StudioLabeledSlider("Kehangatan", "${(state.photoWarmth * 100).toInt()}%", state.photoWarmth, -1f..1f, AiStudioColors.Amber, { v -> onUpdateState { it.copy(photoWarmth = v) } })
+            val colorModified = kotlin.math.abs(state.photoBrightness) > 0.01f ||
+                kotlin.math.abs(state.photoContrast - 1f) > 0.01f ||
+                kotlin.math.abs(state.photoSaturation - 1f) > 0.01f ||
+                kotlin.math.abs(state.photoWarmth) > 0.01f
+            if (colorModified) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    StudioPillButton("Reset Warna", false, AiStudioColors.Amber, "ve_photo_reset_color_btn") {
+                        onUpdateState {
+                            it.copy(photoBrightness = 0f, photoContrast = 1f, photoSaturation = 1f, photoWarmth = 0f)
+                        }
+                        onShowMessage("Penyesuaian warna dikembalikan ke awal.")
+                    }
+                }
+            }
         }
 
         StudioCard(accent = AiStudioColors.Green) {
@@ -226,8 +240,34 @@ fun VideoPhotoEditorTab(
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "ve_pick_photos_btn"
             )
-            OutlinedTextField(value = posterTitle, onValueChange = { posterTitle = it }, label = { Text("Judul Poster / Thumbnail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = posterSubtitle, onValueChange = { posterSubtitle = it }, label = { Text("Subjudul") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = posterTitle,
+                onValueChange = { posterTitle = it },
+                label = { Text("Judul Poster / Thumbnail", color = Color.White.copy(alpha = 0.65f)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = AiStudioColors.Cyan,
+                    focusedBorderColor = AiStudioColors.Cyan,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                ),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = posterSubtitle,
+                onValueChange = { posterSubtitle = it },
+                label = { Text("Subjudul", color = Color.White.copy(alpha = 0.65f)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = AiStudioColors.Cyan,
+                    focusedBorderColor = AiStudioColors.Cyan,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                ),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PremiumButton(
                     text = "Ekspor Kolase",
@@ -280,8 +320,8 @@ fun VideoPhotoEditorTab(
         }
 
         StudioInfoBanner(
-            text = "Peningkatan Foto AI, Hapus Latar foto & Perhalus Wajah memerlukan layanan awan tambahan. Untuk membuat atau mengubah gambar AI, buka tab Studio AI.",
-            accent = AiStudioColors.Amber
+            text = "Untuk membuat atau mengubah gambar secara otomatis, buka tab Studio AI.",
+            accent = AiStudioColors.Cyan
         )
     }
 }
@@ -292,7 +332,7 @@ fun VideoTemplatesTab(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Gold) {
-            StudioSectionHeader("8. Template & Konten (10 Kategori)", subtitle = "Ketuk Terapkan untuk langsung mengatur rasio, filter, transisi, teks & tempo", accent = AiStudioColors.Gold)
+            StudioSectionHeader("Template", subtitle = "Ketuk Pakai untuk langsung mengatur rasio, filter, transisi, teks & tempo", accent = AiStudioColors.Gold)
             VideoEditorCatalogs.TEMPLATES.forEach { tpl ->
                 val accent = Color(tpl.accentHex)
                 Surface(
@@ -336,13 +376,13 @@ fun VideoExportShareTab(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
-                title = "9. Ekspor, Penyimpanan & Berbagi",
+                title = "Ekspor & Berbagi",
                 subtitle = "${deviceReport.manufacturerModel} • ${if (deviceReport.supports4KExport) "4K HW Didukung" else "Maks 1080p HW"}",
                 accent = AiStudioColors.Cyan
             )
             Text("Resolusi", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("720p", "1080p", "4K").forEach { res ->
+                listOf("480p", "720p", "1080p", "2K", "4K").forEach { res ->
                     val supported = res != "4K" || deviceReport.supports4KExport
                     StudioPillButton(if (supported) res else "$res (Limit HW)", state.exportResolution == res, AiStudioColors.Cyan) {
                         onUpdateState { it.copy(exportResolution = res) }
@@ -350,8 +390,8 @@ fun VideoExportShareTab(
                 }
             }
             Text("Laju Bingkai (FPS)", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(24, 30, 60).forEach { fps ->
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(24, 30, 50, 60).forEach { fps ->
                     StudioPillButton("$fps FPS", state.exportFps == fps, AiStudioColors.Gold) { onUpdateState { it.copy(exportFps = fps) } }
                 }
             }

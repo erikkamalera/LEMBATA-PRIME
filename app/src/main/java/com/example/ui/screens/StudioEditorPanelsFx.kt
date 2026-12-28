@@ -1125,7 +1125,7 @@ internal fun StudioDevicePerformanceDialog(
                 DeviceSpecRow("Dukungan Ekspor 4K", if (report.supports4KExport) "Didukung Perangkat" else "Rekomendasi 1080p")
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Catatan: Penyesuaian performa hanya menurunkan beban preview & efek berat sementara — resolusi file ekspor yang Anda pilih tetap dipertahankan penuh.",
+                    "Penyesuaian performa hanya meringankan pratinjau sementara—resolusi hasil ekspor tetap sesuai pilihan Anda.",
                     fontSize = 10.sp,
                     color = PanelGold
                 )

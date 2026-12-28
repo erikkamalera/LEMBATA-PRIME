@@ -195,14 +195,14 @@ fun VideoLibraryScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
-            title = "VIDEO PLAYER",
-            subtitle = "${videos.size} video tersedia • Preview HD & Video Editor",
+            title = "Video",
+            subtitle = "${videos.size} video di perangkat",
             actions = {
                 IconButton(
                     onClick = { onOpenEditor("TRIM_VIDEO", null) },
                     modifier = Modifier.testTag("video_open_editor_button")
                 ) {
-                    Icon(Icons.Default.ContentCut, contentDescription = "Video Editor", tint = ext.goldAccent)
+                    Icon(Icons.Default.ContentCut, contentDescription = "Buka Editor Video", tint = ext.goldAccent)
                 }
                 Box {
                     IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("video_sort_button")) {

@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -96,7 +97,7 @@ fun VideoTimelineTab(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
-                title = "1. Editor Video & Timeline Multi-Jalur",
+                title = "Timeline & Klip",
                 subtitle = "${state.clips.size} klip • ${state.texts.size} teks • ${state.overlayCount} overlay • ${formatStudioTimecode(state.totalDurationMs)}",
                 accent = AiStudioColors.Cyan
             )
@@ -326,7 +327,7 @@ fun VideoAiAutomationTab(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioInfoBanner(
-            text = "Tahap 1 aktif lewat Firebase AI Logic (Storyboard/Hook/Skrip/Terjemahan Subtitle, Gambar AI Nano Banana [memerlukan Blaze plan], dan Rakit Video MP4 lokal H.264). Tahap 2 menyediakan klien proxy HTTPS untuk video AI gerak penuh (Veo, Runway, Kling, Replicate).",
+            text = "Buat storyboard, hook, skrip, terjemahan subtitle, dan gambar langsung di studio. Pembuatan video gerak penuh terhubung ke layanan awan.",
             accent = AiStudioColors.Cyan
         )
 
@@ -342,7 +343,7 @@ fun VideoAiAutomationTab(
         )
 
         StudioCard(accent = AiStudioColors.Cyan) {
-            StudioSectionHeader("AutoCut, Auto Reframe & Clip Generator", subtitle = "Otomatisasi lokal di perangkat", accent = AiStudioColors.Cyan, badge = "LOKAL")
+            StudioSectionHeader("AutoCut & Reframe", subtitle = "Otomatisasi cepat di perangkat", accent = AiStudioColors.Cyan, badge = "LOKAL")
             PremiumButton(
                 text = "AutoCut Sinkron Musik (${if (state.detectedBpm > 0) "${state.detectedBpm.roundToInt()} BPM" else "4 ketukan/klip"})",
                 onClick = onRunAutoCutBeat,
@@ -374,7 +375,7 @@ fun VideoAiAutomationTab(
         }
 
         StudioCard(accent = AiStudioColors.Magenta) {
-            StudioSectionHeader("Fitur Visi AI Berat (Server Eksternal)", accent = AiStudioColors.Magenta, badge = "PROXY")
+            StudioSectionHeader("Fitur Visi Lanjutan", accent = AiStudioColors.Magenta, badge = "ONLINE")
             listOf(
                 "AI Background Removal" to "Hapus latar subjek tanpa green screen (server segmentation).",
                 "AI Video Enhancement" to "Upscaling & denoise neural frame-by-frame.",
@@ -417,7 +418,7 @@ fun VideoAudioMusicTab(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Green) {
             StudioSectionHeader(
-                title = "3. Audio, Musik & Efek Suara",
+                title = "Audio & Musik",
                 subtitle = if (state.audioTitle.isBlank()) "Belum ada musik latar dipilih" else "Musik: ${state.audioTitle}",
                 accent = AiStudioColors.Green
             )
@@ -502,11 +503,18 @@ fun VideoAudioMusicTab(
 
         // Real Android TextToSpeech
         StudioCard(accent = AiStudioColors.Blue) {
-            StudioSectionHeader("Text to Speech (TTS Perangkat)", accent = AiStudioColors.Blue)
+            StudioSectionHeader("Teks ke Suara", accent = AiStudioColors.Blue)
             OutlinedTextField(
                 value = ttsText,
                 onValueChange = { ttsText = it },
-                label = { Text("Tulis teks narasi untuk dibacakan...") },
+                label = { Text("Tulis teks narasi untuk dibacakan...", color = Color.White.copy(alpha = 0.65f)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = AiStudioColors.Cyan,
+                    focusedBorderColor = AiStudioColors.Cyan,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                ),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
@@ -524,7 +532,7 @@ fun VideoAudioMusicTab(
         }
 
         StudioInfoBanner(
-            text = "Copyright / Audio Check memerlukan database sidik jari musik berlisensi (Content ID API eksternal) yang belum terintegrasi pada build offline ini.",
+            text = "Pastikan lisensi musik sesuai sebelum membagikan video ke platform publik.",
             accent = AiStudioColors.Amber
         )
     }
@@ -553,11 +561,18 @@ fun VideoTextLyricsTab(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioCard(accent = AiStudioColors.Magenta) {
-            StudioSectionHeader("4. Teks, Subtitle & Lirik", subtitle = "Font aktif: ${state.importedFontName}", accent = AiStudioColors.Magenta)
+            StudioSectionHeader("Teks & Subtitle", subtitle = "Font aktif: ${state.importedFontName}", accent = AiStudioColors.Magenta)
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                label = { Text("Tulis teks, subtitle, atau skrip multi-baris...") },
+                label = { Text("Tulis teks, subtitle, atau skrip multi-baris...", color = Color.White.copy(alpha = 0.65f)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = AiStudioColors.Magenta,
+                    focusedBorderColor = AiStudioColors.Magenta,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                ),
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2
             )
@@ -672,8 +687,8 @@ fun VideoTextLyricsTab(
         // Stage 1: Real AI Subtitle Translation via Firebase AI Logic
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
-                title = "Terjemahan Subtitle AI (Aktif)",
-                subtitle = "Terjemahkan seluruh layer subtitle via Firebase AI Logic",
+                title = "Terjemahan Subtitle",
+                subtitle = "Terjemahkan seluruh baris subtitle secara otomatis",
                 accent = AiStudioColors.Cyan,
                 badge = "AI"
             )
@@ -739,7 +754,7 @@ fun VideoTextLyricsTab(
         }
 
         StudioInfoBanner(
-            text = "Auto Lyrics Speech-to-Text otomatis dari audio lagu memerlukan layanan transkripsi cloud eksternal; Anda dapat mengimpor file .SRT/.LRC atau memakai fitur Auto Caption & Terjemahan AI di atas.",
+            text = "Impor file .SRT/.LRC atau gunakan Subtitle Otomatis dan Terjemahan di atas untuk mengisi teks lebih cepat.",
             accent = AiStudioColors.Amber
         )
     }

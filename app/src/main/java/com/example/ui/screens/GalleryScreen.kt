@@ -172,7 +172,7 @@ fun GalleryScreen(
             }
         } else {
             LuxuryTopBar(
-                title = "SMART GALLERY",
+                title = "Galeri Foto",
                 subtitle = "${images.size} foto • ${folders.size} album",
                 actions = {
                     IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("gallery_search_toggle")) {
@@ -181,12 +181,12 @@ fun GalleryScreen(
                     IconButton(onClick = { isGrid = !isGrid }, modifier = Modifier.testTag("gallery_layout_toggle")) {
                         Icon(
                             if (isGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                            contentDescription = "Toggle grid or list"
+                            contentDescription = "Ubah tampilan grid atau daftar"
                         )
                     }
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort photos")
+                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Urutkan foto")
                         }
                         DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                             DropdownMenuItem(text = { Text("Terbaru") }, onClick = { sortMode = "NEWEST"; showSortMenu = false })

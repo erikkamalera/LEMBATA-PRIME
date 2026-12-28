@@ -84,6 +84,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -137,6 +144,7 @@ internal fun YouTubeCleanWebBrowser(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val ext = LocalLembataColors.current
     val cleanHomeUrl = "https://m.youtube.com/"
 
@@ -158,7 +166,7 @@ internal fun YouTubeCleanWebBrowser(
     var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
     var isImmersive by remember { mutableStateOf(false) }
-    var showSearchBar by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(true) }
     var showMoreMenu by remember { mutableStateOf(false) }
 
     val activeVideoId = remember(currentUrl) { extractYtVideoId(currentUrl) }
@@ -222,10 +230,10 @@ internal fun YouTubeCleanWebBrowser(
         }
     }
 
-    // Non-blocking timeout hint if initial WebView page takes >6s (never blocks the WebView underneath)
+    // Non-blocking timeout hint if initial WebView page takes >14s (never blocks the WebView underneath)
     LaunchedEffect(loadAttempt, hasCommittedPage, hasError) {
         if (!hasCommittedPage && !hasError) {
-            delay(6_000L)
+            delay(14_000L)
             if (!hasCommittedPage && !hasError) {
                 isLoading = false
                 isTimedOut = true
@@ -414,31 +422,111 @@ internal fun YouTubeCleanWebBrowser(
                     }
 
                     AnimatedVisibility(visible = showSearchBar) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            OutlinedTextField(
-                                value = query,
-                                onValueChange = onQueryChange,
-                                placeholder = { Text("Cari video atau channel YouTube...", fontSize = 13.sp) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f).testTag("yt_web_search_input")
-                            )
-                            Button(
-                                onClick = {
-                                    showSearchBar = false
-                                    onSubmitSearch(query)
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.height(50.dp).testTag("yt_web_search_go")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.Search, contentDescription = "Cari")
+                                OutlinedTextField(
+                                    value = query,
+                                    onValueChange = onQueryChange,
+                                    placeholder = {
+                                        Text(
+                                            "Cari video atau channel YouTube...",
+                                            fontSize = 13.sp,
+                                            color = Color.White.copy(alpha = 0.55f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    trailingIcon = if (query.isNotBlank()) {
+                                        {
+                                            IconButton(onClick = { onQueryChange("") }) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = "Hapus pencarian",
+                                                    tint = Color.White.copy(alpha = 0.7f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    } else null,
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onSearch = {
+                                            keyboardController?.hide()
+                                            onSubmitSearch(query)
+                                        }
+                                    ),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White,
+                                        cursorColor = YouTubeRed,
+                                        focusedBorderColor = YouTubeRed,
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                                        focusedContainerColor = Color(0xFF0E1442),
+                                        unfocusedContainerColor = Color(0xFF0E1442)
+                                    ),
+                                    modifier = Modifier.weight(1f).testTag("yt_web_search_input")
+                                )
+                                Button(
+                                    onClick = {
+                                        keyboardController?.hide()
+                                        onSubmitSearch(query)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.height(50.dp).testTag("yt_web_search_go")
+                                ) {
+                                    Icon(Icons.Default.Search, contentDescription = "Cari")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    "Beranda" to "",
+                                    "Musik" to "musik indonesia terbaru",
+                                    "Trending" to "trending indonesia",
+                                    "Berita" to "berita terkini indonesia",
+                                    "Tutorial" to "tutorial edit video android",
+                                    "Shorts" to "shorts viral indonesia"
+                                ).forEach { (label, qVal) ->
+                                    Surface(
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            onQueryChange(qVal)
+                                            onSubmitSearch(qVal)
+                                        },
+                                        color = if (query.equals(qVal, ignoreCase = true) && qVal.isNotBlank()) {
+                                            YouTubeRed
+                                        } else {
+                                            Color.White.copy(alpha = 0.1f)
+                                        },
+                                        shape = RoundedCornerShape(99.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -513,7 +601,7 @@ internal fun YouTubeCleanWebBrowser(
                                     val url = request?.url?.toString().orEmpty()
                                     if (url.isBlank() || url == "about:blank") return false
                                     if (url.startsWith("http://") || url.startsWith("https://")) {
-                                        // Redirect bare desktop youtube.com home once to mobile web home (guarded against loops)
+                                        // Redirect bare desktop youtube.com home/search once to mobile web (guarded against loops)
                                         val lower = url.lowercase()
                                         val isBareDesktopHome = lower == "https://www.youtube.com/" ||
                                             lower == "https://www.youtube.com" ||
@@ -522,6 +610,11 @@ internal fun YouTubeCleanWebBrowser(
                                         if (isBareDesktopHome && redirectCount < 1) {
                                             redirectCount++
                                             view?.loadUrl(cleanHomeUrl)
+                                            return true
+                                        }
+                                        if (lower.startsWith("https://www.youtube.com/results") && redirectCount < 2) {
+                                            redirectCount++
+                                            view?.loadUrl(url.replaceFirst("https://www.youtube.com/", "https://m.youtube.com/"))
                                             return true
                                         }
                                         return false
@@ -681,7 +774,7 @@ internal fun YouTubeCleanWebBrowser(
                                     onClick = onSwitchToFeed,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Tren / API", color = ext.goldAccent, fontSize = 11.sp, maxLines = 1)
+                                    Text("Feed & Cari", color = ext.goldAccent, fontSize = 11.sp, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = { onOpenExternal(activeWatchUrl) },
@@ -719,7 +812,7 @@ internal fun YouTubeCleanWebBrowser(
                                 Text("Muat Ulang")
                             }
                             OutlinedButton(onClick = onSwitchToFeed) {
-                                Text("Tren / API", color = ext.goldAccent)
+                                Text("Feed & Cari", color = ext.goldAccent)
                             }
                             OutlinedButton(onClick = { onOpenExternal(activeWatchUrl) }) {
                                 Text("Buka Resmi", color = Color.White)

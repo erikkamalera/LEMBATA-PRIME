@@ -252,7 +252,7 @@ fun HarmonyCreateDialog(
                 }
 
                 // High vs Low primary selector
-                Text("PILIH ARAH SUARA HARMONI", color = HmMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                Text("Pilih Arah Suara Harmoni", color = HmMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.3.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

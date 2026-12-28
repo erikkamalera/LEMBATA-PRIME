@@ -1431,33 +1431,84 @@ fun VocalPitchCorrectionScreen(
                 modifier = Modifier.fillMaxWidth().border(1.dp, (if (editingHarmony != null) activeAccent else MelAmber).copy(alpha = 0.42f), RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            val titleTxt = if (editingHarmony != null) {
-                                "UBAH ${editingHarmony.name.uppercase()} • HARMONI"
-                            } else {
-                                "BLOK NADA VOKAL (Geser Naik/Turun)"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                val titleTxt = if (editingHarmony != null) {
+                                    "UBAH ${editingHarmony.name.uppercase()} • HARMONI"
+                                } else {
+                                    "PIANO ROLL VOKAL (Geser Naik/Turun)"
+                                }
+                                Text(titleTxt, color = if (editingHarmony != null) activeAccent else MelAmberBright, fontSize = 10.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val subTxt = if (editingHarmony != null) {
+                                    "Kunci ${editingHarmony.detectedKeyName} • Bayangan cyan = Vokal Utama"
+                                } else {
+                                    "${accuracyReport.voicedCount} nada • ±${accuracyReport.avgErrorCents}ct • $offKeyCount meleset"
+                                }
+                                Text(
+                                    subTxt,
+                                    color = if (editingHarmony == null && offKeyCount > 0) MelTraceRed else MelMuted,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            Text(titleTxt, color = if (editingHarmony != null) activeAccent else MelAmberBright, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val subTxt = if (editingHarmony != null) {
-                                "Kunci ${editingHarmony.detectedKeyName} • Bayangan cyan = Vokal Utama"
-                            } else {
-                                "${accuracyReport.voicedCount} nada • ±${accuracyReport.avgErrorCents}ct • $offKeyCount meleset"
+                            val fsInt = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = { isPianoRollFullScreen = true },
+                                interactionSource = fsInt,
+                                color = MelTeal.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .premiumPressFx(fsInt, RoundedCornerShape(10.dp), accentGlow = MelTeal, isDark = true)
+                                    .border(1.dp, MelTeal.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
+                                    .testTag("melodyne_fullscreen_btn")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Fullscreen,
+                                        contentDescription = "Buka piano roll layar penuh",
+                                        tint = MelTeal,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        "Layar Penuh",
+                                        color = MelTeal,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1
+                                    )
+                                }
                             }
-                            Text(
-                                subTxt,
-                                color = if (editingHarmony == null && offKeyCount > 0) MelTraceRed else MelMuted,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Perbesar:",
+                                color = MelMuted,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             listOf(1f to "1×", 1.5f to "1.5×", 2f to "2×", 3f to "3×").forEach { (z, lbl) ->
                                 val zSelected = kotlin.math.abs(zoomLevel - z) < 0.08f
                                 val zInt = remember(lbl) { MutableInteractionSource() }
@@ -1475,36 +1526,11 @@ fun VocalPitchCorrectionScreen(
                                 ) {
                                     Text(
                                         lbl,
-                                        color = if (zSelected) Color(0xFF140D02) else Color.White.copy(alpha = 0.82f),
-                                        fontSize = 9.sp,
+                                        color = if (zSelected) Color(0xFF140D02) else Color.White.copy(alpha = 0.85f),
+                                        fontSize = 9.5.sp,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Black,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                            val fsInt = remember { MutableInteractionSource() }
-                            Surface(
-                                onClick = { isPianoRollFullScreen = true },
-                                interactionSource = fsInt,
-                                color = MelTeal.copy(alpha = 0.20f),
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .premiumPressFx(fsInt, RoundedCornerShape(6.dp), accentGlow = MelTeal, isDark = true)
-                                    .border(0.85.dp, MelTeal.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-                                    .testTag("melodyne_fullscreen_btn")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Fullscreen,
-                                        contentDescription = "Buka piano roll layar penuh",
-                                        tint = MelTeal,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                     )
                                 }
                             }

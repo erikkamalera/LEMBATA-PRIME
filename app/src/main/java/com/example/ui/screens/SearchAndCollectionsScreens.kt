@@ -25,6 +25,9 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -64,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.database.DownloadItemEntity
@@ -112,7 +116,15 @@ fun UniversalSearchScreen(
     onNavigate: (String) -> Unit = {}
 ) {
     val ext = LocalLembataColors.current
-    val scopes = listOf("ALL", "IMAGE", "VIDEO", "AUDIO", "PLAYLIST", "DOWNLOAD", "YOUTUBE")
+    val scopes = listOf(
+        "ALL" to "Semua",
+        "IMAGE" to "Foto",
+        "VIDEO" to "Video",
+        "AUDIO" to "Musik",
+        "PLAYLIST" to "Playlist",
+        "DOWNLOAD" to "Unduhan",
+        "YOUTUBE" to "YouTube"
+    )
     var scope by remember { mutableStateOf("ALL") }
 
     val mediaResults = remember(query, scope, allMedia) {
@@ -136,13 +148,15 @@ fun UniversalSearchScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "PENCARIAN", subtitle = "Pencarian menyeluruh semua media", onBack = onBack)
+        LuxuryTopBar(title = "Pencarian", subtitle = "Cari foto, video, musik, playlist & unduhan", onBack = onBack)
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.goldAccent) },
-            placeholder = { Text("Cari foto, video, musik, album, artis, playlist...") },
+            placeholder = { Text("Ketik judul, artis, atau nama folder...") },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) onSubmitQuery(query) }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -150,13 +164,15 @@ fun UniversalSearchScreen(
             shape = RoundedCornerShape(16.dp),
             trailingIcon = {
                 if (query.isNotBlank()) {
-                    TextButton(onClick = { onSubmitQuery(query) }) { Text("Simpan", color = ext.goldAccent) }
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Hapus kata kunci", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         )
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(scopes) { s ->
-                FilterChip(selected = scope == s, onClick = { scope = s }, label = { Text(s) })
+            items(scopes) { (key, label) ->
+                FilterChip(selected = scope == key, onClick = { scope = key }, label = { Text(label) })
             }
         }
 
@@ -334,7 +350,7 @@ fun CollectionsScreen(
         CollectionTileData("Folder Media", "$folders folder terindeks", Routes.SCANNER, Icons.Default.Folder, NeonYouTubeTop, NeonYouTubeBottom)
     )
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "Playlist Saya", subtitle = "Koleksi musik, video & unduhan", onBack = onBack)
+        LuxuryTopBar(title = "Semua Koleksi", subtitle = "Galeri, favorit, playlist & alat media", onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
@@ -406,7 +422,7 @@ fun FavoritesScreen(
 ) {
     val ext = LocalLembataColors.current
     Column(modifier = Modifier.fillMaxSize()) {
-        LuxuryTopBar(title = "FAVORIT", subtitle = "${favorites.size} media tersimpan", onBack = onBack)
+        LuxuryTopBar(title = "Favorit", subtitle = "${favorites.size} media tersimpan", onBack = onBack)
         if (favorites.isEmpty()) {
             LuxuryEmptyState(Icons.Default.Favorite, "Belum ada favorit", "Ketuk ikon hati pada foto, video, atau musik untuk menambahkannya ke Favorit.")
         } else {
@@ -691,7 +707,7 @@ fun PlaylistManagerScreen(
             }
         ) { inner ->
             Column(modifier = Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding())) {
-                LuxuryTopBar(title = "PLAYLIST MANAGER", subtitle = "${playlists.size} playlist • Berurutan & Acak", onBack = onBack)
+                LuxuryTopBar(title = "Playlist Saya", subtitle = "${playlists.size} playlist • Urut & acak", onBack = onBack)
                 if (playlists.isEmpty()) {
                     LuxuryEmptyState(
                         Icons.AutoMirrored.Filled.QueueMusic,

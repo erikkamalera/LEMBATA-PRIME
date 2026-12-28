@@ -80,7 +80,7 @@ fun AiMusicProjectsTab(
         // Save current project
         StudioCard(accent = AiStudioColors.Cyan) {
             StudioSectionHeader(
-                title = "Pustaka & Manajemen Proyek (Lokal)",
+                title = "Proyek Tersimpan",
                 subtitle = "Simpan, cari, favoritkan, gandakan & kelola proyek studio Anda di perangkat",
                 accent = AiStudioColors.Cyan,
                 badge = "${projects.size} Proyek"
@@ -195,7 +195,7 @@ fun AiMusicProjectsTab(
         // Device Performance Mode
         StudioCard(accent = AiStudioColors.Green) {
             StudioSectionHeader(
-                title = "Kompatibilitas Android & Mode Performa",
+                title = "Mode Performa Perangkat",
                 subtitle = "${deviceReport.manufacturerModel} • ${deviceReport.androidVersionLabel} • RAM ${deviceReport.ramGbLabel}",
                 accent = AiStudioColors.Green,
                 badge = perfTier.label
@@ -209,8 +209,8 @@ fun AiMusicProjectsTab(
         }
 
         StudioInfoBanner(
-            text = "Catatan Pemrosesan: Pemisahan 4 jalur, analisis BPM/kunci/akor, pengatur nada & tempo, metronom, editor, peningkatan audio, penala, dan proyek lokal berjalan langsung di perangkat. Sinkronisasi awan, pemisahan 8+ jalur lanjut, dan transkripsi lirik otomatis memerlukan server awan terpisah.",
-            accent = AiStudioColors.Amber
+            text = "Sebagian besar fitur studio—pisah vokal & instrumen, deteksi tempo & akor, nada, metronom, dan simpan proyek—berjalan langsung di perangkat Anda.",
+            accent = AiStudioColors.Cyan
         )
     }
 }

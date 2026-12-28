@@ -428,7 +428,7 @@ private fun AudioStudioHubContent(
                     color = Color.White
                 )
                 Text(
-                    "Pencampur Jalur & Ruang Vokal • $tracksCount Audio Siap",
+                    "Pilih alat audio • $tracksCount lagu di perangkat",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF00E5B0)
                 )
@@ -472,22 +472,22 @@ private fun AudioStudioHubContent(
 
             // 1. Studio Musik AI (unified stem mixer & audio lab)
             AudioStudioFeatureCard(
-                numberBadge = "01",
+                numberBadge = "MIX & PISAH LAGU",
                 title = "Studio Musik AI",
-                subtitle = "Pisahkan 4 jalur (Vokal, Drum, Bass, Lainnya) dengan pencampur & gelombang langsung, deteksi Tempo/Kunci/Akor, Nada & Kecepatan, Metronom, Lirik & Mode Panggung.",
-                badges = listOf("Pencampur 4 Jalur", "Akor & Tempo", "Musik Pengiring"),
+                subtitle = "Pisahkan vokal & instrumen, cek tempo dan kunci lagu, atau buat versi karaoke.",
+                badges = listOf("4 Jalur", "Tempo & Akor", "Karaoke"),
                 icon = Icons.Default.AutoAwesome,
                 accentColor = Color(0xFFC084FC),
                 testTag = "audio_studio_ai_music_card",
                 onClick = { onOpenTool(AudioStudioTool.AI_MUSIC_STUDIO) }
             )
 
-            // 2. Rekam Vokal Jarak 1 m (Standalone + Karaoke)
+            // 2. Rekam Vokal (Standalone + Karaoke)
             AudioStudioFeatureCard(
-                numberBadge = "02",
-                title = "Rekam Vokal Jarak 1 m",
-                subtitle = "Panduan 3 langkah mudah: pilih mode jarak & karaoke, pantau level suara langsung dengan penguatan otomatis, lalu simpan & olah (Koreksi Nada, Campur, Poles Akhir).",
-                badges = listOf("Panduan 3 Langkah", "Penguat Otomatis 1 m", "Anti-Bocor"),
+                numberBadge = "REKAM VOKAL",
+                title = "Rekam Vokal",
+                subtitle = "Rekam suara jernih (jarak hingga 1 meter) sambil memutar musik pengiring.",
+                badges = listOf("3 Langkah Mudah", "Penguat 1 m", "Anti-Bocor"),
                 icon = Icons.Default.Mic,
                 accentColor = Color(0xFF00E5B0),
                 testTag = "audio_studio_recorder_card",
@@ -496,17 +496,17 @@ private fun AudioStudioHubContent(
 
             // 3. Koreksi Nada & Harmoni Otomatis (Direct Link)
             AudioStudioFeatureCard(
-                numberBadge = "03",
+                numberBadge = "OLAH NADA & HARMONI",
                 title = "Koreksi Nada & Harmoni",
-                subtitle = "Editor nada presisi dengan 7 alat nada, Setel Otomatis & Pas Skala, plus Harmoni Vokal Otomatis duet/trio/koor bebas benturan dalam 1 ketuk.",
-                badges = listOf("Edit Nada Presisi", "Harmoni Otomatis", "Akses Cepat"),
+                subtitle = "Rapikan nada sumbang otomatis dan tambah suara harmoni duet atau trio.",
+                badges = listOf("Edit Nada", "Harmoni Otomatis", "Cepat"),
                 icon = Icons.Default.Tune,
                 accentColor = Color(0xFFF59E42),
                 testTag = "audio_studio_pitch_harmony_card",
                 onClick = { onOpenTool(AudioStudioTool.PITCH_CORRECTION) }
             )
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -571,10 +571,10 @@ private fun AudioStudioFeatureCard(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "FITUR $numberBadge",
+                            numberBadge,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 1.2.sp,
+                            letterSpacing = 1.sp,
                             color = accentColor
                         )
                         Text(

@@ -152,8 +152,8 @@ fun DownloadManagerScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
-            title = "UNDUHAN & STUDIO",
-            subtitle = "${ytOnlyDownloads.size} YouTube • ${studioOutputs.size} Hasil Edit & Mix",
+            title = "Unduhan",
+            subtitle = "${ytOnlyDownloads.size} YouTube • ${studioOutputs.size} hasil studio",
             actions = {
                 IconButton(
                     onClick = { showSearch = !showSearch },

@@ -86,7 +86,7 @@ fun LuxuryTopBar(
         if (onBack != null) {
             PremiumIconButton(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = "Kembali",
                 onClick = onBack,
                 tint = if (ext.isDark) Color.White else ext.goldAccent,
                 accentColor = ext.electricBlue,
@@ -166,7 +166,7 @@ fun WhaleBrandHeader(modifier: Modifier = Modifier) {
                 maxLines = 1
             )
             Text(
-                text = "Play • Watch • Enjoy",
+                text = "Musik • Video • Studio",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,

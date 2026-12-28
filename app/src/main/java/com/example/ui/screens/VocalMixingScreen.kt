@@ -368,7 +368,7 @@ fun VocalMixingScreen(
             Surface(color = MxPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("PENCAMPUR JALUR", color = MxMuted, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
+                        Text("Pencampur Jalur", color = MxMuted, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 onClick = {
@@ -523,7 +523,7 @@ fun VocalMixingScreen(
 
             // 7 Pro Character Presets
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("PRESET KARAKTER VOKAL SIAP PAKAI", color = MxGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
+                Text("Preset Karakter Vokal", color = MxGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StudioVocalMixPresets.all.forEach { preset ->
                         FilterChip(
@@ -567,9 +567,9 @@ fun VocalMixingScreen(
             // 4-Band EQ & Vocal Clarity Rack with Live Mathematical Response Curve
             Surface(color = MxPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("EQ 4-JALUR & KEJERNIHAN VOKAL", color = MxAccent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    Text("EQ & Kejernihan Vokal", color = MxAccent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp)
                     EqCurveVisualizer(
-                        title = "KURVA EQ LANGSUNG",
+                        title = "Kurva EQ Langsung",
                         accentColor = MxAccent,
                         filters = eqFilters
                     )

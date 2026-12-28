@@ -63,7 +63,7 @@ fun AudioGenreSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StudioAudioConsole(
-                title = "GENRE & EQUALIZER STUDIO",
+                title = "Genre & Equalizer",
                 subtitle = AudioGenres.find(activeGenre).description,
                 isPlaying = isPlaying,
                 eqEnabled = eqEnabled,
@@ -88,7 +88,7 @@ fun AudioGenreSheet(
             )
             if (!audioFxSupported) {
                 Text(
-                    "Catatan: efek EQ hardware aktif otomatis pada perangkat yang mendukung Android AudioFX.",
+                    "Efek EQ perangkat aktif otomatis jika didukung ponsel Anda.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

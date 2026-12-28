@@ -68,7 +68,7 @@ fun AiMusicEditorEnhanceTab(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     StudioSectionHeader(
-                        title = "Editor Audio Profesional",
+                        title = "Editor Audio",
                         subtitle = "Aman (file asli terjaga) • Potong, Halus, Mundur, Gerbang Bising",
                         accent = AiStudioColors.Cyan
                     )
@@ -175,8 +175,8 @@ fun AiMusicEditorEnhanceTab(
         // AI Audio Enhancement
         StudioCard(accent = AiStudioColors.Magenta) {
             StudioSectionHeader(
-                title = "Peningkat Suara AI (Langsung di Perangkat)",
-                subtitle = "Perjernih vokal, redam bising & dengung 60/80 Hz, bandingkan hasil",
+                title = "Perjernih Suara",
+                subtitle = "Perjernih vokal, redam bising & dengung, lalu bandingkan hasil",
                 accent = AiStudioColors.Magenta,
                 badge = if (enhanceParams.wetDryMix < 0.05f) "Asli" else "${(enhanceParams.wetDryMix * 100).toInt()}% Efek"
             )
@@ -246,7 +246,7 @@ fun AiMusicEditorEnhanceTab(
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Ratakan Kenyaringan (-1 dBFS)", color = Color.White, fontSize = 12.sp)
+                Text("Ratakan Volume", color = Color.White, fontSize = 12.sp)
                 Switch(checked = enhanceParams.normalizeLoudness, onCheckedChange = { onUpdateEnhance(enhanceParams.copy(normalizeLoudness = it)) })
             }
 

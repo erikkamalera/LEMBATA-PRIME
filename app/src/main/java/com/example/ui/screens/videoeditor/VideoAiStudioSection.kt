@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -129,15 +130,22 @@ fun VideoAiStudioSection(
     // 1. STAGE 1 — AI Storyboard & Script Generator (Firebase AI Logic)
     StudioCard(accent = AiStudioColors.Cyan) {
         StudioSectionHeader(
-            title = "AI Storyboard, Hook & Skrip (Tahap 1)",
-            subtitle = "Penyusun ide, naskah & adegan video otomatis",
+            title = "Ide & Naskah Video",
+            subtitle = "Susun hook, caption & urutan adegan otomatis",
             accent = AiStudioColors.Cyan,
-            badge = "AKTIF"
+            badge = "SIAP"
         )
         OutlinedTextField(
             value = topic,
             onValueChange = { topic = it },
-            label = { Text("Ide / topik video (contoh: Wisata sunset Lembata 15 detik)") },
+            label = { Text("Ide / topik video (contoh: Wisata sunset Lembata 15 detik)", color = Color.White.copy(alpha = 0.65f)) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                cursorColor = AiStudioColors.Cyan,
+                focusedBorderColor = AiStudioColors.Cyan,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+            ),
             modifier = Modifier.fillMaxWidth().testTag("ve_ai_topic_input"),
             minLines = 2
         )
@@ -262,15 +270,22 @@ fun VideoAiStudioSection(
     // 2. STAGE 1 — Custom AI Scene Image Generator & Photo Remix (gemini-nano-banana-2.1)
     StudioCard(accent = AiStudioColors.Magenta) {
         StudioSectionHeader(
-            title = "Generator & Edit Gambar AI (Tahap 1)",
-            subtitle = "Buat atau ubah gambar adegan sesuai deskripsi teks",
+            title = "Buat & Edit Gambar",
+            subtitle = "Hasilkan atau ubah gambar adegan dari teks",
             accent = AiStudioColors.Magenta,
-            badge = "GAMBAR AI"
+            badge = "GAMBAR"
         )
         OutlinedTextField(
             value = customImgPrompt,
             onValueChange = { customImgPrompt = it },
-            label = { Text("Prompt visual atau instruksi edit foto...") },
+            label = { Text("Deskripsikan gambar atau perubahan foto...", color = Color.White.copy(alpha = 0.65f)) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                cursorColor = AiStudioColors.Magenta,
+                focusedBorderColor = AiStudioColors.Magenta,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+            ),
             modifier = Modifier.fillMaxWidth().testTag("ve_ai_img_prompt"),
             minLines = 2
         )
@@ -344,8 +359,8 @@ fun VideoAiStudioSection(
     // 3. STAGE 1 — On-device H.264 MP4 Storyboard Renderer
     StudioCard(accent = AiStudioColors.Gold) {
         StudioSectionHeader(
-            title = "Rakit Video AI ke MP4 (Lokal H.264)",
-            subtitle = "Ken Burns zoom/pan + crossfade + subtitle • rasio ${activeRatio.label}",
+            title = "Rakit Video ke MP4",
+            subtitle = "Efek gerak halus, transisi & subtitle • rasio ${activeRatio.label}",
             accent = AiStudioColors.Gold,
             badge = "MP4"
         )
@@ -410,17 +425,17 @@ fun VideoAiStudioSection(
     // 4. STAGE 2 — External Full-Motion AI Video Backend Client (Veo / Runway / Kling / Replicate)
     StudioCard(accent = AiStudioColors.Blue) {
         StudioSectionHeader(
-            title = "AI Video Gerak Penuh (Tahap 2 — Server Proxy)",
-            subtitle = "Klien proxy HTTPS untuk Google Veo, Runway, Kling, atau Replicate",
+            title = "Video Gerak Penuh",
+            subtitle = "Terhubung ke layanan Google Veo, Runway, Kling, atau Replicate",
             accent = AiStudioColors.Blue,
-            badge = if (backendCfg.isConfigured) "SIAP" else "SETUP"
+            badge = if (backendCfg.isConfigured) "SIAP" else "ATUR"
         )
         StudioInfoBanner(
-            text = "Untuk video AI gerak penuh (Text-to-Video / Image-to-Video), aplikasi ini tidak menyimpan API key di APK. Hubungkan ke server proxy HTTPS milik Anda sendiri (kunci provider, billing GPU, penyimpanan video, dan moderasi dijalankan di server Anda).",
+            text = "Fitur ini memerlukan alamat server HTTPS yang sudah terhubung ke penyedia video pilihan Anda.",
             accent = AiStudioColors.Amber
         )
         PremiumButton(
-            text = if (showBackendSetup) "Sembunyikan Konfigurasi Proxy" else "Atur Backend Proxy (${backendCfg.provider.displayName})",
+            text = if (showBackendSetup) "Tutup Pengaturan Server" else "Atur Server Video (${backendCfg.provider.displayName})",
             onClick = { showBackendSetup = !showBackendSetup },
             tier = PremiumButtonTier.SECONDARY,
             leadingIcon = Icons.Default.CloudUpload,
@@ -433,7 +448,7 @@ fun VideoAiStudioSection(
         )
 
         if (showBackendSetup) {
-            Text("Pilih Provider:", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
+            Text("Pilih Layanan:", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -446,14 +461,28 @@ fun VideoAiStudioSection(
             OutlinedTextField(
                 value = draftUrl,
                 onValueChange = { draftUrl = it },
-                label = { Text("URL Proxy Backend HTTPS (https://api.domainanda.com)") },
+                label = { Text("Alamat Server HTTPS (contoh: https://api.domainanda.com)", color = Color.White.copy(alpha = 0.65f)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = AiStudioColors.Blue,
+                    focusedBorderColor = AiStudioColors.Blue,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                ),
                 modifier = Modifier.fillMaxWidth().testTag("ve_ext_url_input"),
                 singleLine = true
             )
             OutlinedTextField(
                 value = draftToken,
                 onValueChange = { draftToken = it },
-                label = { Text("Bearer Token Sesi Pengguna (opsional)") },
+                label = { Text("Token Akses (opsional)", color = Color.White.copy(alpha = 0.65f)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = AiStudioColors.Blue,
+                    focusedBorderColor = AiStudioColors.Blue,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                ),
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
@@ -463,7 +492,7 @@ fun VideoAiStudioSection(
                 Text(urlValidation, color = AiStudioColors.Red, fontSize = 11.sp)
             }
             PremiumButton(
-                text = "Simpan Konfigurasi Proxy",
+                text = "Simpan Pengaturan",
                 onClick = {
                     viewModel.updateBackendConfig(
                         ExternalVideoBackendConfig(
@@ -483,7 +512,7 @@ fun VideoAiStudioSection(
                 testTag = "ve_ext_save_cfg_btn"
             )
             Text(
-                "Kontrak Endpoint Backend:\n• POST /v1/video/generate -> { jobId, status, progress }\n• GET /v1/video/jobs/{jobId} -> { jobId, status, progress, videoUrl }",
+                "Masukkan alamat HTTPS server yang terhubung ke layanan video pilihan Anda.",
                 color = Color.White.copy(alpha = 0.6f),
                 fontSize = 10.sp
             )
@@ -492,7 +521,14 @@ fun VideoAiStudioSection(
         OutlinedTextField(
             value = extPrompt,
             onValueChange = { extPrompt = it },
-            label = { Text("Prompt video gerak penuh (mis: Drone flying over blue volcanic coast at golden hour)") },
+            label = { Text("Deskripsikan adegan video (contoh: Drone di atas pantai biru saat senja)", color = Color.White.copy(alpha = 0.65f)) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                cursorColor = AiStudioColors.Blue,
+                focusedBorderColor = AiStudioColors.Blue,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+            ),
             modifier = Modifier.fillMaxWidth().testTag("ve_ext_prompt_input"),
             minLines = 2
         )
@@ -502,7 +538,7 @@ fun VideoAiStudioSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PremiumButton(
-                text = if (extRefPhotoUri != null) "Image-to-Video ✓" else "Gambar Awal",
+                text = if (extRefPhotoUri != null) "Gambar Terpilih ✓" else "Gambar Awal",
                 onClick = { extPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 tier = PremiumButtonTier.SECONDARY,
                 contentColor = Color.White,
@@ -519,8 +555,8 @@ fun VideoAiStudioSection(
             extJobState is ExternalVideoUiState.Polling ||
             extJobState is ExternalVideoUiState.Downloading
         PremiumButton(
-            text = if (backendCfg.isConfigured) "Kirim Job ke ${backendCfg.provider.displayName}"
-            else "Isi URL Proxy HTTPS Terlebih Dahulu",
+            text = if (backendCfg.isConfigured) "Buat Video dengan ${backendCfg.provider.displayName}"
+            else "Hubungkan Server Terlebih Dahulu",
             onClick = {
                 viewModel.submitExternalVideoJob(
                     prompt = extPrompt,

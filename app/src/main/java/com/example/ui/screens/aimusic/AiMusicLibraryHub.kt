@@ -474,7 +474,7 @@ internal fun AiMusicLibraryHub(
                     item {
                         EmptyHubCard(
                             title = "Belum ada proyek tersimpan",
-                            subtitle = "Simpan pengaturan pitch, tempo, dan stem Anda dari tab Proyek."
+                            subtitle = "Simpan pengaturan nada, tempo, dan jalur lagu Anda dari tab Proyek."
                         )
                     }
                 } else {

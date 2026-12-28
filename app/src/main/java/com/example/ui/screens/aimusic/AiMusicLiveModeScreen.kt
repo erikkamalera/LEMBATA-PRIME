@@ -292,7 +292,7 @@ private fun LiveTeleprompterPanel(
                         )
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("SELANJUTNYA", color = MoisesPalette.Muted.copy(alpha = 0.7f), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        Text("Berikutnya", color = MoisesPalette.Muted.copy(alpha = 0.7f), fontSize = 8.sp, fontWeight = FontWeight.Bold)
                         Text(
                             chords.getOrNull(activeIdx + 1)?.transposedLabel(semitoneShift) ?: "—",
                             color = Color.White.copy(alpha = 0.8f),

@@ -183,7 +183,7 @@ fun AiMusicAnalyzerTab(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text("AKOR SAAT INI", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("Akor Saat Ini", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 if (capoFret > 0) {
                                     Text("Bentuk: $shapeLabel (Capo $capoFret)", color = MoisesPalette.Gold, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
@@ -389,7 +389,7 @@ fun AiMusicAnalyzerTab(
             // Song sections
             StudioCard(accent = AiStudioColors.Green) {
                 StudioSectionHeader(
-                    title = "Struktur Lagu (Intro / Verse / Chorus / Bridge / Outro)",
+                    title = "Bagian Lagu",
                     subtitle = "Ketuk bagian untuk langsung memutar atau tandai favorit",
                     accent = AiStudioColors.Green
                 )

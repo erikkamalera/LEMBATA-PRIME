@@ -59,7 +59,10 @@ data class VideoStudioClip(
     val speed: Float = 1f,
     val opacity: Float = 1f
 ) {
-    val activeDurationMs: Long get() = (trimEndMs - trimStartMs).coerceAtLeast(300L)
+    val activeDurationMs: Long
+        get() = ((trimEndMs - trimStartMs).coerceAtLeast(300L) / speed.coerceIn(0.25f, 4f))
+            .toLong()
+            .coerceAtLeast(300L)
 }
 
 data class VideoStudioTextItem(
