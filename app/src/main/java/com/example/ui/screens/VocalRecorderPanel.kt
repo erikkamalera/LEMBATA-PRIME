@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Equalizer
@@ -38,7 +40,9 @@ import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
@@ -90,6 +94,8 @@ import com.example.core.database.MediaItemEntity
 import com.example.media.AudioPcmDecoder
 import com.example.media.KaraokeTrackInfo
 import com.example.media.SavedVocalTake
+import com.example.media.VocalClipTimelineEngine
+import com.example.media.VocalClipTimelineState
 import com.example.media.VocalDistancePreset
 import com.example.media.VocalMicInputMode
 import com.example.media.VocalMixSettings
@@ -97,6 +103,8 @@ import com.example.media.VocalProximityStatus
 import com.example.media.VocalRecordMode
 import com.example.media.VocalRecordTelemetry
 import com.example.media.VocalRecorderEngine
+import com.example.media.VocalTakeBookmark
+import com.example.media.VocalTakeQualityReport
 import com.example.media.VocalTakeRecord
 import com.example.media.VocalTakeSessionStore
 import com.example.media.isHeadsetOutputConnected
@@ -138,12 +146,15 @@ internal fun VocalRecorderPanel(
     var selectedMode by remember { mutableStateOf(VocalRecordMode.FAR_1M) }
     var distancePreset by remember { mutableStateOf(VocalDistancePreset.IDEAL_1M) }
     var gateSensitivity by remember { mutableFloatStateOf(VocalDistancePreset.IDEAL_1M.sensitivity) }
+    var inputGain by remember { mutableFloatStateOf(1.0f) }
+    var humNotchHz by remember { mutableIntStateOf(50) }
     var isCalibrating by remember { mutableStateOf(false) }
     var calibratedFloorDb by remember { mutableStateOf<Float?>(null) }
     var countInEnabled by remember { mutableStateOf(true) }
     var countInRemaining by remember { mutableIntStateOf(0) }
     var countInJob by remember { mutableStateOf<Job?>(null) }
     var telemetry by remember { mutableStateOf(VocalRecordTelemetry()) }
+    var lastQualityReport by remember { mutableStateOf<VocalTakeQualityReport?>(null) }
     var hasPendingTake by remember { mutableStateOf(false) }
     var showModeDialog by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
@@ -152,6 +163,57 @@ internal fun VocalRecorderPanel(
     var isSaving by remember { mutableStateOf(false) }
     val savedTakes = remember { mutableStateListOf<SavedVocalTake>() }
     var takeRecords by remember { mutableStateOf<List<VocalTakeRecord>>(emptyList()) }
+
+    // Non-destructive clip timeline editor state (live paused edit + post-take edit)
+    var clipTimeline by remember { mutableStateOf(VocalClipTimelineState()) }
+    var clipOriginalSamples by remember { mutableStateOf(ShortArray(0)) }
+    val clipUndoStack = remember { mutableStateListOf<VocalClipTimelineState>() }
+    val clipRedoStack = remember { mutableStateListOf<VocalClipTimelineState>() }
+    val liveBookmarks = remember { mutableStateListOf<VocalTakeBookmark>() }
+    var showLiveClipEditor by remember { mutableStateOf(false) }
+    var isPreviewPlaying by remember { mutableStateOf(false) }
+
+    val pushClipUndo: () -> Unit = {
+        clipUndoStack.add(clipTimeline)
+        if (clipUndoStack.size > 30) clipUndoStack.removeAt(0)
+        clipRedoStack.clear()
+    }
+    val stopClipPreview: () -> Unit = {
+        recorder.stopPreview()
+        isPreviewPlaying = false
+    }
+    val toggleClipPreview: () -> Unit = {
+        if (isPreviewPlaying) {
+            stopClipPreview()
+        } else {
+            val rendered = VocalClipTimelineEngine.renderTimelinePcm(clipTimeline.clips)
+            if (rendered.isEmpty()) {
+                onShowMessage("Tidak ada klip aktif untuk diputar.")
+            } else {
+                val startAt = if (clipTimeline.playheadMs >= clipTimeline.totalDurationMs() - 120L) 0L else clipTimeline.playheadMs
+                isPreviewPlaying = true
+                recorder.playPreviewPcm(
+                    mono = rendered,
+                    startMs = startAt,
+                    scope = scope,
+                    onPositionMs = { pos -> clipTimeline = clipTimeline.copy(playheadMs = pos) },
+                    onFinished = { isPreviewPlaying = false }
+                )
+            }
+        }
+    }
+    val syncClipTimelineQuality: (VocalClipTimelineState) -> Unit = { st ->
+        if (!telemetry.isRecording) {
+            val rendered = VocalClipTimelineEngine.renderTimelinePcm(st.clips)
+            if (rendered.isNotEmpty()) {
+                lastQualityReport = VocalClipTimelineEngine.computeQualityForPcm(
+                    mono = rendered,
+                    activeMicLabel = telemetry.activeMicLabel,
+                    noiseFloorDb = calibratedFloorDb
+                )
+            }
+        }
+    }
 
     LaunchedEffect(refreshKey) {
         takeRecords = VocalTakeSessionStore.loadAll(context)
@@ -181,6 +243,7 @@ internal fun VocalRecorderPanel(
     DisposableEffect(Unit) {
         onDispose {
             countInJob?.cancel()
+            recorder.stopMicCheck()
             recorder.stopRecording()
         }
     }
@@ -278,11 +341,22 @@ internal fun VocalRecorderPanel(
         val inputRoute = resolvePreferredInputRoute(context, micInputMode)
         activeMicRoute = inputRoute
         inputRoute.fallbackMessage?.let { onShowMessage(it) }
+        recorder.stopMicCheck()
         recorder.setDistancePreset(distancePreset)
         recorder.setGateSensitivity(gateSensitivity)
+        recorder.setInputGain(inputGain)
+        recorder.setHumNotchHz(humNotchHz)
         recorder.setKaraokeMonitorVolume(monitorVolume)
         onStopBeatPlayback()
+        stopClipPreview()
+        showLiveClipEditor = false
+        liveBookmarks.clear()
+        clipUndoStack.clear()
+        clipRedoStack.clear()
+        clipTimeline = VocalClipTimelineState()
+        clipOriginalSamples = ShortArray(0)
         hasPendingTake = false
+        lastQualityReport = null
         telemetry = VocalRecordTelemetry(
             isRecording = true,
             status = VocalProximityStatus.STANDBY,
@@ -290,7 +364,9 @@ internal fun VocalRecorderPanel(
             karaokeActive = karaokeTrack != null,
             karaokeDurationMs = karaokeTrack?.durationMs ?: 0L,
             activeMicLabel = inputRoute.label,
-            usingHeadsetMic = inputRoute.isHeadsetMic
+            usingHeadsetMic = inputRoute.isHeadsetMic,
+            inputGain = inputGain,
+            humNotchHz = humNotchHz
         )
         recorder.startRecording(
             context = context,
@@ -309,7 +385,7 @@ internal fun VocalRecorderPanel(
 
     val startCapture: (VocalRecordMode) -> Unit = { mode ->
         countInJob?.cancel()
-        if (countInEnabled && mode == VocalRecordMode.FAR_1M) {
+        if (countInEnabled) {
             onStopBeatPlayback()
             countInJob = scope.launch {
                 for (sec in 3 downTo 1) {
@@ -390,20 +466,69 @@ internal fun VocalRecorderPanel(
         }
     }
 
+    val runMicCheckToggle: () -> Unit = {
+        if (telemetry.isMicChecking) {
+            recorder.stopMicCheck()
+            telemetry = VocalRecordTelemetry()
+        } else if (!telemetry.isRecording && !isCalibrating) {
+            onStopBeatPlayback()
+            recorder.setInputGain(inputGain)
+            recorder.setHumNotchHz(humNotchHz)
+            recorder.startMicCheck(
+                context = context,
+                scope = scope,
+                micInputMode = micInputMode,
+                onTelemetry = { t -> telemetry = t },
+                onError = { msg ->
+                    telemetry = VocalRecordTelemetry()
+                    onShowMessage(msg)
+                }
+            )
+            onShowMessage("Cek Mic aktif. Coba bernyanyi untuk mengatur level & jarak ideal.")
+        }
+    }
+
+    val micCheckPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) runMicCheckToggle()
+        else onShowMessage("Izin mikrofon diperlukan untuk Cek Mic.")
+    }
+
+    val onMicCheckClicked: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) runMicCheckToggle()
+        else micCheckPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
     val onStopClicked: () -> Unit = {
         scope.launch {
+            stopClipPreview()
+            showLiveClipEditor = false
             recorder.stopRecordingAndAwait()
             val hasTake = recorder.hasCapturedTake || telemetry.durationMs >= 250L
-            telemetry = telemetry.copy(isRecording = false, status = VocalProximityStatus.STANDBY)
+            lastQualityReport = if (hasTake) recorder.takeQualityReport else null
+            telemetry = telemetry.copy(isRecording = false, isPaused = false, isMicChecking = false, status = VocalProximityStatus.STANDBY)
             hasPendingTake = hasTake
             if (hasTake) {
+                val captured = recorder.getCapturedSamplesCopy()
+                clipOriginalSamples = captured
+                clipUndoStack.clear()
+                clipRedoStack.clear()
+                clipTimeline = VocalClipTimelineEngine.fromFullTake(
+                    samples = captured,
+                    label = "Klip 1",
+                    bookmarks = liveBookmarks.toList()
+                )
                 val stamp = (System.currentTimeMillis() / 1000) % 10000
-                takeNameInput = if (recorder.hasKaraokeInTake) {
-                    "Karaoke_1m_$stamp"
-                } else if (selectedMode == VocalRecordMode.FAR_1M) {
-                    "Vokal_1m_$stamp"
-                } else {
-                    "Vokal_$stamp"
+                takeNameInput = when {
+                    recorder.hasKaraokeInTake -> "Karaoke_${selectedMode.shortLabel.replace(" ", "")}_$stamp"
+                    selectedMode == VocalRecordMode.FAR_1M -> "Vokal_1m_$stamp"
+                    selectedMode == VocalRecordMode.STUDIO_RAW -> "Vokal_Studio_$stamp"
+                    else -> "Vokal_$stamp"
                 }
                 mixSettings = VocalMixSettings(
                     vocalGain = 1.15f,
@@ -411,10 +536,11 @@ internal fun VocalRecorderPanel(
                     vocalOffsetMs = recorder.recommendedOffsetMs
                 )
                 if (recorder.hasKaraokeInTake) {
-                    showSaveDialog = true
-                    onShowMessage("Rekaman karaoke selesai! Simpan vokal terpisah & hasil menyatu dengan musik.")
+                    onShowMessage("Rekaman selesai! Edit klip bila perlu atau langsung Simpan 2 WAV.")
                 } else {
-                    onShowMessage("Rekaman selesai. Tekan Simpan WAV untuk menyimpan vokal jernih.")
+                    val q = lastQualityReport
+                    val scoreTxt = if (q != null) " (Skor ${q.score}/100 - ${q.ratingLabel})" else ""
+                    onShowMessage("Rekaman selesai$scoreTxt. Anda bisa belah/potong/geser klip sebelum Simpan WAV.")
                 }
             }
         }
@@ -459,11 +585,25 @@ internal fun VocalRecorderPanel(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             VocalRecordMode.entries.forEach { mode ->
                 val isSelected = selectedMode == mode
-                val modeAccent = if (mode == VocalRecordMode.FAR_1M) VrGreen else VrCyan
+                val modeAccent = when (mode) {
+                    VocalRecordMode.FAR_1M -> VrGreen
+                    VocalRecordMode.STUDIO_RAW -> VrPurple
+                    VocalRecordMode.NORMAL -> VrCyan
+                }
+                val modeTitle = when (mode) {
+                    VocalRecordMode.FAR_1M -> "Jarak 1 m"
+                    VocalRecordMode.STUDIO_RAW -> "Studio"
+                    VocalRecordMode.NORMAL -> "Normal"
+                }
+                val modeSub = when (mode) {
+                    VocalRecordMode.FAR_1M -> "Fokus vokal ≤${distancePreset.shortLabel}, tolak bising."
+                    VocalRecordMode.STUDIO_RAW -> "Murni tanpa warna, cocok mic USB."
+                    VocalRecordMode.NORMAL -> "Standar ruang, suasana natural."
+                }
                 Surface(
                     onClick = { if (!telemetry.isRecording) selectedMode = mode },
                     color = if (isSelected) modeAccent.copy(alpha = 0.14f) else VrPanel,
@@ -478,32 +618,34 @@ internal fun VocalRecorderPanel(
                         .testTag("vocal_quick_mode_${mode.name.lowercase()}")
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 if (isSelected) Icons.Default.CheckCircle else Icons.Default.Mic,
                                 contentDescription = null,
                                 tint = if (isSelected) modeAccent else Color.White.copy(alpha = 0.55f),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = if (mode == VocalRecordMode.FAR_1M) "Jarak 1 m" else "Dekat",
+                                text = modeTitle,
                                 color = Color.White,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Text(
-                            text = if (mode == VocalRecordMode.FAR_1M) "Fokus suara jelas dalam ${distancePreset.shortLabel}, tolak bising luar jarak." else "Mic dekat, cocok menangkap suasana ruangan.",
+                            text = modeSub,
                             color = Color.White.copy(alpha = 0.65f),
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp
+                            fontSize = 9.5.sp,
+                            lineHeight = 13.sp,
+                            maxLines = 2
                         )
                     }
                 }
@@ -670,11 +812,17 @@ internal fun VocalRecorderPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val dotColor = when {
+                            telemetry.isPaused -> VrGold
+                            telemetry.isRecording -> VrRed
+                            telemetry.isMicChecking -> VrCyan
+                            else -> Color.White.copy(alpha = 0.35f)
+                        }
                         Box(
                             modifier = Modifier
                                 .size(10.dp)
                                 .clip(CircleShape)
-                                .background(if (telemetry.isRecording) VrRed else Color.White.copy(alpha = 0.35f))
+                                .background(dotColor)
                         )
                         Text(
                             formatRecordDuration(telemetry.durationMs),
@@ -683,16 +831,50 @@ internal fun VocalRecorderPanel(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Black
                         )
+                        if (telemetry.isPaused) {
+                            Surface(color = VrGold.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                                Text(
+                                    "JEDA",
+                                    color = VrGold,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else if (telemetry.isMicChecking) {
+                            Surface(color = VrCyan.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                                Text(
+                                    "CEK MIC",
+                                    color = VrCyan,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
-                    Surface(color = statusColor.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
-                        Text(
-                            "${telemetry.rmsDb.roundToInt()} dBFS",
-                            color = statusColor,
-                            fontSize = 11.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (telemetry.isClipping) {
+                            Surface(color = VrRed, shape = RoundedCornerShape(6.dp)) {
+                                Text(
+                                    "CLIP!",
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Surface(color = statusColor.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                "${telemetry.rmsDb.roundToInt()} dBFS",
+                                color = statusColor,
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
 
@@ -738,7 +920,11 @@ internal fun VocalRecorderPanel(
                                 fontWeight = FontWeight.Black
                             )
                             Text(
-                                text = "Ambil jarak 1 m dari mikrofon...",
+                                text = when (selectedMode) {
+                                    VocalRecordMode.FAR_1M -> "Ambil jarak 1 m dari mikrofon..."
+                                    VocalRecordMode.STUDIO_RAW -> "Bersiap... mode Studio Murni aktif"
+                                    VocalRecordMode.NORMAL -> "Bersiap mulai bernyanyi..."
+                                },
                                 color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -906,19 +1092,48 @@ internal fun VocalRecorderPanel(
                     }
                 }
 
-                // Count-in 3-2-1 toggle chip (visible in FAR_1M while idle)
-                if (!telemetry.isRecording && countInRemaining == 0 && selectedMode == VocalRecordMode.FAR_1M) {
+                // Count-in 3-2-1 toggle chip & Cek Mic shortcut while idle
+                if (!telemetry.isRecording && countInRemaining == 0) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "Jeda hitung mundur (langkah mundur 1 m)",
-                            color = Color.White.copy(alpha = 0.72f),
-                            fontSize = 10.5.sp,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Surface(
+                            onClick = onMicCheckClicked,
+                            color = if (telemetry.isMicChecking) VrCyan.copy(alpha = 0.22f) else VrCard,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .border(
+                                    0.9.dp,
+                                    if (telemetry.isMicChecking) VrCyan else VrHairline,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .testTag("vocal_mic_check_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.GraphicEq,
+                                    contentDescription = null,
+                                    tint = if (telemetry.isMicChecking) VrCyan else Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (telemetry.isMicChecking) "Hentikan Cek Mic" else "Cek Mic",
+                                    color = if (telemetry.isMicChecking) VrCyan else Color.White.copy(alpha = 0.85f),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         Surface(
                             onClick = { countInEnabled = !countInEnabled },
                             color = if (countInEnabled) VrGold.copy(alpha = 0.18f) else VrCard,
@@ -935,43 +1150,298 @@ internal fun VocalRecorderPanel(
                             Text(
                                 text = if (countInEnabled) "Hitung 3d ✓" else "Langsung",
                                 color = if (countInEnabled) VrGold else Color.White.copy(alpha = 0.75f),
-                                fontSize = 10.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
                     }
                 }
 
-                // Primary Record / Cancel Count-In / Stop Button inside booth monitor card
-                PremiumButton(
-                    text = when {
-                        countInRemaining > 0 -> "Batal Hitung Mundur ($countInRemaining)"
-                        telemetry.isRecording -> "Berhenti Merekam"
-                        karaokeTrack != null -> "Mulai Rekam Karaoke"
-                        else -> "Mulai Rekam (${selectedMode.shortLabel})"
-                    },
-                    onClick = {
-                        when {
-                            countInRemaining > 0 -> {
-                                countInJob?.cancel()
-                                countInRemaining = 0
+                // Primary Record / Pause / Resume / Cancel Count-In / Stop Controls
+                if (telemetry.isRecording) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PremiumButton(
+                            text = if (telemetry.isPaused) "Lanjut" else "Jeda",
+                            onClick = {
+                                if (telemetry.isPaused) {
+                                    stopClipPreview()
+                                    showLiveClipEditor = false
+                                    recorder.resumeRecording()
+                                } else {
+                                    recorder.pauseRecording()
+                                }
+                            },
+                            tier = PremiumButtonTier.SECONDARY,
+                            leadingIcon = if (telemetry.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            accentColor = VrGold,
+                            contentColor = VrGold,
+                            fontSize = 13.sp,
+                            cornerRadius = 99.dp,
+                            minHeight = 52.dp,
+                            modifier = Modifier.weight(0.95f),
+                            testTag = "vocal_pause_resume_btn"
+                        )
+                        PremiumButton(
+                            text = "Berhenti",
+                            onClick = onStopClicked,
+                            tier = PremiumButtonTier.DANGER,
+                            leadingIcon = Icons.Default.Stop,
+                            accentColor = VrRed,
+                            contentColor = Color.White,
+                            fontSize = 13.5.sp,
+                            cornerRadius = 99.dp,
+                            minHeight = 52.dp,
+                            modifier = Modifier.weight(1.25f),
+                            testTag = "vocal_record_toggle_btn"
+                        )
+                    }
+                    // Live Mid-Take Studio Strip: Undo -3s, Marker Pin, & Pause-Time Clip Editor
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = {
+                                val cutMs = recorder.discardLastMs(3000L)
+                                if (cutMs > 0L) {
+                                    liveBookmarks.removeAll { it.positionMs > (telemetry.durationMs - cutMs).coerceAtLeast(0L) }
+                                    onShowMessage("Undo rekaman: ${cutMs / 1000f} detik terakhir dibuang.")
+                                } else {
+                                    onShowMessage("Belum ada audio untuk di-undo.")
+                                }
+                            },
+                            color = VrCard,
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .border(0.85.dp, VrRed.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                                .testTag("vocal_live_undo_3s_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.Restore, contentDescription = null, tint = VrRed, modifier = Modifier.size(14.dp))
+                                Text("Undo -3d", color = VrRed, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             }
-                            telemetry.isRecording -> onStopClicked()
-                            else -> onStartClicked()
                         }
-                    },
-                    enabled = !isDecodingKaraoke,
-                    tier = if (telemetry.isRecording || countInRemaining > 0) PremiumButtonTier.DANGER else PremiumButtonTier.PRIMARY,
-                    leadingIcon = if (telemetry.isRecording || countInRemaining > 0) Icons.Default.Stop else Icons.Default.Mic,
-                    accentColor = if (telemetry.isRecording || countInRemaining > 0) VrRed else VrAccent,
-                    contentColor = if (telemetry.isRecording || countInRemaining > 0) Color.White else Color(0xFF140A02),
-                    fontSize = 14.sp,
-                    cornerRadius = 99.dp,
-                    minHeight = 54.dp,
+                        Surface(
+                            onClick = {
+                                val label = "M${liveBookmarks.size + 1}"
+                                liveBookmarks.add(VocalTakeBookmark(positionMs = telemetry.durationMs, label = label))
+                                onShowMessage("Penanda $label dipasang di ${formatRecordDuration(telemetry.durationMs)}.")
+                            },
+                            color = VrCard,
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .border(0.85.dp, VrGold.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                                .testTag("vocal_live_marker_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.Bookmark, contentDescription = null, tint = VrGold, modifier = Modifier.size(14.dp))
+                                Text(
+                                    if (liveBookmarks.isEmpty()) "+ Penanda" else "Penanda (${liveBookmarks.size})",
+                                    color = VrGold,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = {
+                                if (!telemetry.isPaused) {
+                                    recorder.pauseRecording()
+                                }
+                                val snap = recorder.getLivePcmSnapshot()
+                                if (snap.size < 400) {
+                                    onShowMessage("Rekam minimal 0.1 detik dulu sebelum mengedit klip.")
+                                } else {
+                                    clipOriginalSamples = snap
+                                    clipUndoStack.clear()
+                                    clipRedoStack.clear()
+                                    clipTimeline = VocalClipTimelineEngine.fromFullTake(
+                                        samples = snap,
+                                        label = "Klip 1",
+                                        bookmarks = liveBookmarks.toList()
+                                    )
+                                    showLiveClipEditor = true
+                                }
+                            },
+                            color = if (showLiveClipEditor) VrGold.copy(alpha = 0.22f) else VrCard,
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .border(0.85.dp, VrCyan.copy(alpha = 0.6f), RoundedCornerShape(9.dp))
+                                .testTag("vocal_live_edit_clips_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.CallSplit, contentDescription = null, tint = VrCyan, modifier = Modifier.size(14.dp))
+                                Text("Edit Klip Live", color = VrCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                } else {
+                    PremiumButton(
+                        text = when {
+                            countInRemaining > 0 -> "Batal Hitung Mundur ($countInRemaining)"
+                            karaokeTrack != null -> "Mulai Rekam Karaoke"
+                            else -> "Mulai Rekam (${selectedMode.shortLabel})"
+                        },
+                        onClick = {
+                            when {
+                                countInRemaining > 0 -> {
+                                    countInJob?.cancel()
+                                    countInRemaining = 0
+                                }
+                                else -> onStartClicked()
+                            }
+                        },
+                        enabled = !isDecodingKaraoke,
+                        tier = if (countInRemaining > 0) PremiumButtonTier.DANGER else PremiumButtonTier.PRIMARY,
+                        leadingIcon = if (countInRemaining > 0) Icons.Default.Stop else Icons.Default.Mic,
+                        accentColor = if (countInRemaining > 0) VrRed else VrAccent,
+                        contentColor = if (countInRemaining > 0) Color.White else Color(0xFF140A02),
+                        fontSize = 14.sp,
+                        cornerRadius = 99.dp,
+                        minHeight = 54.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "vocal_record_toggle_btn"
+                    )
+                }
+            }
+        }
+
+        // Live Pause-Time Clip Editor (Edit / Split / Trim / Shift / Undo / Redo before Resuming!)
+        if (telemetry.isRecording && showLiveClipEditor && clipTimeline.clips.isNotEmpty()) {
+            VocalClipTimelineEditor(
+                title = "Editor Klip Live (Rekaman Dijeda)",
+                isLivePausedMode = true,
+                state = clipTimeline,
+                canUndo = clipUndoStack.isNotEmpty(),
+                canRedo = clipRedoStack.isNotEmpty(),
+                undoCount = clipUndoStack.size,
+                redoCount = clipRedoStack.size,
+                isPlayingPreview = isPreviewPlaying,
+                onStateChange = { clipTimeline = it },
+                onCommitUndoSnapshot = pushClipUndo,
+                onUndo = {
+                    if (clipUndoStack.isNotEmpty()) {
+                        clipRedoStack.add(clipTimeline)
+                        clipTimeline = clipUndoStack.removeAt(clipUndoStack.lastIndex)
+                    }
+                },
+                onRedo = {
+                    if (clipRedoStack.isNotEmpty()) {
+                        clipUndoStack.add(clipTimeline)
+                        clipTimeline = clipRedoStack.removeAt(clipRedoStack.lastIndex)
+                    }
+                },
+                onTogglePreview = toggleClipPreview,
+                onAddMarker = {
+                    val bm = VocalTakeBookmark(positionMs = clipTimeline.playheadMs, label = "M${clipTimeline.bookmarks.size + 1}")
+                    liveBookmarks.add(bm)
+                    clipTimeline = clipTimeline.copy(bookmarks = clipTimeline.bookmarks + bm)
+                },
+                onResetOriginal = {
+                    clipTimeline = VocalClipTimelineEngine.fromFullTake(clipOriginalSamples, "Klip 1", liveBookmarks.toList())
+                },
+                onApplyLiveToRecorder = {
+                    stopClipPreview()
+                    val rendered = VocalClipTimelineEngine.renderTimelinePcm(clipTimeline.clips)
+                    recorder.replaceLivePcm(rendered)
+                    showLiveClipEditor = false
+                    onShowMessage("Hasil edit klip diterapkan ke rekaman aktif! Tekan Lanjut untuk merekam sambungan.")
+                },
+                onCloseLiveEditor = {
+                    stopClipPreview()
+                    showLiveClipEditor = false
+                },
+                onShowMessage = onShowMessage
+            )
+        }
+
+        // Studio Mic Gain & Hum Filter Card (always accessible for crisp recording!)
+        Surface(
+            color = VrPanel,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, VrHairline, RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    testTag = "vocal_record_toggle_btn"
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Penguatan Mic (Gain)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${String.format("%.1f", inputGain)}×",
+                        color = if (inputGain > 1.8f) VrGold else VrCyan,
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+                Slider(
+                    value = inputGain,
+                    onValueChange = {
+                        inputGain = it
+                        recorder.setInputGain(it)
+                    },
+                    valueRange = 0.5f..2.5f,
+                    colors = SliderDefaults.colors(thumbColor = VrCyan, activeTrackColor = VrCyan)
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Redam Dengung Listrik", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(50 to "50 Hz", 60 to "60 Hz", 0 to "Off").forEach { (hz, label) ->
+                            val active = humNotchHz == hz
+                            Surface(
+                                onClick = {
+                                    humNotchHz = hz
+                                    recorder.setHumNotchHz(hz)
+                                },
+                                color = if (active) VrCyan.copy(alpha = 0.2f) else VrCard,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .border(0.8.dp, if (active) VrCyan else VrHairline, RoundedCornerShape(8.dp))
+                                    .testTag("vocal_hum_notch_$hz")
+                            ) {
+                                Text(
+                                    label,
+                                    color = if (active) VrCyan else Color.White.copy(alpha = 0.72f),
+                                    fontSize = 10.sp,
+                                    fontWeight = if (active) FontWeight.Black else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1098,6 +1568,99 @@ internal fun VocalRecorderPanel(
         )
 
         if (hasPendingTake && !telemetry.isRecording) {
+            if (clipTimeline.clips.isNotEmpty()) {
+                VocalClipTimelineEditor(
+                    title = "Editor Klip Vokal",
+                    isLivePausedMode = false,
+                    state = clipTimeline,
+                    canUndo = clipUndoStack.isNotEmpty(),
+                    canRedo = clipRedoStack.isNotEmpty(),
+                    undoCount = clipUndoStack.size,
+                    redoCount = clipRedoStack.size,
+                    isPlayingPreview = isPreviewPlaying,
+                    onStateChange = {
+                        clipTimeline = it
+                        syncClipTimelineQuality(it)
+                    },
+                    onCommitUndoSnapshot = pushClipUndo,
+                    onUndo = {
+                        if (clipUndoStack.isNotEmpty()) {
+                            clipRedoStack.add(clipTimeline)
+                            val prev = clipUndoStack.removeAt(clipUndoStack.lastIndex)
+                            clipTimeline = prev
+                            syncClipTimelineQuality(prev)
+                        }
+                    },
+                    onRedo = {
+                        if (clipRedoStack.isNotEmpty()) {
+                            clipUndoStack.add(clipTimeline)
+                            val next = clipRedoStack.removeAt(clipRedoStack.lastIndex)
+                            clipTimeline = next
+                            syncClipTimelineQuality(next)
+                        }
+                    },
+                    onTogglePreview = toggleClipPreview,
+                    onAddMarker = {
+                        val bm = VocalTakeBookmark(positionMs = clipTimeline.playheadMs, label = "M${clipTimeline.bookmarks.size + 1}")
+                        clipTimeline = clipTimeline.copy(bookmarks = clipTimeline.bookmarks + bm)
+                    },
+                    onResetOriginal = {
+                        val restored = VocalClipTimelineEngine.fromFullTake(clipOriginalSamples, "Klip 1", liveBookmarks.toList())
+                        clipTimeline = restored
+                        syncClipTimelineQuality(restored)
+                    },
+                    onShowMessage = onShowMessage
+                )
+            }
+            lastQualityReport?.let { q ->
+                val qColor = when {
+                    q.score >= 82 -> VrGreen
+                    q.score >= 62 -> VrGold
+                    else -> VrRed
+                }
+                Surface(
+                    color = VrPanel,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, qColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        .testTag("vocal_quality_report_card")
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Laporan Kualitas Rekaman", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Surface(color = qColor.copy(alpha = 0.2f), shape = RoundedCornerShape(7.dp)) {
+                                Text(
+                                    "${q.score}/100 • ${q.ratingLabel}",
+                                    color = qColor,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            QualityStatChip("Puncak", "${q.peakDb.roundToInt()} dB", if (q.peakDb > -0.8f) VrRed else VrCyan, Modifier.weight(1f))
+                            QualityStatChip("Rata-rata", "${q.rmsDb.roundToInt()} dB", VrGreen, Modifier.weight(1f))
+                            QualityStatChip("SNR", "${q.estimatedSnrDb.roundToInt()} dB", if (q.estimatedSnrDb >= 14f) VrGreen else VrGold, Modifier.weight(1f))
+                            QualityStatChip("Klip", "${q.clippedSamples}", if (q.clippedSamples > 5) VrRed else VrGreen, Modifier.weight(1f))
+                        }
+                        Text(
+                            q.recommendation,
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp
+                        )
+                    }
+                }
+            }
             Surface(
                 color = VrGreen.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(16.dp),
@@ -1376,6 +1939,11 @@ internal fun VocalRecorderPanel(
             onMixSettingsChange = { mixSettings = it },
             onSaveBoth = {
                 isSaving = true
+                stopClipPreview()
+                val editedPcm = if (clipTimeline.clips.isNotEmpty()) {
+                    VocalClipTimelineEngine.renderTimelinePcm(clipTimeline.clips)
+                } else ShortArray(0)
+                if (editedPcm.isNotEmpty()) recorder.replaceCapturedSamples(editedPcm)
                 // Capture karaoke link metadata BEFORE clearCapturedTake() resets it
                 val capturedKaraokeUri = recorder.karaokeUriForSave
                 val capturedKaraokeTitle = recorder.karaokeTitleForSave
@@ -1402,6 +1970,9 @@ internal fun VocalRecorderPanel(
                         )
                         takeRecords = VocalTakeSessionStore.upsert(context, record)
                         hasPendingTake = false
+                        clipTimeline = VocalClipTimelineState()
+                        clipUndoStack.clear()
+                        clipRedoStack.clear()
                         recorder.clearCapturedTake()
                         showSaveDialog = false
                         onVocalSaved(pair.mixTake.uri, "${pair.mixTake.fileName} & ${pair.vocalTake.fileName}")
@@ -1412,6 +1983,11 @@ internal fun VocalRecorderPanel(
             },
             onSaveVocalOnly = {
                 isSaving = true
+                stopClipPreview()
+                val editedPcm = if (clipTimeline.clips.isNotEmpty()) {
+                    VocalClipTimelineEngine.renderTimelinePcm(clipTimeline.clips)
+                } else ShortArray(0)
+                if (editedPcm.isNotEmpty()) recorder.replaceCapturedSamples(editedPcm)
                 val capturedKaraokeUri = recorder.karaokeUriForSave
                 val capturedKaraokeTitle = recorder.karaokeTitleForSave
                 val capturedKaraokeStartFrame = recorder.karaokeStartFrameForSave
@@ -1434,6 +2010,9 @@ internal fun VocalRecorderPanel(
                         )
                         takeRecords = VocalTakeSessionStore.upsert(context, record)
                         hasPendingTake = false
+                        clipTimeline = VocalClipTimelineState()
+                        clipUndoStack.clear()
+                        clipRedoStack.clear()
                         recorder.clearCapturedTake()
                         showSaveDialog = false
                         onVocalSaved(take.uri, take.fileName)
@@ -1947,6 +2526,42 @@ private fun VocalBoothSectionHeader(
                 color = Color.White.copy(alpha = 0.58f),
                 fontSize = 10.5.sp,
                 lineHeight = 14.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun QualityStatChip(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = VrCard,
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier.border(0.7.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = label,
+                color = Color.White.copy(alpha = 0.56f),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+            Text(
+                text = value,
+                color = accent,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Black,
+                maxLines = 1
             )
         }
     }

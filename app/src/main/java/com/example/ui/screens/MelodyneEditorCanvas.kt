@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.GraphicEq
@@ -45,13 +48,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +76,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +101,7 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 // Modern Executive Obsidian + Authentic Melodyne Studio 5 Palette
 internal val MelCanvasBg = Color(0xFF040720)
@@ -212,13 +221,13 @@ internal fun MelodyneNoteReadoutBar(
                     abs(devCents) <= 30 -> Color(0xFFFFC857)
                     else -> Color(0xFFFF6B6B)
                 }
-                val devText = if (abs(devCents) <= 8) "PAS" else "${if (devCents > 0) "+" else ""}${devCents} ct"
-                Column(modifier = Modifier.weight(1f)) {
+                val devText = if (abs(devCents) <= 8) "Pas" else "${if (devCents > 0) "+" else ""}${devCents}¢"
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = when {
-                                isHarmErased -> "$note (BISU)"
-                                seg.isMuted -> "$note (BISU)"
+                                isHarmErased -> "$note (Bisu)"
+                                seg.isMuted -> "$note (Bisu)"
                                 else -> "$note  ${String.format("%.1f", hz)} Hz"
                             },
                             color = if (isMutedNow) MelTraceRed else MelAmberBright,
@@ -266,8 +275,36 @@ internal fun MelodyneNoteReadoutBar(
                             }
                         }
                     }
+                    if (!isMutedNow) {
+                        val normDev = ((devCents.coerceIn(-50, 50) + 50f) / 100f)
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .height(4.dp)
+                        ) {
+                            val trackH = size.height
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.14f),
+                                cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                            )
+                            // Center target notch
+                            val cx = size.width * 0.5f
+                            drawLine(
+                                color = MelTeal.copy(alpha = 0.7f),
+                                start = Offset(cx, 0f),
+                                end = Offset(cx, trackH),
+                                strokeWidth = 1.4.dp.toPx()
+                            )
+                            val dotX = (normDev * size.width).coerceIn(2.dp.toPx(), size.width - 2.dp.toPx())
+                            drawCircle(
+                                color = devColor,
+                                radius = 2.4.dp.toPx(),
+                                center = Offset(dotX, trackH * 0.5f)
+                            )
+                        }
+                    }
                     Text(
-                        text = if (editingHarmony != null) "Algoritma: Harmoni • Seret ↑↓ geser nada • Bisu Harm. = bisukan"
+                        text = if (editingHarmony != null) "Harmoni • Seret ↑↓ geser nada • Bisu Harm. = bisukan"
                         else "Melodi • Getar ${(seg.vibratoScale * 100).roundToInt()}% • Vol ${String.format("%+.1f", ampDb)} dB • Karakter $fmtSign${String.format("%.1f", seg.formantShift)}",
                         color = MelMuted.copy(alpha = 0.85f),
                         fontSize = 8.8.sp,
@@ -292,7 +329,7 @@ internal fun MelodyneNoteReadoutBar(
                         .testTag("melodyne_snap_grid_toggle")
                 ) {
                     Text(
-                        if (settings.snapToScaleGrid) "KUNCI ON" else "BEBAS",
+                        if (settings.snapToScaleGrid) "Kunci On" else "Bebas",
                         color = if (settings.snapToScaleGrid) MelTeal else MelMuted,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
@@ -873,6 +910,8 @@ internal fun MelodyneEditorView(
     detectedChords: List<DetectedChordSpan> = emptyList(),
     fillAvailableHeight: Boolean = false,
     isFullScreen: Boolean = false,
+    onAuditionPianoKey: (Int) -> Unit = {},
+    onZoomChange: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val blockWidthDp = 44f * zoomLevel
@@ -883,15 +922,26 @@ internal fun MelodyneEditorView(
     val rulerHeight = if (hasChordStrip) 42.dp else 26.dp
     val musicHeight = if (beatGrid != null) (if (isFullScreen) 48.dp else 42.dp) else 0.dp
     val keyboardHeight = 280.dp
-    val sidebarWidth = if (isFullScreen) 54.dp else 46.dp
+    val sidebarWidth = if (isFullScreen) 56.dp else 48.dp
     val selectedNoteMidi = segments.getOrNull(selectedSegIndex)?.let { seg ->
         if (editingHarmony != null) seg.detectedMidi + getHarmonyShiftFor(editingHarmony, seg)
         else seg.targetMidi
     }?.roundToInt()
 
+    val haptic = LocalHapticFeedback.current
     var isDraggingBlob by remember { mutableStateOf(false) }
+    var lastHapticMidi by remember { mutableIntStateOf(-1) }
+    var pressedPianoMidi by remember { mutableIntStateOf(-1) }
+    var pressedPianoToken by remember { mutableIntStateOf(0) }
     var lastTapTimeMs by remember { mutableLongStateOf(0L) }
     var lastTapSegIdx by remember { mutableStateOf(-1) }
+
+    LaunchedEffect(pressedPianoToken) {
+        if (pressedPianoToken > 0) {
+            delay(280L)
+            pressedPianoMidi = -1
+        }
+    }
 
     val latestSegments by rememberUpdatedState(segments)
     val latestSelectedIdx by rememberUpdatedState(selectedSegIndex)
@@ -901,6 +951,7 @@ internal fun MelodyneEditorView(
     val latestMinMidi by rememberUpdatedState(minMidi)
     val latestMaxMidi by rememberUpdatedState(maxMidi)
     val latestTotalMs by rememberUpdatedState(totalMs)
+    val latestZoomLevel by rememberUpdatedState(zoomLevel)
     val latestGetHarmonyShiftFor by rememberUpdatedState(getHarmonyShiftFor)
     val latestOnSelectSegment by rememberUpdatedState(onSelectSegment)
     val latestOnPushUndo by rememberUpdatedState(onPushUndo)
@@ -912,6 +963,8 @@ internal fun MelodyneEditorView(
     val latestOnNudgeTiming by rememberUpdatedState(onNudgeTiming)
     val latestOnSeekMs by rememberUpdatedState(onSeekMs)
     val latestOnToggleHarmonyNoteMuted by rememberUpdatedState(onToggleHarmonyNoteMuted)
+    val latestOnAuditionPianoKey by rememberUpdatedState(onAuditionPianoKey)
+    val latestOnZoomChange by rememberUpdatedState(onZoomChange)
 
     val isBlackKey = { m: Int ->
         val pc = ((m % 12) + 12) % 12
@@ -952,12 +1005,35 @@ internal fun MelodyneEditorView(
         return if (distY <= maxGrabPx) xIdx else -1
     }
 
-    Row(
+    val scaleRootPc = settings.scale.pitchClasses.firstOrNull() ?: -1
+    val activePlaySeg = remember(segments, playheadMs, isPlaying) {
+        if (isPlaying || playheadMs > 0L) segments.firstOrNull { it.isVoiced && playheadMs in it.startMs..it.endMs } else null
+    }
+    val playingNoteMidi = remember(activePlaySeg, editingHarmony, getHarmonyShiftFor) {
+        activePlaySeg?.let { seg ->
+            if (editingHarmony != null) seg.detectedMidi + getHarmonyShiftFor(editingHarmony, seg)
+            else seg.targetMidi
+        }?.roundToInt()
+    }
+    val activeChordPcs = remember(detectedChords, playheadMs, selectedSegIndex, segments) {
+        val refMs = if (playheadMs > 0L) playheadMs else segments.getOrNull(selectedSegIndex)?.let { (it.startMs + it.endMs) / 2L } ?: 0L
+        detectedChords.firstOrNull { refMs in it.startMs..it.endMs }?.chordPitchClasses ?: emptySet()
+    }
+    val miniMapScope = rememberCoroutineScope()
+    val showMiniMap = segments.size >= 4
+    val miniMapH = if (showMiniMap) 26.dp else 0.dp
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (fillAvailableHeight) Modifier.fillMaxHeight() else Modifier.height(rulerHeight + keyboardHeight + musicHeight))
+            .then(if (fillAvailableHeight) Modifier.fillMaxHeight() else Modifier.height(rulerHeight + keyboardHeight + musicHeight + miniMapH))
             .clip(RoundedCornerShape(if (isFullScreen) 10.dp else 12.dp))
             .border(0.9.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(if (isFullScreen) 10.dp else 12.dp))
+    ) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (fillAvailableHeight) Modifier.weight(1f) else Modifier.height(rulerHeight + keyboardHeight + musicHeight))
     ) {
         // Left authentic Piano Keyboard Sidebar (aligned 1:1 with pitch grid)
         Column(modifier = Modifier.width(sidebarWidth).fillMaxHeight().background(Color(0xFF06090D))) {
@@ -970,9 +1046,9 @@ internal fun MelodyneEditorView(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("NADA", color = MelGold, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.9.sp)
+                    Text("Nada", color = MelGold, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                     if (hasChordStrip) {
-                        Text("AKOR", color = MelPurple, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+                        Text("Akor", color = MelPurple, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
                     }
                 }
             }
@@ -981,6 +1057,21 @@ internal fun MelodyneEditorView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (fillAvailableHeight) Modifier.weight(1f) else Modifier.height(keyboardHeight))
+                    .pointerInput(Unit) {
+                        detectTapGestures { pos ->
+                            val h = size.height.toFloat()
+                            if (h <= 1f) return@detectTapGestures
+                            val minM = latestMinMidi
+                            val maxM = latestMaxMidi
+                            val curSpan = (maxM - minM).coerceAtLeast(10f)
+                            val midiHit = (minM + ((h - pos.y) / h) * curSpan)
+                                .roundToInt()
+                                .coerceIn(minM.toInt(), maxM.toInt())
+                            pressedPianoMidi = midiHit
+                            pressedPianoToken++
+                            latestOnAuditionPianoKey(midiHit)
+                        }
+                    }
             ) {
                 val w = size.width
                 val h = size.height
@@ -1001,13 +1092,21 @@ internal fun MelodyneEditorView(
                     val black = isBlackKey(m)
                     val pc = ((m % 12) + 12) % 12
                     val inScale = pc in settings.scale.pitchClasses
+                    val isRoot = pc == scaleRootPc && scaleRootPc >= 0
+                    val isChordTone = pc in activeChordPcs
                     val isSelKey = selectedNoteMidi == m
+                    val isPlayingKey = isPlaying && playingNoteMidi == m
+                    val isPressedKey = pressedPianoMidi == m
                     val isC = pc == 0
 
                     val keyBg = when {
+                        isPressedKey -> MelTeal
+                        isPlayingKey -> Color(0xFF4BE0C4)
                         isSelKey -> MelAmber
+                        black && isChordTone -> Color(0xFF33264F)
                         black && inScale -> Color(0xFF1E293B)
                         black -> Color(0xFF10141C)
+                        isChordTone -> Color(0xFFECE2FF)
                         inScale -> Color(0xFFE7ECF4)
                         else -> Color(0xFFB5C0D0)
                     }
@@ -1030,16 +1129,28 @@ internal fun MelodyneEditorView(
                         end = Offset(w, top + keyH),
                         strokeWidth = 0.9f
                     )
-                    if (inScale && !isSelKey) {
+                    if (isRoot && !isSelKey && !isPressedKey && !isPlayingKey) {
+                        drawCircle(
+                            color = MelGold,
+                            radius = 2.8.dp.toPx(),
+                            center = Offset(5.5.dp.toPx(), yCenter)
+                        )
+                    } else if (isChordTone && !isSelKey && !isPressedKey && !isPlayingKey) {
+                        drawCircle(
+                            color = MelPurple,
+                            radius = 2.2.dp.toPx(),
+                            center = Offset(5.dp.toPx(), yCenter)
+                        )
+                    } else if (inScale && !isSelKey && !isPressedKey && !isPlayingKey) {
                         drawCircle(
                             color = MelTeal,
-                            radius = 2.dp.toPx(),
+                            radius = 1.9.dp.toPx(),
                             center = Offset(5.dp.toPx(), yCenter)
                         )
                     }
-                    if (isC || isSelKey || (isFullScreen && !black && keyH >= 13f) || (keyCount <= 18 && !black && keyH >= 14f)) {
-                        textPaint.color = if (isSelKey || !black) Color(0xFF0C1118).toArgb() else Color.White.toArgb()
-                        textPaint.isFakeBoldText = isC || isSelKey
+                    if (isC || isSelKey || isPressedKey || isPlayingKey || isRoot || (isFullScreen && !black && keyH >= 13f) || (keyCount <= 18 && !black && keyH >= 14f)) {
+                        textPaint.color = if (isPressedKey || isPlayingKey || isSelKey || !black) Color(0xFF0C1118).toArgb() else Color.White.toArgb()
+                        textPaint.isFakeBoldText = isC || isSelKey || isPressedKey || isPlayingKey || isRoot
                         val lbl = midiToNoteName(m.toFloat())
                         val textY = (yCenter + 3.dp.toPx()).coerceIn(9.dp.toPx(), h - 3.dp.toPx())
                         val labelOffsetX = if (isFullScreen) 24.dp.toPx() else 21.dp.toPx()
@@ -1056,7 +1167,7 @@ internal fun MelodyneEditorView(
                         .background(Color(0xFF151026)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("MUSIK", color = MelPurple, fontSize = 7.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                    Text("Musik", color = MelPurple, fontSize = 8.sp, fontWeight = FontWeight.Black)
                 }
             }
         }
@@ -1075,11 +1186,20 @@ internal fun MelodyneEditorView(
                     .width(canvasWidthDp.dp)
                     .height(rulerHeight)
                     .background(Color(0xFF121822))
-                    .pointerInput(totalMs) {
+                    .pointerInput(Unit) {
                         detectTapGestures { pos ->
                             if (size.width > 1) {
                                 val frac = (pos.x / size.width).coerceIn(0f, 1f)
-                                onSeekMs((frac * totalMs).toLong())
+                                latestOnSeekMs((frac * latestTotalMs).toLong())
+                            }
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ ->
+                            if (size.width > 1) {
+                                change.consume()
+                                val frac = (change.position.x / size.width).coerceIn(0f, 1f)
+                                latestOnSeekMs((frac * latestTotalMs).toLong())
                             }
                         }
                     }
@@ -1346,6 +1466,11 @@ internal fun MelodyneEditorView(
                                                             rawNewShift.coerceIn(-6f, 6f)
                                                         }
                                                     }
+                                                    val snappedRound = (curSeg.detectedMidi + clampedShift).roundToInt()
+                                                    if (snappedRound != lastHapticMidi) {
+                                                        lastHapticMidi = snappedRound
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
                                                     latestOnShiftSelected(clampedShift)
                                                 }
                                             }
@@ -1355,8 +1480,30 @@ internal fun MelodyneEditorView(
                             } else {
                                 // Touched empty space: allow scrolling freely; select note only on quick stationary tap
                                 var movedEmpty = false
+                                var lastPinchDist = -1f
                                 while (true) {
                                     val event = awaitPointerEvent()
+                                    val pressedChanges = event.changes.filter { it.pressed }
+                                    if (pressedChanges.size >= 2 && latestOnZoomChange != null) {
+                                        val dx = pressedChanges[0].position.x - pressedChanges[1].position.x
+                                        val dy = pressedChanges[0].position.y - pressedChanges[1].position.y
+                                        val dist = sqrt(dx * dx + dy * dy)
+                                        if (lastPinchDist > 12f && dist > 12f) {
+                                            val ratio = dist / lastPinchDist
+                                            if (abs(ratio - 1f) > 0.025f) {
+                                                val nextZoom = (latestZoomLevel * ratio).coerceIn(1f, 4f)
+                                                latestOnZoomChange?.invoke(nextZoom)
+                                                lastPinchDist = dist
+                                                pressedChanges.forEach { it.consume() }
+                                            }
+                                        } else {
+                                            lastPinchDist = dist
+                                        }
+                                        movedEmpty = true
+                                        continue
+                                    } else {
+                                        lastPinchDist = -1f
+                                    }
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) {
                                         if (!movedEmpty && fallbackIdx in segsNow.indices) {
@@ -1456,10 +1603,20 @@ internal fun MelodyneEditorView(
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
                             )
                         }
+                        if (cw >= 34f) {
+                            val wmPaint = android.graphics.Paint().apply {
+                                isAntiAlias = true
+                                color = MelPurple.copy(alpha = 0.42f).toArgb()
+                                textSize = 10.dp.toPx()
+                                isFakeBoldText = true
+                                typeface = android.graphics.Typeface.MONOSPACE
+                            }
+                            drawContext.canvas.nativeCanvas.drawText(ch.label, cx0 + 5.dp.toPx(), 18.dp.toPx(), wmPaint)
+                        }
                     }
                 }
 
-                // Selected note vertical spotlight
+                // Selected note vertical spotlight + horizontal target-pitch reference line
                 segments.getOrNull(selectedSegIndex)?.let { sel ->
                     val sx = (sel.startMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
                     val ex = (sel.endMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
@@ -1467,6 +1624,27 @@ internal fun MelodyneEditorView(
                         color = MelAmber.copy(alpha = 0.09f),
                         topLeft = Offset(sx, 0f),
                         size = Size((ex - sx).coerceAtLeast(8f), h)
+                    )
+                    val guideMidi = if (editingHarmony != null) {
+                        sel.detectedMidi + getHarmonyShiftFor(editingHarmony, sel)
+                    } else sel.targetMidi
+                    val gy = (h - ((guideMidi - minMidi) / span) * h).coerceIn(4f, h - 4f)
+                    drawLine(
+                        color = (if (editingHarmony != null) harmonyTrackColor(editingHarmony.voiceType.isHigh) else MelAmberBright).copy(alpha = 0.42f),
+                        start = Offset(0f, gy),
+                        end = Offset(w, gy),
+                        strokeWidth = 1.2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+                    )
+                }
+
+                // Auditioned piano key horizontal flash lane
+                if (pressedPianoMidi in minMidi.toInt()..maxMidi.toInt()) {
+                    val pyCenter = h - ((pressedPianoMidi - minMidi) / span) * h
+                    drawRect(
+                        color = MelTeal.copy(alpha = 0.14f),
+                        topLeft = Offset(0f, pyCenter - keyH * 0.5f),
+                        size = Size(w, keyH)
                     )
                 }
 
@@ -1675,6 +1853,19 @@ internal fun MelodyneEditorView(
                     }
 
                     val blobTop = (targY - blobH / 2f).coerceIn(4f, h - blobH - 4f)
+                    if (shifted) {
+                        val ghostTop = (origY - blobH / 2f).coerceIn(4f, h - blobH - 4f)
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.22f),
+                            topLeft = Offset(xStart, ghostTop),
+                            size = Size(blobW, blobH),
+                            cornerRadius = CornerRadius(blobH * 0.48f, blobH * 0.48f),
+                            style = Stroke(
+                                width = 1.2f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))
+                            )
+                        )
+                    }
                     val topColor = when {
                         seg.isMuted -> Color(0xFF28303D)
                         isSel -> MelAmberBright
@@ -1696,6 +1887,19 @@ internal fun MelodyneEditorView(
                         size = Size(blobW, blobH),
                         cornerRadius = CornerRadius(blobH * 0.48f, blobH * 0.48f)
                     )
+                    if (seg.isMuted && blobW >= 18f) {
+                        val step = 9f
+                        var sx = xStart + 4f
+                        while (sx < xStart + blobW - 4f) {
+                            drawLine(
+                                color = MelTraceRed.copy(alpha = 0.35f),
+                                start = Offset(sx, blobTop + blobH - 3f),
+                                end = Offset((sx + 7f).coerceAtMost(xStart + blobW - 3f), blobTop + 3f),
+                                strokeWidth = 1.1f
+                            )
+                            sx += step
+                        }
+                    }
                     drawRoundRect(
                         color = when {
                             isSel -> Color.White
@@ -1757,8 +1961,17 @@ internal fun MelodyneEditorView(
                             offKey -> Color.White.toArgb()
                             else -> Color(0xFF1F1202).toArgb()
                         }
+                        val noteLbl = if (seg.isMuted) {
+                            "Bisu"
+                        } else if (blobW >= 62f) {
+                            val devCt = ((seg.targetMidi - nearest) * 100f).roundToInt()
+                            if (abs(devCt) <= 8) "${midiToNoteName(seg.targetMidi)} ✓"
+                            else "${midiToNoteName(seg.targetMidi)} ${if (devCt > 0) "+" else ""}${devCt}¢"
+                        } else {
+                            midiToNoteName(seg.targetMidi)
+                        }
                         drawContext.canvas.nativeCanvas.drawText(
-                            if (seg.isMuted) "MUTE" else midiToNoteName(seg.targetMidi),
+                            noteLbl,
                             xStart + 4.dp.toPx(),
                             blobTop + blobH * 0.68f,
                             labelPaint
@@ -1791,18 +2004,37 @@ internal fun MelodyneEditorView(
                         val badgeText = when {
                             isHarmErased -> "DIHAPUS"
                             sel.isMuted -> "MUTED"
-                            isDraggingBlob -> "↕ ${midiToNoteName(dispMidi)} $ctStr$chordSuffix"
+                            isDraggingBlob && activeTool == MelodyneTool.DRIFT && editingHarmony == null ->
+                                "Getar ${(sel.vibratoScale * 100f).roundToInt()}%"
+                            isDraggingBlob && activeTool == MelodyneTool.FORMANT && editingHarmony == null ->
+                                "Fmt ${if (sel.formantShift >= 0f) "+" else ""}${String.format("%.1f", sel.formantShift)} st"
+                            isDraggingBlob && activeTool == MelodyneTool.AMP && editingHarmony == null -> {
+                                val dbVal = 20.0 * ln(sel.amplitudeGain.toDouble().coerceAtLeast(0.05)) / ln(10.0)
+                                "Vol ${if (dbVal >= 0) "+" else ""}${String.format("%.1f", dbVal)} dB"
+                            }
+                            isDraggingBlob && activeTool == MelodyneTool.TIMING ->
+                                "↔ Geser Ketukan"
+                            isDraggingBlob -> {
+                                val hzVal = com.example.media.VocalPitchCorrectionEngine.midiToHz(dispMidi).roundToInt()
+                                "↕ ${midiToNoteName(dispMidi)} $ctStr · ${hzVal}Hz$chordSuffix"
+                            }
                             else -> "${midiToNoteName(dispMidi)} $ctStr$chordSuffix"
                         }
                         val targY = (h - ((dispMidi - minMidi) / span) * h).coerceIn(18f, h - 18f)
-                        val extraW = if (chordSuffix.isNotEmpty()) 14.dp.toPx() else 0f
-                        val pillW = (if (isDraggingBlob) 82.dp.toPx() else 68.dp.toPx()) + extraW
+                        val extraW = (if (chordSuffix.isNotEmpty()) 14.dp.toPx() else 0f) +
+                            (if (isDraggingBlob && activeTool != MelodyneTool.PITCH) 22.dp.toPx() else 0f) +
+                            (if (isDraggingBlob && activeTool == MelodyneTool.PITCH) 36.dp.toPx() else 0f)
+                        val pillW = (if (isDraggingBlob) 88.dp.toPx() else 68.dp.toPx()) + extraW
                         val pillH = if (isDraggingBlob) 22.dp.toPx() else 18.dp.toPx()
                         val placeBelow = targY < 46.dp.toPx()
                         val pillTop = if (placeBelow) (targY + 20.dp.toPx()).coerceAtMost(h - pillH - 2f) else (targY - 38.dp.toPx()).coerceAtLeast(2f)
                         val pillLeft = (cx - pillW * 0.5f).coerceIn(2f, (w - pillW - 2f).coerceAtLeast(2f))
                         val borderCol = when {
                             sel.isMuted || isHarmErased -> MelTraceRed
+                            isDraggingBlob && activeTool == MelodyneTool.AMP -> MelAmberBright
+                            isDraggingBlob && activeTool == MelodyneTool.FORMANT -> MelTeal
+                            isDraggingBlob && activeTool == MelodyneTool.DRIFT -> MelTraceRed
+                            isDraggingBlob && activeTool == MelodyneTool.TIMING -> MelPurple
                             inChordTone && isDraggingBlob -> MelPurple
                             isDraggingBlob -> MelAmberBright
                             inChordTone -> MelPurple.copy(alpha = 0.9f)
@@ -1917,4 +2149,100 @@ internal fun MelodyneEditorView(
             }
         }
     }
+
+    // 4. Interactive Song Overview Mini-Map Scrubber (entire song contour, off-key ticks, live viewport)
+    if (showMiniMap) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(miniMapH)
+                .background(Color(0xFF070C14))
+                .pointerInput(totalMs) {
+                    detectTapGestures { pos ->
+                        if (size.width > 1) {
+                            val frac = (pos.x / size.width).coerceIn(0f, 1f)
+                            val targetMs = (frac * totalMs).toLong()
+                            latestOnSeekMs(targetMs)
+                            val maxScr = sharedScroll.maxValue
+                            if (maxScr > 0) {
+                                val targetPx = (frac * maxScr).roundToInt().coerceIn(0, maxScr)
+                                miniMapScope.launch { sharedScroll.animateScrollTo(targetPx) }
+                            }
+                        }
+                    }
+                }
+                .pointerInput(totalMs) {
+                    detectHorizontalDragGestures { change, _ ->
+                        if (size.width > 1) {
+                            change.consume()
+                            val frac = (change.position.x / size.width).coerceIn(0f, 1f)
+                            latestOnSeekMs((frac * totalMs).toLong())
+                            val maxScr = sharedScroll.maxValue
+                            if (maxScr > 0) {
+                                val targetPx = (frac * maxScr).roundToInt().coerceIn(0, maxScr)
+                                miniMapScope.launch { sharedScroll.scrollTo(targetPx) }
+                            }
+                        }
+                    }
+                }
+        ) {
+            val w = size.width
+            val h = size.height
+            drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, 0f), Offset(w, 0f), strokeWidth = 1f)
+
+            // Draw mini note ticks across the full vocal timeline
+            segments.forEachIndexed { i, seg ->
+                if (!seg.isVoiced) return@forEachIndexed
+                val x0 = (seg.startMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
+                val x1 = (seg.endMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
+                val m = if (editingHarmony != null) seg.detectedMidi + getHarmonyShiftFor(editingHarmony, seg) else seg.targetMidi
+                val ny = (h - ((m - minMidi) / span) * (h - 6f) - 3f).coerceIn(3f, h - 3f)
+                val nearest = settings.scale.nearestMidiNote(seg.targetMidi)
+                val offKey = !seg.isMuted && abs(seg.targetMidi - nearest) > 0.25f
+                val edited = abs(seg.shiftSemitones) > 0.04f
+                val col = when {
+                    i == selectedSegIndex -> Color.White
+                    seg.isMuted -> Color(0xFF475569)
+                    editingHarmony != null -> harmonyTrackColor(editingHarmony.voiceType.isHigh)
+                    offKey -> MelTraceRed
+                    edited -> MelTeal
+                    else -> MelAmber.copy(alpha = 0.78f)
+                }
+                drawLine(
+                    color = col,
+                    start = Offset(x0, ny),
+                    end = Offset(max(x0 + 2f, x1), ny),
+                    strokeWidth = if (i == selectedSegIndex) 3.4f else 2.2f,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Viewport indicator box synced with sharedScroll
+            val maxScr = sharedScroll.maxValue
+            val vpRatio = if (maxScr > 0) (w / (w + maxScr)).coerceIn(0.08f, 1f) else 1f
+            val vpW = (w * vpRatio).coerceAtLeast(18f)
+            val vpLeft = if (maxScr > 0) {
+                (sharedScroll.value.toFloat() / maxScr.toFloat()).coerceIn(0f, 1f) * (w - vpW)
+            } else 0f
+            drawRect(
+                color = MelTeal.copy(alpha = 0.14f),
+                topLeft = Offset(vpLeft, 1f),
+                size = Size(vpW, h - 2f)
+            )
+            drawRect(
+                color = MelTeal.copy(alpha = 0.72f),
+                topLeft = Offset(vpLeft, 1f),
+                size = Size(vpW, h - 2f),
+                style = Stroke(width = 1.2f)
+            )
+
+            // Playhead needle
+            if (isPlaying || playheadMs > 0L) {
+                val px = (playheadMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
+                drawLine(Color.White, Offset(px, 0f), Offset(px, h), strokeWidth = 2f)
+            }
+        }
+    }
+    }
 }
+

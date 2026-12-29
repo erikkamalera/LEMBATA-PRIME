@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +52,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -59,12 +64,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.media.DetectedChordSpan
+import com.example.media.HarmonyBlendReport
 import com.example.media.HarmonyStackPreset
 import com.example.media.HarmonyVoiceType
 import com.example.media.MusicKeyDetectionResult
 import com.example.media.PitchNoteSegment
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.example.media.PitchScalePreset
+import com.example.media.VocalHarmonyEngine
 import com.example.ui.components.PremiumButton
 import com.example.ui.components.PremiumButtonTier
 import com.example.ui.components.premiumPressFx
@@ -503,7 +510,8 @@ fun HarmonyCreateDialog(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(preset.title, color = HmGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                                    Text(preset.shortLabel, color = Color.White.copy(alpha = 0.85f), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
+                                    Text(preset.shortLabel, color = Color.White.copy(alpha = 0.88f), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
+                                    Text(preset.subtitle, color = HmMuted, fontSize = 8.5.sp, maxLines = 1)
                                 }
                             }
                         }
@@ -684,12 +692,31 @@ fun HarmonyTracksPanel(
     onAutoSpreadPan: () -> Unit = {},
     onSelectLead: () -> Unit = {},
     onToggleMuteAll: () -> Unit = {},
+    onAutoPolishHarmonies: () -> Unit = {},
+    onClearAllHarmonies: () -> Unit = {},
+    isChorusOnlyActive: Boolean = false,
+    onChorusOnlyMode: (Boolean) -> Unit = {},
+    onAuditionTrack: (String) -> Unit = {},
+    onReharmonizeAll: () -> Unit = {},
+    onSwapVoiceHeights: () -> Unit = {},
+    onSmoothVoiceLeading: () -> Unit = {},
+    onAutoHumanizeChoir: () -> Unit = {},
+    selectedScale: PitchScalePreset = PitchScalePreset.C_MAJOR,
     hasKaraoke: Boolean = false,
     detectedChords: List<DetectedChordSpan> = emptyList(),
     playheadMs: Long = 0L,
     onSeekChord: (Long) -> Unit = {}
 ) {
     var expandedTrackId by remember { mutableStateOf<String?>(null) }
+    var showAdvancedHarmony by remember { mutableStateOf(false) }
+    val blendReport = remember(leadSegments, harmonyTracks, selectedScale, detectedChords) {
+        VocalHarmonyEngine.analyzeHarmonyBlendReport(
+            leadSegments = leadSegments,
+            harmonyTracks = harmonyTracks,
+            scale = selectedScale,
+            detectedChords = detectedChords
+        )
+    }
     Surface(
         color = HmPanel,
         shape = RoundedCornerShape(14.dp),
@@ -947,7 +974,7 @@ fun HarmonyTracksPanel(
                     ) {
                         Icon(Icons.Default.MusicNote, contentDescription = null, tint = HmLead, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Deteksi Ulang Kunci", color = HmLead, fontSize = 9.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                        Text("Deteksi Kunci", color = HmLead, fontSize = 9.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
                     }
                 }
                 val syncAllInt = remember { MutableInteractionSource() }
@@ -971,12 +998,12 @@ fun HarmonyTracksPanel(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, tint = HmGold, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Selaraskan Semua", color = HmGold, fontSize = 9.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                        Text("Samakan Kunci", color = HmGold, fontSize = 9.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
                     }
                 }
             }
 
-            // 1-Tap Harmony Character Presets & Symmetric Stereo Spread
+            // 1-Tap Harmony Character Presets (essential) + collapsible Advanced controls
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1012,57 +1039,361 @@ fun HarmonyTracksPanel(
                         )
                     }
                 }
-                val spreadInteraction = remember { MutableInteractionSource() }
+                val reffInt = remember { MutableInteractionSource() }
                 Surface(
-                    onClick = onAutoSpreadPan,
-                    interactionSource = spreadInteraction,
-                    color = HmLead.copy(alpha = 0.14f),
+                    onClick = { onChorusOnlyMode(!isChorusOnlyActive) },
+                    interactionSource = reffInt,
+                    color = if (isChorusOnlyActive) HmGold.copy(alpha = 0.22f) else HmCard,
                     shape = RoundedCornerShape(7.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(7.dp))
-                        .premiumPressFx(spreadInteraction, RoundedCornerShape(7.dp), accentGlow = HmLead, isDark = true)
-                        .border(0.75.dp, HmLead.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
-                        .testTag("harmony_auto_spread_btn")
+                        .border(0.8.dp, if (isChorusOnlyActive) HmGold else Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+                        .premiumPressFx(reffInt, RoundedCornerShape(7.dp), accentGlow = HmGold, isDark = true)
+                        .testTag("harmony_chorus_only_btn")
                 ) {
                     Text(
-                        text = "Sebar L/R",
+                        text = if (isChorusOnlyActive) "Hanya Reff ✓" else "Hanya Reff",
+                        color = if (isChorusOnlyActive) HmGold else Color.White.copy(alpha = 0.88f),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+                val moreHarmInt = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { showAdvancedHarmony = !showAdvancedHarmony },
+                    interactionSource = moreHarmInt,
+                    color = if (showAdvancedHarmony) HmLead.copy(alpha = 0.18f) else HmCard,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .border(0.8.dp, HmLead.copy(alpha = 0.5f), RoundedCornerShape(7.dp))
+                        .premiumPressFx(moreHarmInt, RoundedCornerShape(7.dp), accentGlow = HmLead, isDark = true)
+                        .testTag("harmony_more_tools_toggle")
+                ) {
+                    Text(
+                        text = if (showAdvancedHarmony) "Tutup ▴" else "Lanjutan ▾",
                         color = HmLead,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Black,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                     )
                 }
-                val balanceInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = {
-                        val targets = when (harmonyTracks.size) {
-                            1 -> listOf(0.54f)
-                            2 -> listOf(0.50f, 0.46f)
-                            3 -> listOf(0.48f, 0.44f, 0.38f)
-                            else -> listOf(0.44f, 0.42f, 0.36f, 0.34f)
-                        }
-                        harmonyTracks.forEachIndexed { idx, t ->
-                            onVolumeChange(t.id, targets.getOrElse(idx) { 0.40f })
-                        }
-                    },
-                    interactionSource = balanceInteraction,
-                    color = HmGold.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(7.dp),
+            }
+
+            AnimatedVisibility(visible = showAdvancedHarmony) {
+                Row(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(7.dp))
-                        .premiumPressFx(balanceInteraction, RoundedCornerShape(7.dp), accentGlow = HmGold, isDark = true)
-                        .border(0.75.dp, HmGold.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
-                        .testTag("harmony_balance_vol_btn")
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Seimbang",
-                        color = HmGold,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
+                    val spreadInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onAutoSpreadPan,
+                        interactionSource = spreadInteraction,
+                        color = HmLead.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(7.dp))
+                            .premiumPressFx(spreadInteraction, RoundedCornerShape(7.dp), accentGlow = HmLead, isDark = true)
+                            .border(0.75.dp, HmLead.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                            .testTag("harmony_auto_spread_btn")
+                    ) {
+                        Text(
+                            text = "Sebar Kiri/Kanan",
+                            color = HmLead,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                    val balanceInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = {
+                            val targets = when (harmonyTracks.size) {
+                                1 -> listOf(0.54f)
+                                2 -> listOf(0.50f, 0.46f)
+                                3 -> listOf(0.48f, 0.44f, 0.38f)
+                                else -> listOf(0.44f, 0.42f, 0.36f, 0.34f)
+                            }
+                            harmonyTracks.forEachIndexed { idx, t ->
+                                onVolumeChange(t.id, targets.getOrElse(idx) { 0.40f })
+                            }
+                        },
+                        interactionSource = balanceInteraction,
+                        color = HmGold.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(7.dp))
+                            .premiumPressFx(balanceInteraction, RoundedCornerShape(7.dp), accentGlow = HmGold, isDark = true)
+                            .border(0.75.dp, HmGold.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                            .testTag("harmony_balance_vol_btn")
+                    ) {
+                        Text(
+                            text = "Seimbangkan Vol",
+                            color = HmGold,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                    listOf("Lebar" to 0.85f, "Rapat" to 0.35f).forEach { (lbl, widthPan) ->
+                        val wInt = remember(lbl) { MutableInteractionSource() }
+                        Surface(
+                            onClick = {
+                                val pattern = when (harmonyTracks.size) {
+                                    1 -> listOf(0f)
+                                    2 -> listOf(-widthPan, widthPan)
+                                    3 -> listOf(-widthPan, 0f, widthPan)
+                                    else -> listOf(-widthPan, -widthPan * 0.42f, widthPan * 0.42f, widthPan)
+                                }
+                                harmonyTracks.forEachIndexed { idx, t ->
+                                    onPanChange(t.id, pattern.getOrElse(idx) { 0f })
+                                }
+                            },
+                            interactionSource = wInt,
+                            color = HmCard,
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(7.dp))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+                                .premiumPressFx(wInt, RoundedCornerShape(7.dp), accentGlow = HmLead, isDark = true)
+                                .testTag("harmony_width_${lbl.lowercase()}")
+                        ) {
+                            Text(
+                                text = "Stereo $lbl",
+                                color = Color.White.copy(alpha = 0.86f),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    if (hasKaraoke && harmonyTracks.isNotEmpty()) {
+                        val reharmAllInt = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = onReharmonizeAll,
+                            interactionSource = reharmAllInt,
+                            color = HmLead.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(7.dp))
+                                .border(0.8.dp, HmLead.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                                .premiumPressFx(reharmAllInt, RoundedCornerShape(7.dp), accentGlow = HmLead, isDark = true)
+                                .testTag("harmony_reharmonize_all_btn")
+                        ) {
+                            Text(
+                                text = "Pas Akor Semua",
+                                color = HmLead,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    if (harmonyTracks.isNotEmpty()) {
+                        val swapInt = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = onSwapVoiceHeights,
+                            interactionSource = swapInt,
+                            color = HmCard,
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(7.dp))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+                                .premiumPressFx(swapInt, RoundedCornerShape(7.dp), accentGlow = HmGold, isDark = true)
+                                .testTag("harmony_swap_heights_btn")
+                        ) {
+                            Text(
+                                text = "Tukar Tinggi/Rendah",
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                        val smoothVlInt = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = onSmoothVoiceLeading,
+                            interactionSource = smoothVlInt,
+                            color = Color(0xFF47D16C).copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(7.dp))
+                                .border(0.8.dp, Color(0xFF47D16C).copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                                .premiumPressFx(smoothVlInt, RoundedCornerShape(7.dp), accentGlow = Color(0xFF47D16C), isDark = true)
+                                .testTag("harmony_smooth_voice_leading_btn")
+                        ) {
+                            Text(
+                                text = "Haluskan Loncatan",
+                                color = Color(0xFF47D16C),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                        val choirHumInt = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = onAutoHumanizeChoir,
+                            interactionSource = choirHumInt,
+                            color = HmGold.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(7.dp))
+                                .border(0.8.dp, HmGold.copy(alpha = 0.48f), RoundedCornerShape(7.dp))
+                                .premiumPressFx(choirHumInt, RoundedCornerShape(7.dp), accentGlow = HmGold, isDark = true)
+                                .testTag("harmony_humanize_all_btn")
+                        ) {
+                            Text(
+                                text = "Suara Alami Choir",
+                                color = HmGold,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    if (harmonyTracks.size > 1) {
+                        val clearInt = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = onClearAllHarmonies,
+                            interactionSource = clearInt,
+                            color = HmDanger.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(7.dp))
+                                .border(0.75.dp, HmDanger.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                                .premiumPressFx(clearInt, RoundedCornerShape(7.dp), accentGlow = HmDanger, isDark = true)
+                                .testTag("harmony_clear_all_btn")
+                        ) {
+                            Text(
+                                text = "Hapus Semua",
+                                color = HmDanger,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Live Auto-Harmony Blend Quality Report Card + 1-Tap Rapikan
+            if (blendReport.score > 0) {
+                val bColor = when {
+                    blendReport.score >= 84 -> Color(0xFF00E5B0)
+                    blendReport.score >= 66 -> HmGold
+                    else -> HmDanger
+                }
+                Surface(
+                    color = Color(0xFF060B32),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.9.dp, bColor.copy(alpha = 0.48f), RoundedCornerShape(10.dp))
+                        .testTag("harmony_blend_report_card")
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Kualitas Harmoni",
+                                    color = Color.White,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Surface(color = bColor.copy(alpha = 0.2f), shape = RoundedCornerShape(5.dp)) {
+                                    Text(
+                                        "${blendReport.score}/100 • ${blendReport.ratingLabel}",
+                                        color = bColor,
+                                        fontSize = 8.8.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (harmonyTracks.count { !it.isMuted } >= 1) {
+                                val fixInt = remember { MutableInteractionSource() }
+                                Surface(
+                                    onClick = onAutoPolishHarmonies,
+                                    interactionSource = fixInt,
+                                    color = HmLead.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .border(0.8.dp, HmLead.copy(alpha = 0.65f), RoundedCornerShape(7.dp))
+                                        .premiumPressFx(fixInt, RoundedCornerShape(7.dp), accentGlow = HmLead, isDark = true)
+                                        .testTag("harmony_auto_polish_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = HmLead, modifier = Modifier.size(11.dp))
+                                        Text("Rapikan", color = HmLead, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                                    }
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Akor ${blendReport.chordCoveragePct}%",
+                                color = if (blendReport.chordCoveragePct >= 80) Color(0xFF00E5B0) else HmGold,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Tabrak ${blendReport.clashCount}",
+                                color = if (blendReport.clashCount <= 2) Color(0xFF00E5B0) else HmDanger,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Stereo: ${blendReport.stereoBalanceLabel}",
+                                color = HmMuted,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Text(
+                            blendReport.tip,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 9.2.sp,
+                            lineHeight = 12.5.sp
+                        )
+                        // Mini Stereo Stage Map (Lead C + every Harmony voice positioned by L/R pan & pitch lift)
+                        if (harmonyTracks.isNotEmpty()) {
+                            HarmonyStereoStageMap(
+                                tracks = harmonyTracks,
+                                soloHarmonyId = soloHarmonyId,
+                                leadSegments = leadSegments
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1190,6 +1521,17 @@ fun HarmonyTracksPanel(
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Black,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onAuditionTrack(track.id) },
+                                    modifier = Modifier.testTag("harmony_audition_track_${track.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Default.PlayArrow,
+                                        contentDescription = "Dengar jalur harmoni ini",
+                                        tint = HmLead,
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                                 IconButton(onClick = { onToggleMute(track.id) }) {
@@ -1649,3 +1991,88 @@ private fun HarmonyMiniContourCanvas(
         }
     }
 }
+
+@Composable
+private fun HarmonyStereoStageMap(
+    tracks: List<VocalHarmonyTrack>,
+    soloHarmonyId: String?,
+    leadSegments: List<PitchNoteSegment>
+) {
+    val labelPaint = remember {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.argb(215, 226, 232, 240)
+            textSize = 22f
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.MONOSPACE
+            isFakeBoldText = true
+        }
+    }
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF050824))
+            .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+            .testTag("harmony_stereo_stage_map")
+    ) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.54f
+
+        // Subtle L / C / R vertical guides & horizon arc
+        drawLine(Color.White.copy(alpha = 0.10f), Offset(cx, 6f), Offset(cx, h - 6f), strokeWidth = 1f)
+        drawLine(Color.White.copy(alpha = 0.08f), Offset(14f, cy), Offset(w - 14f, cy), strokeWidth = 1f)
+
+        labelPaint.textSize = 8.dp.toPx()
+        labelPaint.color = Color.White.copy(alpha = 0.42f).toArgb()
+        drawContext.canvas.nativeCanvas.drawText("L", 12.dp.toPx(), h - 6.dp.toPx(), labelPaint)
+        drawContext.canvas.nativeCanvas.drawText("R", w - 12.dp.toPx(), h - 6.dp.toPx(), labelPaint)
+
+        // Lead anchor pinned in center
+        drawCircle(color = HmLead.copy(alpha = 0.22f), radius = 10.dp.toPx(), center = Offset(cx, cy))
+        drawCircle(color = HmLead, radius = 5.5.dp.toPx(), center = Offset(cx, cy))
+        labelPaint.color = Color(0xFF04101C).toArgb()
+        labelPaint.textSize = 7.dp.toPx()
+        drawContext.canvas.nativeCanvas.drawText("V", cx, cy + 2.5.dp.toPx(), labelPaint)
+
+        val voiced = leadSegments.filter { it.isVoiced && !it.isMuted }
+        tracks.forEach { t ->
+            val col = harmonyTrackColor(t.voiceType.isHigh)
+            val isMuted = t.isMuted || (soloHarmonyId != null && soloHarmonyId != t.id)
+            val avgShift = if (voiced.isNotEmpty()) {
+                voiced.map { s -> (t.noteShifts[s.id] ?: (s.shiftSemitones + t.voiceType.chromaticFallback)) - s.shiftSemitones }.average()
+            } else t.voiceType.chromaticFallback.toDouble()
+            val x = (cx + t.pan.coerceIn(-1f, 1f) * (w * 0.40f)).coerceIn(18.dp.toPx(), w - 18.dp.toPx())
+            val y = (cy - (avgShift.toFloat() / 12f) * (h * 0.34f)).coerceIn(11.dp.toPx(), h - 11.dp.toPx())
+            val rad = (4.5f + t.volume.coerceIn(0.15f, 1.0f) * 3.8f).dp.toPx()
+
+            drawLine(
+                color = col.copy(alpha = if (isMuted) 0.12f else 0.32f),
+                start = Offset(cx, cy),
+                end = Offset(x, y),
+                strokeWidth = 1.1f
+            )
+            drawCircle(
+                color = col.copy(alpha = if (isMuted) 0.20f else 0.90f),
+                radius = rad,
+                center = Offset(x, y)
+            )
+            if (soloHarmonyId == t.id) {
+                drawCircle(
+                    color = HmGold,
+                    radius = rad + 2.5.dp.toPx(),
+                    center = Offset(x, y),
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+            }
+            labelPaint.color = Color.White.copy(alpha = if (isMuted) 0.38f else 0.96f).toArgb()
+            labelPaint.textSize = 6.8.dp.toPx()
+            val shortTag = t.voiceType.shortLabel.take(4)
+            drawContext.canvas.nativeCanvas.drawText(shortTag, x, (y - rad - 2.dp.toPx()).coerceAtLeast(8.dp.toPx()), labelPaint)
+        }
+    }
+}
+

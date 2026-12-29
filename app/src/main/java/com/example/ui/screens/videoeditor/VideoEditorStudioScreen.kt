@@ -1692,32 +1692,76 @@ fun VideoEditorStudioScreen(
             }
         }
 
-        // Docked CapCut-style quick slider panels for Speed & Volume
+        // Docked CapCut-style quick adjustment panels (Speed, Volume, Opacity, Mask, Blend)
         val quickClip = state.activeClip
-        if (quickClip != null && isClipSelectedMode && activeQuickPanel == "SPEED") {
-            CapCutSpeedQuickPanel(
-                clip = quickClip,
-                onChangeSpeed = { nextSpeed ->
-                    val list = state.clips.toMutableList()
-                    if (state.selectedClipIdx in list.indices) {
-                        list[state.selectedClipIdx] = list[state.selectedClipIdx].copy(speed = nextSpeed)
-                        state = state.copy(clips = list)
-                    }
-                },
-                onDone = { activeQuickPanel = null }
-            )
-        } else if (quickClip != null && isClipSelectedMode && activeQuickPanel == "VOLUME") {
-            CapCutVolumeQuickPanel(
-                clip = quickClip,
-                onChangeVolume = { nextVol ->
-                    val list = state.clips.toMutableList()
-                    if (state.selectedClipIdx in list.indices) {
-                        list[state.selectedClipIdx] = list[state.selectedClipIdx].copy(volume = nextVol)
-                        state = state.copy(clips = list)
-                    }
-                },
-                onDone = { activeQuickPanel = null }
-            )
+        if (quickClip != null && isClipSelectedMode) {
+            when (activeQuickPanel) {
+                "SPEED" -> CapCutSpeedQuickPanel(
+                    clip = quickClip,
+                    onChangeSpeed = { nextSpeed ->
+                        val list = state.clips.toMutableList()
+                        if (state.selectedClipIdx in list.indices) {
+                            list[state.selectedClipIdx] = list[state.selectedClipIdx].copy(speed = nextSpeed)
+                            state = state.copy(clips = list)
+                        }
+                    },
+                    onOpenCurve = {
+                        activeQuickPanel = null
+                        isClipSelectedMode = false
+                        activeSection = VideoStudioSection.ANIMATION
+                        isDrawerExpanded = true
+                    },
+                    onDone = { activeQuickPanel = null }
+                )
+                "VOLUME" -> CapCutVolumeQuickPanel(
+                    clip = quickClip,
+                    onChangeVolume = { nextVol ->
+                        val list = state.clips.toMutableList()
+                        if (state.selectedClipIdx in list.indices) {
+                            list[state.selectedClipIdx] = list[state.selectedClipIdx].copy(volume = nextVol)
+                            state = state.copy(clips = list)
+                        }
+                    },
+                    onDone = { activeQuickPanel = null }
+                )
+                "OPACITY" -> CapCutOpacityQuickPanel(
+                    clip = quickClip,
+                    onChangeOpacity = { nextOp ->
+                        val list = state.clips.toMutableList()
+                        if (state.selectedClipIdx in list.indices) {
+                            list[state.selectedClipIdx] = list[state.selectedClipIdx].copy(opacity = nextOp)
+                            state = state.copy(clips = list)
+                        }
+                    },
+                    onDone = { activeQuickPanel = null }
+                )
+                "MASK" -> CapCutMaskQuickPanel(
+                    clip = quickClip,
+                    onSelectMask = { nextMask ->
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) {
+                                list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(maskShape = nextMask)
+                            }
+                            st.copy(clips = list)
+                        }
+                    },
+                    onDone = { activeQuickPanel = null }
+                )
+                "BLEND" -> CapCutBlendQuickPanel(
+                    clip = quickClip,
+                    onSelectBlend = { nextBlend ->
+                        pushState { st ->
+                            val list = st.clips.toMutableList()
+                            if (st.selectedClipIdx in list.indices) {
+                                list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(blendMode = nextBlend)
+                            }
+                            st.copy(clips = list)
+                        }
+                    },
+                    onDone = { activeQuickPanel = null }
+                )
+            }
         }
 
         // Dual-mode Sticky CapCut Bottom Toolbar (Top-level <-> Contextual Clip Actions)
@@ -1760,7 +1804,11 @@ fun VideoEditorStudioScreen(
                     CapCutClipAction.VOLUME -> {
                         activeQuickPanel = if (activeQuickPanel == "VOLUME") null else "VOLUME"
                     }
+                    CapCutClipAction.OPACITY -> {
+                        activeQuickPanel = if (activeQuickPanel == "OPACITY") null else "OPACITY"
+                    }
                     CapCutClipAction.ANIMATION -> {
+                        activeQuickPanel = null
                         isClipSelectedMode = false
                         activeSection = VideoStudioSection.ANIMATION
                         isDrawerExpanded = true
@@ -1832,15 +1880,7 @@ fun VideoEditorStudioScreen(
                         onShowMessage("Crop zoom: ${next}×")
                     }
                     CapCutClipAction.MASK -> {
-                        val masks = MaskShape.entries
-                        val cur = state.activeClip?.maskShape ?: MaskShape.NONE
-                        val next = masks[(masks.indexOf(cur) + 1) % masks.size]
-                        pushState { st ->
-                            val list = st.clips.toMutableList()
-                            if (st.selectedClipIdx in list.indices) list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(maskShape = next)
-                            st.copy(clips = list)
-                        }
-                        onShowMessage("Mask klip: ${next.label}")
+                        activeQuickPanel = if (activeQuickPanel == "MASK") null else "MASK"
                     }
                     CapCutClipAction.CHROMA -> {
                         pushState { st ->
@@ -1877,15 +1917,7 @@ fun VideoEditorStudioScreen(
                         onShowMessage("Stabilisasi klip diperbarui.")
                     }
                     CapCutClipAction.BLEND -> {
-                        val blends = BlendModePreset.entries
-                        val cur = state.activeClip?.blendMode ?: BlendModePreset.NORMAL
-                        val next = blends[(blends.indexOf(cur) + 1) % blends.size]
-                        pushState { st ->
-                            val list = st.clips.toMutableList()
-                            if (st.selectedClipIdx in list.indices) list[st.selectedClipIdx] = list[st.selectedClipIdx].copy(blendMode = next)
-                            st.copy(clips = list)
-                        }
-                        onShowMessage("Blend mode: ${next.label}")
+                        activeQuickPanel = if (activeQuickPanel == "BLEND") null else "BLEND"
                     }
                 }
             }

@@ -20,12 +20,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.JoinInner
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -113,7 +118,12 @@ internal fun MelodyneFullScreenOverlay(
     onToggleHarmonyNoteMuted: (Int) -> Unit,
     onRestoreAllHarmonyNotes: () -> Unit,
     onSnapSelectedToBeat: () -> Unit,
-    onSnapSelectedToScale: () -> Unit
+    onSnapSelectedToScale: () -> Unit,
+    followPlayhead: Boolean = true,
+    onToggleFollowPlayhead: () -> Unit = {},
+    onStepNote: (Boolean) -> Unit = {},
+    onAuditionPianoKey: (Int) -> Unit = {},
+    onSnapAllOffKey: () -> Unit = {}
 ) {
     val selectedSeg = segments.getOrNull(selectedSegIndex)
     val activeAccent = if (editingHarmony != null) harmonyTrackColor(editingHarmony.voiceType.isHigh) else MelAmber
@@ -208,17 +218,17 @@ internal fun MelodyneFullScreenOverlay(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = editingHarmony?.name?.uppercase() ?: "PIANO ROLL LAYAR PENUH",
+                            text = editingHarmony?.name ?: "Piano Roll Layar Penuh",
                             color = if (editingHarmony != null) activeAccent else MelAmberBright,
-                            fontSize = 10.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 0.4.sp,
+                            letterSpacing = 0.2.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (activeChordLabel != null) {
                             Text(
-                                text = "AKOR $activeChordLabel",
+                                text = "Akor $activeChordLabel",
                                 color = Color(0xFFF3D4FF),
                                 fontSize = 8.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -301,7 +311,8 @@ internal fun MelodyneFullScreenOverlay(
                 activeMidi = selHudMidi,
                 settings = settings,
                 onToggleSnapGrid = onToggleSnapGrid,
-                onOpenMacro = onOpenMacro
+                onOpenMacro = onOpenMacro,
+                activeChordLabel = activeChordLabel
             )
 
             // 3. Zoom, Octave Focus, Off-Key Jump & Rewind Row
@@ -312,6 +323,21 @@ internal fun MelodyneFullScreenOverlay(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val zMinusInt = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { onZoomChange((zoomLevel - 0.5f).coerceIn(1f, 4f)) },
+                    interactionSource = zMinusInt,
+                    color = MelCardBg,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(zMinusInt, RoundedCornerShape(7.dp), accentGlow = MelAmber, isDark = true)
+                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(7.dp))
+                        .testTag("melodyne_fs_zoom_minus_btn")
+                ) {
+                    Text("−", color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
                 listOf(1f to "1×", 1.5f to "1.5×", 2f to "2×", 3f to "3×", 4f to "4×").forEach { (z, lbl) ->
                     val zSel = abs(zoomLevel - z) < 0.08f
                     val zInt = remember(lbl) { MutableInteractionSource() }
@@ -336,6 +362,46 @@ internal fun MelodyneFullScreenOverlay(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )
                     }
+                }
+                val zPlusInt = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { onZoomChange((zoomLevel + 0.5f).coerceIn(1f, 4f)) },
+                    interactionSource = zPlusInt,
+                    color = MelCardBg,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(zPlusInt, RoundedCornerShape(7.dp), accentGlow = MelAmber, isDark = true)
+                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(7.dp))
+                        .testTag("melodyne_fs_zoom_plus_btn")
+                ) {
+                    Text("+", color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+                val fitInt = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = {
+                        onZoomChange(1f)
+                        if (focusOctaveZoom) onToggleFocusOctave()
+                        onRewind()
+                    },
+                    interactionSource = fitInt,
+                    color = MelCardBg,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(fitInt, RoundedCornerShape(7.dp), accentGlow = MelTeal, isDark = true)
+                        .border(0.75.dp, MelTeal.copy(alpha = 0.38f), RoundedCornerShape(7.dp))
+                        .testTag("melodyne_fs_fit_all_btn")
+                ) {
+                    Text(
+                        "Pas Layar",
+                        color = MelTeal,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
                 }
                 val vInt = remember { MutableInteractionSource() }
                 Surface(
@@ -398,6 +464,51 @@ internal fun MelodyneFullScreenOverlay(
                     ) {
                         Text("Fals", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         Icon(Icons.Default.ChevronRight, contentDescription = "Nada fals berikutnya", tint = MelTraceRed, modifier = Modifier.size(13.dp))
+                    }
+                }
+                val followInt = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = onToggleFollowPlayhead,
+                    interactionSource = followInt,
+                    color = if (followPlayhead) MelGold.copy(alpha = 0.22f) else MelCardBg,
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .premiumPressFx(followInt, RoundedCornerShape(7.dp), accentGlow = if (followPlayhead) MelGold else null, isDark = true)
+                        .border(0.8.dp, if (followPlayhead) MelGold else Color.White.copy(alpha = 0.14f), RoundedCornerShape(7.dp))
+                        .testTag("melodyne_fs_follow_playhead_btn")
+                ) {
+                    Text(
+                        if (followPlayhead) "Ikuti ✓" else "Ikuti",
+                        color = if (followPlayhead) MelGold else Color.White.copy(alpha = 0.85f),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+                if (offKeyCount > 0) {
+                    val snapAllInt = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onSnapAllOffKey,
+                        interactionSource = snapAllInt,
+                        color = MelTeal.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(7.dp))
+                            .premiumPressFx(snapAllInt, RoundedCornerShape(7.dp), accentGlow = MelTeal, isDark = true)
+                            .border(0.8.dp, MelTeal.copy(alpha = 0.7f), RoundedCornerShape(7.dp))
+                            .testTag("melodyne_fs_snap_all_offkey_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = MelTeal, modifier = Modifier.size(12.dp))
+                            Text("Pas Fals ($offKeyCount)", color = MelTeal, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                        }
                     }
                 }
                 val rwInt = remember { MutableInteractionSource() }
@@ -466,6 +577,8 @@ internal fun MelodyneFullScreenOverlay(
                 detectedChords = detectedChords,
                 fillAvailableHeight = true,
                 isFullScreen = true,
+                onAuditionPianoKey = onAuditionPianoKey,
+                onZoomChange = onZoomChange,
                 modifier = Modifier.weight(1f)
             )
 
@@ -485,9 +598,49 @@ internal fun MelodyneFullScreenOverlay(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val prevNoteInt = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = { onStepNote(false) },
+                        enabled = segments.isNotEmpty(),
+                        interactionSource = prevNoteInt,
+                        color = MelCardBg,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .premiumPressFx(prevNoteInt, RoundedCornerShape(8.dp), accentGlow = MelTeal, isDark = true)
+                            .border(0.8.dp, MelTeal.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            .testTag("melodyne_fs_prev_note_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Nada sebelumnya", tint = MelTeal, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    val nextNoteInt = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = { onStepNote(true) },
+                        enabled = segments.isNotEmpty(),
+                        interactionSource = nextNoteInt,
+                        color = MelCardBg,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .premiumPressFx(nextNoteInt, RoundedCornerShape(8.dp), accentGlow = MelTeal, isDark = true)
+                            .border(0.8.dp, MelTeal.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            .testTag("melodyne_fs_next_note_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "Nada berikutnya", tint = MelTeal, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     val steps = listOf(
                         Triple("-1 st", -1f, "melodyne_fs_minus_1st"),
                         Triple("-10¢", -0.1f, "melodyne_fs_minus_10c"),
+                        Triple("-5¢", -0.05f, "melodyne_fs_minus_5c"),
+                        Triple("-1¢", -0.01f, "melodyne_fs_minus_1c"),
+                        Triple("+1¢", 0.01f, "melodyne_fs_plus_1c"),
+                        Triple("+5¢", 0.05f, "melodyne_fs_plus_5c"),
                         Triple("+10¢", 0.1f, "melodyne_fs_plus_10c"),
                         Triple("+1 st", 1f, "melodyne_fs_plus_1st")
                     )
@@ -513,12 +666,12 @@ internal fun MelodyneFullScreenOverlay(
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
                             ) {
                                 Text(
                                     lbl,
                                     color = if (selectedSeg != null) MelAmberBright else MelMuted,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Black
                                 )
@@ -544,7 +697,7 @@ internal fun MelodyneFullScreenOverlay(
                                 onShiftSelected(0f)
                             }
                         },
-                        enabled = selectedSeg != null && abs(curShift) > 0.04f,
+                        enabled = selectedSeg != null && abs(curShift) > 0.01f,
                         interactionSource = rstInt,
                         color = MelCardBg,
                         shape = RoundedCornerShape(8.dp),
@@ -557,13 +710,107 @@ internal fun MelodyneFullScreenOverlay(
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 "0 st",
-                                color = if (selectedSeg != null && abs(curShift) > 0.04f) MelTeal else MelMuted,
+                                color = if (selectedSeg != null && abs(curShift) > 0.01f) MelTeal else MelMuted,
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    val canSplit = selectedSeg != null && (selectedSeg.endMs - selectedSeg.startMs) >= 110L && editingHarmony == null
+                    val splitInt = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onSplitSelected,
+                        enabled = canSplit,
+                        interactionSource = splitInt,
+                        color = MelCardBg,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .premiumPressFx(splitInt, RoundedCornerShape(8.dp), accentGlow = MelAmber, isDark = true)
+                            .border(0.75.dp, if (canSplit) MelAmber.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+                            .testTag("melodyne_fs_split_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+                        ) {
+                            Icon(Icons.Default.CallSplit, contentDescription = "Potong nada", tint = if (canSplit) MelAmberBright else MelMuted, modifier = Modifier.size(13.dp))
+                            Text("Potong", color = if (canSplit) MelAmberBright else MelMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    val canMerge = selectedSegIndex in 0 until segments.lastIndex && editingHarmony == null
+                    val mergeInt = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onMergeSelected,
+                        enabled = canMerge,
+                        interactionSource = mergeInt,
+                        color = MelCardBg,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .premiumPressFx(mergeInt, RoundedCornerShape(8.dp), accentGlow = MelTeal, isDark = true)
+                            .border(0.75.dp, if (canMerge) MelTeal.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+                            .testTag("melodyne_fs_merge_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+                        ) {
+                            Icon(Icons.Default.JoinInner, contentDescription = "Gabung nada", tint = if (canMerge) MelTeal else MelMuted, modifier = Modifier.size(13.dp))
+                            Text("Gabung", color = if (canMerge) MelTeal else MelMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    val isSelectedMuted = if (editingHarmony != null && selectedSeg != null) {
+                        selectedSeg.id in editingHarmony.mutedNoteIds
+                    } else {
+                        selectedSeg?.isMuted == true
+                    }
+                    val muteInt = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = {
+                            if (selectedSeg == null) return@Surface
+                            if (editingHarmony != null) {
+                                onToggleHarmonyNoteMuted(selectedSeg.id)
+                            } else {
+                                onPushUndo()
+                                onUpdateSelectedNote { it.copy(isMuted = !it.isMuted) }
+                            }
+                        },
+                        enabled = selectedSeg != null,
+                        interactionSource = muteInt,
+                        color = if (isSelectedMuted) MelTraceRed.copy(alpha = 0.24f) else MelCardBg,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .premiumPressFx(muteInt, RoundedCornerShape(8.dp), accentGlow = MelTraceRed, isDark = true)
+                            .border(0.75.dp, if (isSelectedMuted) MelTraceRed else Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                            .testTag("melodyne_fs_mute_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                if (isSelectedMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = if (isSelectedMuted) "Bunyikan nada" else "Bisukan nada",
+                                tint = if (isSelectedMuted) MelTraceRed else Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                if (isSelectedMuted) "Bunyi" else "Bisu",
+                                color = if (isSelectedMuted) MelTraceRed else Color.White,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }

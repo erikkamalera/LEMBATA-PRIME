@@ -44,13 +44,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
@@ -166,6 +170,8 @@ internal fun YouTubeCleanWebBrowser(
     var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
     var isImmersive by remember { mutableStateOf(false) }
+    var isDesktopMode by remember { mutableStateOf(false) }
+    var defaultMobileUserAgent by remember { mutableStateOf("") }
     var showSearchBar by remember { mutableStateOf(true) }
     var showMoreMenu by remember { mutableStateOf(false) }
 
@@ -204,7 +210,10 @@ internal fun YouTubeCleanWebBrowser(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> webViewRef?.onPause()
-                Lifecycle.Event.ON_RESUME -> webViewRef?.onResume()
+                Lifecycle.Event.ON_RESUME -> {
+                    webViewRef?.onResume()
+                    webViewRef?.resumeTimers()
+                }
                 else -> Unit
             }
         }
@@ -299,7 +308,11 @@ internal fun YouTubeCleanWebBrowser(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (isLoading && pageProgress in 1..99) "Memuat $pageProgress%..." else "m.youtube.com",
+                                text = when {
+                                    isLoading && pageProgress in 1..99 -> "Memuat $pageProgress%..."
+                                    isDesktopMode -> "www.youtube.com (Desktop)"
+                                    else -> "m.youtube.com"
+                                },
                                 color = Color.White.copy(alpha = 0.55f),
                                 fontSize = 10.sp,
                                 maxLines = 1,
@@ -407,6 +420,56 @@ internal fun YouTubeCleanWebBrowser(
                                     onClick = {
                                         showMoreMenu = false
                                         onOpenExternal(activeWatchUrl)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isDesktopMode) "Beralih ke Mode Mobile" else "Beralih ke Mode Desktop") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isDesktopMode) Icons.Default.PhoneAndroid else Icons.Default.DesktopWindows,
+                                            contentDescription = null,
+                                            tint = ext.goldAccent
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        val nextDesktop = !isDesktopMode
+                                        isDesktopMode = nextDesktop
+                                        webViewRef?.let { wv ->
+                                            if (defaultMobileUserAgent.isBlank()) {
+                                                defaultMobileUserAgent = wv.settings.userAgentString
+                                            }
+                                            wv.settings.userAgentString = if (nextDesktop) {
+                                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                                            } else {
+                                                defaultMobileUserAgent
+                                            }
+                                            wv.settings.useWideViewPort = true
+                                            wv.settings.loadWithOverviewMode = true
+                                            val target = if (nextDesktop) {
+                                                currentUrl.replaceFirst("https://m.youtube.com/", "https://www.youtube.com/")
+                                            } else {
+                                                currentUrl.replaceFirst("https://www.youtube.com/", "https://m.youtube.com/")
+                                            }.ifBlank { if (nextDesktop) "https://www.youtube.com/" else cleanHomeUrl }
+                                            navigateTo(target)
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Kembali ke Atas") },
+                                    leadingIcon = { Icon(Icons.Default.VerticalAlignTop, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        webViewRef?.evaluateJavascript("window.scrollTo({top:0,behavior:'smooth'});", null)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Bersihkan Cache") },
+                                    leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        webViewRef?.clearCache(true)
+                                        Toast.makeText(context, "Cache WebView dibersihkan", Toast.LENGTH_SHORT).show()
                                     }
                                 )
                                 DropdownMenuItem(
@@ -607,12 +670,12 @@ internal fun YouTubeCleanWebBrowser(
                                             lower == "https://www.youtube.com" ||
                                             lower == "http://www.youtube.com/" ||
                                             lower == "http://youtube.com/"
-                                        if (isBareDesktopHome && redirectCount < 1) {
+                                        if (!isDesktopMode && isBareDesktopHome && redirectCount < 1) {
                                             redirectCount++
                                             view?.loadUrl(cleanHomeUrl)
                                             return true
                                         }
-                                        if (lower.startsWith("https://www.youtube.com/results") && redirectCount < 2) {
+                                        if (!isDesktopMode && lower.startsWith("https://www.youtube.com/results") && redirectCount < 2) {
                                             redirectCount++
                                             view?.loadUrl(url.replaceFirst("https://www.youtube.com/", "https://m.youtube.com/"))
                                             return true

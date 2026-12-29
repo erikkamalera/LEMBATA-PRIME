@@ -10,6 +10,7 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -699,6 +700,7 @@ object VocalPitchCorrectionEngine {
         harmonyStereoRaw: ShortArray?,
         includeLead: Boolean,
         harmonyDucking: Boolean = true,
+        harmonyDuckingStrength: Float = 0.72f,
         ceilingDbtp: Float = -1.0f,
         sampleRate: Int = STUDIO_SAMPLE_RATE
     ): Pair<ShortArray, PitchBusTelemetry> {
@@ -717,6 +719,7 @@ object VocalPitchCorrectionEngine {
             harmonyRightRaw = hR,
             includeLead = includeLead,
             harmonyDucking = harmonyDucking,
+            harmonyDuckingStrength = harmonyDuckingStrength,
             ceilingDbtp = ceilingDbtp,
             sampleRate = sampleRate
         )
@@ -724,7 +727,7 @@ object VocalPitchCorrectionEngine {
 
     /**
      * Pure 64-bit floating-point single-stage mastering processor for Lead + Harmony vocal bus.
-     * Applies 35 Hz DC blocker, optional Lead-Priority sidechain ducking (-2.2 dB max),
+     * Applies 35 Hz DC blocker, optional Lead-Priority sidechain ducking (configurable depth),
      * and transparent brickwall -1.0 dBTP peak ceiling limiting with zero intermediate tanh fuzz.
      */
     fun finalizeVocalBusStereoDouble(
@@ -733,6 +736,7 @@ object VocalPitchCorrectionEngine {
         harmonyRightRaw: DoubleArray?,
         includeLead: Boolean,
         harmonyDucking: Boolean = true,
+        harmonyDuckingStrength: Float = 0.72f,
         ceilingDbtp: Float = -1.0f,
         sampleRate: Int = STUDIO_SAMPLE_RATE
     ): Pair<ShortArray, PitchBusTelemetry> {
@@ -753,6 +757,8 @@ object VocalPitchCorrectionEngine {
         var prevented = false
 
         val hasHarm = harmonyLeftRaw != null && harmonyRightRaw != null && harmonyLeftRaw.isNotEmpty()
+        val maxDuckCut = (0.38 * harmonyDuckingStrength.coerceIn(0f, 1f)).coerceIn(0.0, 0.42)
+        val duckSlope = (1.25 * harmonyDuckingStrength.coerceIn(0f, 1f)).coerceIn(0.0, 1.5)
         val out = ShortArray(n * 2)
 
         for (i in 0 until n) {
@@ -760,10 +766,10 @@ object VocalPitchCorrectionEngine {
             val absLead = abs(lLead)
             leadEnv = if (absLead > leadEnv) absLead + atkCoeff * (leadEnv - absLead) else absLead + relCoeff * (leadEnv - absLead)
 
-            // Smooth Lead-Priority ducking (-2.2 dB max when lead sings powerfully)
-            val duckGain = if (harmonyDucking && includeLead && hasHarm) {
-                val excess = (leadEnv - 0.14).coerceAtLeast(0.0)
-                (1.0 - (excess * 0.95).coerceAtMost(0.24))
+            // Smooth Lead-Priority ducking scaled by user-chosen ducking strength
+            val duckGain = if (harmonyDucking && maxDuckCut > 0.01 && includeLead && hasHarm) {
+                val excess = (leadEnv - 0.13).coerceAtLeast(0.0)
+                (1.0 - (excess * duckSlope).coerceAtMost(maxDuckCut))
             } else 1.0
 
             val hL = if (hasHarm && i < harmonyLeftRaw!!.size) harmonyLeftRaw[i] * duckGain else 0.0
@@ -1208,4 +1214,320 @@ object VocalPitchCorrectionEngine {
             advice = advice
         )
     }
+
+    /**
+     * Automatically levels quiet and overly loud voiced note blobs toward the median vocal energy,
+     * giving an even, broadcast-ready dynamic foundation before compression or mixing.
+     */
+    fun normalizeNoteVolumes(
+        segments: List<PitchNoteSegment>,
+        strength: Float = 0.72f
+    ): Pair<List<PitchNoteSegment>, Int> {
+        val voicedEnergies = segments
+            .filter { it.isVoiced && !it.isMuted && it.energy > 0.012f }
+            .map { it.energy }
+            .sorted()
+        if (voicedEnergies.size < 2) return segments to 0
+        val medianE = voicedEnergies[voicedEnergies.size / 2].coerceAtLeast(0.02f)
+        val amt = strength.coerceIn(0.1f, 1.0f)
+        var changed = 0
+        val out = segments.map { seg ->
+            if (!seg.isVoiced || seg.isMuted || seg.energy <= 0.012f) {
+                seg
+            } else {
+                val rawRatio = (medianE / seg.energy).coerceIn(0.55f, 1.75f)
+                val targetGain = (1f + (rawRatio - 1f) * amt).coerceIn(0.5f, 1.65f)
+                if (abs(targetGain - seg.amplitudeGain) > 0.04f) {
+                    changed++
+                    seg.copy(amplitudeGain = targetGain)
+                } else seg
+            }
+        }
+        return out to changed
+    }
+
+    /**
+     * Smooths pitch drift and optionally tames excessive vibrato across sustained voiced notes
+     * while preserving expressive short grace notes (< 150 ms).
+     */
+    fun smoothAllPitchDrift(
+        segments: List<PitchNoteSegment>,
+        driftTarget: Float = 0.65f,
+        vibratoCap: Float = 0.85f
+    ): Pair<List<PitchNoteSegment>, Int> {
+        var changed = 0
+        val dGoal = driftTarget.coerceIn(0f, 1f)
+        val vCap = vibratoCap.coerceIn(0f, 2f)
+        val out = segments.map { seg ->
+            val dur = seg.endMs - seg.startMs
+            if (!seg.isVoiced || seg.isMuted || dur < 150L) {
+                seg
+            } else {
+                val newDrift = max(seg.driftAmount, dGoal)
+                val newVib = min(seg.vibratoScale, vCap)
+                if (abs(newDrift - seg.driftAmount) > 0.02f || abs(newVib - seg.vibratoScale) > 0.02f) {
+                    changed++
+                    seg.copy(driftAmount = newDrift, vibratoScale = newVib)
+                } else seg
+            }
+        }
+        return out to changed
+    }
+
+    /**
+     * Locks voiced notes to the nearest pitch class of the active detected chord (falling back to
+     * [scale] when no chord covers the note window). Ideal for instant harmonic cohesion with backing music.
+     */
+    fun snapNotesToActiveChords(
+        segments: List<PitchNoteSegment>,
+        chords: List<DetectedChordSpan>,
+        scale: PitchScalePreset,
+        maxPullSemitones: Float = 2.0f
+    ): Pair<List<PitchNoteSegment>, Int> {
+        var snapped = 0
+        val out = segments.map { seg ->
+            if (!seg.isVoiced || seg.isMuted) {
+                seg
+            } else {
+                val midMs = (seg.startMs + seg.endMs) / 2L
+                val activeChord = chords.firstOrNull { midMs in it.startMs..it.endMs }
+                val curMidi = seg.targetMidi
+                val targetMidi = if (activeChord != null && activeChord.chordPitchClasses.isNotEmpty()) {
+                    var best = curMidi
+                    var bestDist = Float.MAX_VALUE
+                    val base = curMidi.roundToInt()
+                    for (cand in (base - 3)..(base + 3)) {
+                        val pc = ((cand % 12) + 12) % 12
+                        if (pc in activeChord.chordPitchClasses) {
+                            val d = abs(cand - curMidi)
+                            if (d < bestDist) {
+                                bestDist = d
+                                best = cand.toFloat()
+                            }
+                        }
+                    }
+                    if (bestDist <= maxPullSemitones) best else scale.nearestMidiNote(curMidi)
+                } else {
+                    scale.nearestMidiNote(curMidi)
+                }
+                val diff = targetMidi - curMidi
+                if (abs(diff) > 0.08f) {
+                    snapped++
+                    seg.copy(shiftSemitones = (seg.shiftSemitones + diff).coerceIn(-6f, 6f))
+                } else seg
+            }
+        }
+        return out to snapped
+    }
+
+    /**
+     * Transposes all voiced lead segments by [deltaSemitones] (e.g. -1 / +1 semitone).
+     */
+    fun transposeSegments(
+        segments: List<PitchNoteSegment>,
+        deltaSemitones: Int
+    ): List<PitchNoteSegment> {
+        if (deltaSemitones == 0) return segments
+        return segments.map { seg ->
+            if (!seg.isVoiced) seg
+            else seg.copy(shiftSemitones = (seg.shiftSemitones + deltaSemitones).coerceIn(-6f, 6f))
+        }
+    }
+
+    /**
+     * De-robotizes overly rigid tuning by gently pulling shifts, drift smoothing, and vibrato
+     * clamping back toward natural human vocal expression while keeping intonation solid.
+     */
+    fun naturalizeSegments(
+        segments: List<PitchNoteSegment>,
+        keepRatio: Float = 0.76f
+    ): Pair<List<PitchNoteSegment>, Int> {
+        val ratio = keepRatio.coerceIn(0.35f, 0.95f)
+        var changed = 0
+        val out = segments.map { seg ->
+            if (!seg.isVoiced || seg.isMuted) {
+                seg
+            } else {
+                val newShift = (seg.shiftSemitones * ratio).coerceIn(-6f, 6f)
+                val newDrift = (seg.driftAmount * ratio).coerceIn(0f, 1f)
+                val newVib = (1f + (seg.vibratoScale - 1f) * ratio).coerceIn(0f, 2f)
+                if (abs(newShift - seg.shiftSemitones) > 0.02f ||
+                    abs(newDrift - seg.driftAmount) > 0.02f ||
+                    abs(newVib - seg.vibratoScale) > 0.02f
+                ) {
+                    changed++
+                    seg.copy(shiftSemitones = newShift, driftAmount = newDrift, vibratoScale = newVib)
+                } else seg
+            }
+        }
+        return out to changed
+    }
+
+    /**
+     * Renders a smooth cross-faded loop slice covering the selected note plus surrounding phrase
+     * context so singers can continuously evaluate intonation, formant, and vibrato in context.
+     */
+    suspend fun renderPhraseLoopSlice(
+        monoVocal: ShortArray,
+        segments: List<PitchNoteSegment>,
+        segIndex: Int,
+        settings: PitchCorrectionSettings,
+        loopCount: Int = 2,
+        corrected: Boolean = true,
+        sampleRate: Int = STUDIO_SAMPLE_RATE
+    ): ShortArray = withContext(Dispatchers.Default) {
+        val seg = segments.getOrNull(segIndex) ?: return@withContext ShortArray(0)
+        val prev = segments.getOrNull(segIndex - 1)
+        val next = segments.getOrNull(segIndex + 1)
+        val startMs = ((prev?.startMs ?: (seg.startMs - 360L)).coerceAtLeast(seg.startMs - 650L)).coerceAtLeast(0L)
+        val endMs = (next?.endMs ?: (seg.endMs + 360L)).coerceAtMost(seg.endMs + 650L)
+        val startFrame = ((startMs * sampleRate) / 1000L).toInt().coerceIn(0, monoVocal.size)
+        val endFrame = ((endMs * sampleRate) / 1000L).toInt().coerceIn(startFrame, monoVocal.size)
+        if (endFrame <= startFrame + 128) return@withContext ShortArray(0)
+
+        val slice = monoVocal.copyOfRange(startFrame, endFrame)
+        val rendered = if (!corrected) {
+            slice
+        } else {
+            val localSegs = segments.filter { it.endMs > startMs && it.startMs < endMs }
+                .mapIndexed { idx, s ->
+                    s.copy(
+                        id = idx,
+                        startMs = (s.startMs - startMs).coerceAtLeast(0L),
+                        endMs = (s.endMs - startMs).coerceAtLeast(0L)
+                    )
+                }
+            if (localSegs.isEmpty()) slice else renderCorrectedVocal(slice, localSegs, settings, sampleRate)
+        }
+        val fadeLen = min(rendered.size / 6, (sampleRate * 16) / 1000).coerceAtLeast(1)
+        val cleanPass = rendered.copyOf()
+        for (k in 0 until fadeLen) {
+            val g = 0.5 * (1.0 - cos(PI * k / fadeLen))
+            cleanPass[k] = (cleanPass[k] * g).toInt().toShort()
+            val tail = cleanPass.lastIndex - k
+            cleanPass[tail] = (cleanPass[tail] * g).toInt().toShort()
+        }
+        val gapFrames = (sampleRate * 0.14).toInt()
+        val reps = loopCount.coerceIn(1, 3)
+        val totalLen = cleanPass.size * reps + gapFrames * (reps - 1)
+        val out = ShortArray(totalLen)
+        var cursor = 0
+        for (r in 0 until reps) {
+            System.arraycopy(cleanPass, 0, out, cursor, cleanPass.size)
+            cursor += cleanPass.size + gapFrames
+        }
+        out
+    }
+
+    /**
+     * Smooths abrupt formant/drift jumps and subtle intonation spikes between consecutive
+     * legato voiced notes so manual pitch edits flow naturally without harsh steps.
+     */
+    fun smoothNoteTransitions(
+        segments: List<PitchNoteSegment>,
+        ratio: Float = 0.5f
+    ): Pair<List<PitchNoteSegment>, Int> {
+        if (segments.size < 2) return segments to 0
+        val blend = ratio.coerceIn(0.15f, 0.85f)
+        val out = segments.toMutableList()
+        var smoothedCount = 0
+        for (i in 1 until out.size) {
+            val prev = out[i - 1]
+            val cur = out[i]
+            if (!prev.isVoiced || !cur.isVoiced || prev.isMuted || cur.isMuted) continue
+            val gapMs = cur.startMs - prev.endMs
+            if (gapMs > 180L) continue
+            val formantDiff = prev.formantShift - cur.formantShift
+            val driftDiff = prev.driftAmount - cur.driftAmount
+            val targetDelta = abs(cur.targetMidi - prev.targetMidi)
+            val newFormant = if (abs(formantDiff) > 0.15f) {
+                (cur.formantShift + formantDiff * blend * 0.6f).coerceIn(-4f, 4f)
+            } else cur.formantShift
+            val newDrift = if (abs(driftDiff) > 0.12f) {
+                (cur.driftAmount + driftDiff * blend * 0.5f).coerceIn(0f, 1f)
+            } else cur.driftAmount
+            val newShift = if (targetDelta in 0.08f..0.75f) {
+                val pull = (prev.targetMidi - cur.targetMidi) * (blend * 0.35f)
+                (cur.shiftSemitones + pull).coerceIn(-6f, 6f)
+            } else cur.shiftSemitones
+            if (abs(newFormant - cur.formantShift) > 0.02f ||
+                abs(newDrift - cur.driftAmount) > 0.02f ||
+                abs(newShift - cur.shiftSemitones) > 0.02f
+            ) {
+                smoothedCount++
+                out[i] = cur.copy(
+                    formantShift = newFormant,
+                    driftAmount = newDrift,
+                    shiftSemitones = newShift
+                )
+            }
+        }
+        return out to smoothedCount
+    }
+
+    /**
+     * Nudges off-beat voiced note starts smoothly toward detected beat-grid positions
+     * with adjustable pocket [strength], preserving minimum lengths and avoiding overlaps.
+     */
+    fun quantizeNoteTimingsToGrid(
+        segments: List<PitchNoteSegment>,
+        drifts: List<VocalBeatDrift>,
+        strength: Float = 0.55f
+    ): Pair<List<PitchNoteSegment>, Int> {
+        if (segments.isEmpty() || drifts.isEmpty()) return segments to 0
+        val k = strength.coerceIn(0.15f, 1f)
+        val out = segments.toMutableList()
+        var quantized = 0
+        for (i in out.indices) {
+            val seg = out[i]
+            if (!seg.isVoiced || seg.isMuted) continue
+            val match = drifts.minByOrNull { abs(it.onsetMs - seg.startMs) } ?: continue
+            if (!match.isOffBeat || abs(match.onsetMs - seg.startMs) > 160L) continue
+            val deltaMs = (match.shiftMs * k).roundToInt().coerceIn(-120, 120)
+            if (abs(deltaMs) < 12) continue
+            val dur = (seg.endMs - seg.startMs).coerceAtLeast(80L)
+            val prevEnd = out.getOrNull(i - 1)?.endMs ?: 0L
+            val nextStart = out.getOrNull(i + 1)?.startMs ?: Long.MAX_VALUE
+            val maxStart = (nextStart - dur - 8L).coerceAtLeast(prevEnd)
+            val newStart = (seg.startMs + deltaMs).coerceIn(prevEnd, maxStart)
+            if (abs(newStart - seg.startMs) >= 10L) {
+                quantized++
+                out[i] = seg.copy(startMs = newStart, endMs = newStart + dur)
+            }
+        }
+        return out to quantized
+    }
+
+    /** Standard A4 = 440 Hz equal-temperament frequency readout for any fractional MIDI pitch. */
+    fun midiToHz(midi: Float): Double = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
+
+    /**
+     * Selective intonation repair: pulls ONLY notes that drift farther than [maxCents] from the
+     * nearest scale pitch smoothly into range while leaving expressive in-pocket notes untouched.
+     */
+    fun tightenWideErrors(
+        segments: List<PitchNoteSegment>,
+        scale: PitchScalePreset,
+        maxCents: Float = 35f,
+        pullRatio: Float = 0.72f
+    ): Pair<List<PitchNoteSegment>, Int> {
+        val thresholdSemi = (maxCents / 100f).coerceIn(0.15f, 0.8f)
+        val ratio = pullRatio.coerceIn(0.35f, 1.0f)
+        var fixed = 0
+        val out = segments.map { seg ->
+            if (!seg.isVoiced || seg.isMuted) {
+                seg
+            } else {
+                val nearest = scale.nearestMidiNote(seg.targetMidi)
+                val diff = nearest - seg.targetMidi
+                if (abs(diff) > thresholdSemi) {
+                    fixed++
+                    seg.copy(shiftSemitones = (seg.shiftSemitones + diff * ratio).coerceIn(-6f, 6f))
+                } else seg
+            }
+        }
+        return out to fixed
+    }
 }
+
+

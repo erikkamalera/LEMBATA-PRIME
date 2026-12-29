@@ -30,11 +30,23 @@ enum class HarmonyStackPreset(
         subtitle = "Seimbang kiri-kanan",
         voices = listOf(HarmonyVoiceType.HIGH_THIRD, HarmonyVoiceType.LOW_THIRD)
     ),
+    BALLAD_SOFT(
+        title = "Ballad Hangat",
+        shortLabel = "+3 / -5",
+        subtitle = "Intim & lembut stereo",
+        voices = listOf(HarmonyVoiceType.HIGH_THIRD, HarmonyVoiceType.LOW_FIFTH)
+    ),
     TRIO_POP(
         title = "Trio 3 Suara",
         shortLabel = "+3 / -3 / +5",
         subtitle = "Reff lebar & penuh",
         voices = listOf(HarmonyVoiceType.HIGH_THIRD, HarmonyVoiceType.LOW_THIRD, HarmonyVoiceType.HIGH_FIFTH)
+    ),
+    OCTAVE_LIFT(
+        title = "Reff Oktaf",
+        shortLabel = "+8 / -8",
+        subtitle = "Energi oktaf atas-bawah",
+        voices = listOf(HarmonyVoiceType.HIGH_OCTAVE, HarmonyVoiceType.LOW_OCTAVE)
     ),
     CHOIR_WIDE(
         title = "Paduan 4 Suara",
@@ -47,6 +59,17 @@ enum class HarmonyStackPreset(
             HarmonyVoiceType.LOW_OCTAVE
         )
     ),
+    GOSPEL_POWER(
+        title = "Gospel Tebal",
+        shortLabel = "+3/-3/+5/-8",
+        subtitle = "Klimaks bertenaga 4 suara",
+        voices = listOf(
+            HarmonyVoiceType.HIGH_FIFTH,
+            HarmonyVoiceType.HIGH_THIRD,
+            HarmonyVoiceType.LOW_THIRD,
+            HarmonyVoiceType.LOW_OCTAVE
+        )
+    ),
     DOUBLE_WIDE(
         title = "Ganda Tebal",
         shortLabel = "Kiri/Kanan",
@@ -54,6 +77,15 @@ enum class HarmonyStackPreset(
         voices = listOf(HarmonyVoiceType.HIGH_THIRD, HarmonyVoiceType.LOW_THIRD)
     )
 }
+
+data class HarmonyBlendReport(
+    val score: Int, // 0..100
+    val ratingLabel: String, // "Harmonis" / "Cukup Rapi" / "Perlu Rapikan"
+    val clashCount: Int,
+    val chordCoveragePct: Int, // 0..100
+    val stereoBalanceLabel: String, // "Seimbang" / "Condong Kiri" / "Condong Kanan" / "Mono"
+    val tip: String
+)
 
 /**
  * Studio-grade Vocal Harmony & Music Key Detection engine:
@@ -420,6 +452,20 @@ object VocalHarmonyEngine {
             }
             t = endT
         }
+        // Hysteresis anti-flicker pass: remove isolated 1-window chord blips sandwiched by the same chord
+        if (raw.size >= 3) {
+            for (i in 1 until raw.lastIndex) {
+                val prev = raw[i - 1]
+                val cur = raw[i]
+                val next = raw[i + 1]
+                if (prev.rootPc == next.rootPc && prev.isMinor == next.isMinor &&
+                    (cur.rootPc != prev.rootPc || cur.isMinor != prev.isMinor) &&
+                    cur.confidence < max(prev.confidence, next.confidence) + 0.14f
+                ) {
+                    raw[i] = cur.copy(rootPc = prev.rootPc, isMinor = prev.isMinor, confidence = (prev.confidence + next.confidence) * 0.5f)
+                }
+            }
+        }
         // Merge consecutive identical chords into clean spans
         val merged = ArrayList<DetectedChordSpan>()
         for (span in raw) {
@@ -431,6 +477,26 @@ object VocalHarmonyEngine {
                 )
             } else {
                 merged.add(span)
+            }
+        }
+        // Fold ultra-short (< 650 ms) low-confidence orphan chords into the stronger neighbor
+        if (merged.size >= 3) {
+            var idx = 1
+            while (idx < merged.lastIndex) {
+                val cur = merged[idx]
+                val dur = cur.endMs - cur.startMs
+                if (dur < 650L && cur.confidence < 0.72f) {
+                    val prev = merged[idx - 1]
+                    val next = merged[idx + 1]
+                    if (prev.confidence >= next.confidence) {
+                        merged[idx - 1] = prev.copy(endMs = cur.endMs)
+                    } else {
+                        merged[idx + 1] = next.copy(startMs = cur.startMs)
+                    }
+                    merged.removeAt(idx)
+                } else {
+                    idx++
+                }
             }
         }
         merged
@@ -652,7 +718,21 @@ object VocalHarmonyEngine {
                 generateDiatonicNoteShifts(leadSegments, scale, vt)
             }
         }
-        if (voiceTypes.size == 1 || scale == PitchScalePreset.CHROMATIC) {
+        val detectedChords = if (useChordSmart && karaokeStereo != null) {
+            detectChordsFromMusic(
+                karaokeStereo = karaokeStereo,
+                karaokeStartFrame = karaokeStartFrame,
+                durationMs = leadSegments.lastOrNull()?.endMs ?: 0L,
+                offsetMs = offsetMs,
+                scale = scale,
+                sampleRate = sampleRate
+            )
+        } else emptyList()
+
+        if (voiceTypes.size == 1) {
+            return@withContext individual
+        }
+        if (scale == PitchScalePreset.CHROMATIC && detectedChords.isEmpty()) {
             return@withContext individual
         }
 
@@ -661,9 +741,18 @@ object VocalHarmonyEngine {
 
         for (seg in leadSegments) {
             if (!seg.isVoiced) continue
-            val snappedLead = scale.nearestMidiNote(seg.targetMidi).roundToInt()
+            val snappedLead = if (scale == PitchScalePreset.CHROMATIC) {
+                seg.targetMidi.roundToInt()
+            } else {
+                scale.nearestMidiNote(seg.targetMidi).roundToInt()
+            }
+            val midMs = (seg.startMs + seg.endMs) / 2L
+            val activeChord = detectedChords.firstOrNull { midMs in it.startMs..it.endMs }
+            val chordPcs = activeChord?.chordPitchClasses ?: emptySet()
             val occupied = ArrayList<Int>(voiceTypes.size + 1)
             occupied.add(snappedLead)
+            val occupiedPcs = HashSet<Int>(voiceTypes.size + 1)
+            occupiedPcs.add(((snappedLead % 12) + 12) % 12)
 
             for (vIdx in voiceTypes.indices) {
                 val vt = voiceTypes[vIdx]
@@ -671,36 +760,53 @@ object VocalHarmonyEngine {
                 val baseMidi = (seg.detectedMidi + baseShift).roundToInt()
 
                 val isOctave = vt == HarmonyVoiceType.HIGH_OCTAVE || vt == HarmonyVoiceType.LOW_OCTAVE
-                val baseConflict = !isOctave && occupied.any { other ->
+                val baseCrossesLead = (vt.isHigh && baseMidi <= snappedLead) || (!vt.isHigh && baseMidi >= snappedLead)
+                val baseConflict = !isOctave && (baseCrossesLead || occupied.any { other ->
                     val d = abs(baseMidi - other) % 12
                     baseMidi == other || d == 1 || d == 6
-                }
+                })
 
-                val chosenMidi = if (!baseConflict) {
+                val chosenMidi = if (!baseConflict && (chordPcs.isEmpty() || (((baseMidi % 12) + 12) % 12) in chordPcs)) {
                     baseMidi
                 } else {
-                    // Search nearby diatonic steps in the same direction to avoid unison/2nd/tritone rub
-                    val stepOffsets = if (vt.isHigh) intArrayOf(1, -1, 2, -2, 3) else intArrayOf(-1, 1, -2, 2, -3)
+                    // Search nearby diatonic/chromatic steps preferring chord completeness, no voice crossing & smooth voice-leading
+                    val stepOffsets = if (vt.isHigh) intArrayOf(0, 1, -1, 2, -2, 3) else intArrayOf(0, -1, 1, -2, 2, -3)
                     var best = baseMidi
                     var bestScore = -1e9
                     for (delta in stepOffsets) {
-                        val candStep = vt.diatonicStep + delta
-                        if (candStep == 0 || (vt.isHigh && candStep < 0) || (!vt.isHigh && candStep > 0)) continue
-                        val cand = walkDiatonicSteps(snappedLead, scale.pitchClasses, candStep)
-                        var penalty = abs(delta) * 0.35
+                        val cand = if (scale == PitchScalePreset.CHROMATIC) {
+                            (baseMidi + delta).coerceIn(32, 88)
+                        } else {
+                            val candStep = vt.diatonicStep + delta
+                            if (candStep == 0 || (vt.isHigh && candStep < 0) || (!vt.isHigh && candStep > 0)) continue
+                            walkDiatonicSteps(snappedLead, scale.pitchClasses, candStep)
+                        }
+                        val candPc = ((cand % 12) + 12) % 12
+                        var penalty = abs(delta) * 0.28
+                        // Strict voice ordering: keep high harmonies above Lead and low harmonies below Lead
+                        if (vt.isHigh && cand <= snappedLead) penalty += 2.2
+                        if (!vt.isHigh && cand >= snappedLead) penalty += 2.2
                         for (other in occupied) {
                             val dist = abs(cand - other)
                             val mod = dist % 12
-                            if (cand == other) penalty += 2.6
-                            else if (mod == 1) penalty += 1.9
-                            else if (mod == 6) penalty += 1.4
+                            if (cand == other) penalty += 2.8
+                            else if (mod == 1) penalty += 2.1
+                            else if (mod == 6) penalty += 1.6
                             else if (dist == 2) penalty += 0.9
-                            else if (mod == 3 || mod == 4 || mod == 7) penalty -= 0.45
+                            else if (mod == 3 || mod == 4 || mod == 7) penalty -= 0.48
+                        }
+                        // Strong reward for completing missing chord tones (root/3rd/5th) across stacked voices!
+                        if (chordPcs.isNotEmpty()) {
+                            if (candPc in chordPcs) {
+                                penalty -= if (candPc !in occupiedPcs) 1.15 else 0.45
+                            } else {
+                                penalty += 0.55
+                            }
                         }
                         if (cand < 45 && vt != HarmonyVoiceType.LOW_OCTAVE) penalty += 0.5
-                        if (cand > 82) penalty += 0.5
+                        if (cand > 82 && vt != HarmonyVoiceType.HIGH_OCTAVE) penalty += 0.5
                         prevMidiByVoice[vIdx]?.let { prev ->
-                            penalty += min(0.6, abs(cand - prev) * 0.05)
+                            penalty += min(0.65, abs(cand - prev) * 0.06)
                         }
                         val score = -penalty
                         if (score > bestScore) {
@@ -712,11 +818,102 @@ object VocalHarmonyEngine {
                 }
 
                 occupied.add(chosenMidi)
+                occupiedPcs.add(((chosenMidi % 12) + 12) % 12)
                 prevMidiByVoice[vIdx] = chosenMidi
                 resolved[vIdx][seg.id] = (chosenMidi - seg.detectedMidi).coerceIn(-12f, 12f)
             }
         }
         resolved
+    }
+
+    /**
+     * Evaluates active harmony tracks against lead notes and detected chords/scale to produce
+     * an instant mix-readiness quality report (clash count, chord coverage, stereo balance, tip).
+     */
+    fun analyzeHarmonyBlendReport(
+        leadSegments: List<PitchNoteSegment>,
+        harmonyTracks: List<VocalHarmonyTrack>,
+        scale: PitchScalePreset,
+        detectedChords: List<DetectedChordSpan> = emptyList()
+    ): HarmonyBlendReport {
+        val active = harmonyTracks.filter { !it.isMuted && it.volume > 0.01f }
+        if (active.isEmpty() || leadSegments.isEmpty()) {
+            return HarmonyBlendReport(
+                score = 0,
+                ratingLabel = "Belum Aktif",
+                clashCount = 0,
+                chordCoveragePct = 0,
+                stereoBalanceLabel = "Mono",
+                tip = "Aktifkan minimal 1 jalur harmoni untuk melihat analisis."
+            )
+        }
+        var clashCount = 0
+        var totalPairs = 0
+        var chordMatches = 0
+        var totalVoicedNotes = 0
+        for (seg in leadSegments) {
+            if (!seg.isVoiced || seg.isMuted) continue
+            val leadMidi = seg.targetMidi.roundToInt()
+            val midMs = (seg.startMs + seg.endMs) / 2L
+            val chordPcs = detectedChords.firstOrNull { midMs in it.startMs..it.endMs }?.chordPitchClasses
+                ?: scale.pitchClasses
+            val midis = ArrayList<Int>(active.size + 1)
+            midis.add(leadMidi)
+            for (h in active) {
+                if (seg.id in h.mutedNoteIds) continue
+                val shift = h.noteShifts[seg.id] ?: computeDiatonicShiftForNote(seg, scale, h.voiceType)
+                val hm = (seg.detectedMidi + shift).roundToInt()
+                val pc = ((hm % 12) + 12) % 12
+                totalVoicedNotes++
+                if (scale == PitchScalePreset.CHROMATIC && detectedChords.isEmpty() || pc in chordPcs) {
+                    chordMatches++
+                }
+                val isOct = h.voiceType == HarmonyVoiceType.HIGH_OCTAVE || h.voiceType == HarmonyVoiceType.LOW_OCTAVE
+                if (!isOct) {
+                    for (other in midis) {
+                        totalPairs++
+                        val mod = abs(hm - other) % 12
+                        if (hm == other || mod == 1 || mod == 6) clashCount++
+                    }
+                }
+                midis.add(hm)
+            }
+        }
+        val coveragePct = if (totalVoicedNotes > 0) ((chordMatches * 100f) / totalVoicedNotes).roundToInt().coerceIn(0, 100) else 100
+        val avgPan = active.map { it.pan }.average().toFloat()
+        val spread = (active.maxOf { it.pan } - active.minOf { it.pan })
+        val stereoLbl = when {
+            active.size == 1 && abs(avgPan) < 0.08f -> "Mono"
+            spread < 0.12f && abs(avgPan) < 0.08f -> "Sempit"
+            avgPan < -0.22f -> "Condong Kiri"
+            avgPan > 0.22f -> "Condong Kanan"
+            else -> "Seimbang"
+        }
+        val clashRatio = if (totalPairs > 0) clashCount.toFloat() / totalPairs else 0f
+        var score = 100
+        score -= (clashRatio * 85f).roundToInt().coerceAtMost(45)
+        score -= ((100 - coveragePct) * 0.45f).roundToInt().coerceAtMost(30)
+        if (stereoLbl == "Condong Kiri" || stereoLbl == "Condong Kanan") score -= 8
+        score = score.coerceIn(30, 100)
+        val rating = when {
+            score >= 84 -> "Harmonis"
+            score >= 66 -> "Cukup Rapi"
+            else -> "Perlu Rapikan"
+        }
+        val tip = when {
+            clashCount >= 6 -> "Ada $clashCount nada bertabrakan. Ketuk Rapikan agar harmoni otomatis bebas fals."
+            coveragePct < 75 -> "Sebagian nada di luar akor/kunci aktif. Ketuk Rapikan atau Selaraskan."
+            stereoLbl == "Condong Kiri" || stereoLbl == "Condong Kanan" -> "Posisi stereo agak berat sebelah. Ketuk Sebar L/R agar seimbang."
+            else -> "Susunan harmoni sudah rapi, jernih & menyatu dengan vokal utama!"
+        }
+        return HarmonyBlendReport(
+            score = score,
+            ratingLabel = rating,
+            clashCount = clashCount,
+            chordCoveragePct = coveragePct,
+            stereoBalanceLabel = stereoLbl,
+            tip = tip
+        )
     }
 
     private fun walkDiatonicSteps(startMidi: Int, pitchClasses: Set<Int>, steps: Int): Int {
@@ -934,6 +1131,7 @@ object VocalHarmonyEngine {
         var hasPrev = false
         val halfGrain = grainSize * 0.5
         val lpSplitAlpha = (2.0 * PI * 1450.0 / sampleRate).coerceIn(0.08, 0.55)
+        var consGainSmoothed = 1.0
 
         while (pos < n) {
             val midMs = ((pos + grainSize / 2) * 1000.0) / sampleRate
@@ -1003,7 +1201,7 @@ object VocalHarmonyEngine {
                 1.0
             }
 
-            // Corrected WSOLA cross-correlation alignment (centered at halfGrain for tight phase coherence)
+            // 2-stage coarse→fine WSOLA cross-correlation alignment for ultra-clean phase lock on ±5..±12 st shifts
             var alignOffset = 0
             if (hasPrev && abs(ratio - 1.0) > 0.015 && pos > maxAlignShift && pos + grainSize + maxAlignShift < n) {
                 var bestScore = -1e18
@@ -1023,6 +1221,24 @@ object VocalHarmonyEngine {
                     }
                     cand += 4
                 }
+                // Fine-grain 1-sample phase lock around coarse peak
+                val coarsePeak = alignOffset
+                val fineStart = (coarsePeak - 4).coerceAtLeast(-maxAlignShift)
+                val fineEnd = (coarsePeak + 4).coerceAtMost(maxAlignShift)
+                for (fCand in fineStart..fineEnd) {
+                    var score = 0.0
+                    var k = 0
+                    val centerBase = pos + fCand + halfGrain
+                    while (k < hop) {
+                        val srcIdx = (centerBase + (k - halfGrain) * ratio).toInt().coerceIn(0, n - 1)
+                        score += prevTail[k] * (monoVocal[srcIdx] / 32768.0)
+                        k += 2
+                    }
+                    if (score > bestScore) {
+                        bestScore = score
+                        alignOffset = fCand
+                    }
+                }
             }
 
             // 2-band vocal formant tilt shelf combining wider pitch-ratio compensation (for ±5..±12 st) + per-harmony Formant Shift
@@ -1034,10 +1250,13 @@ object VocalHarmonyEngine {
             val formantTilt = (autoFormant + manualFormant).coerceIn(-0.68, 0.68)
             var lpBody = readCubic(monoVocal, (pos + alignOffset + halfGrain) - halfGrain * ratio)
 
+            // Smoothly ramp consonant attenuation so 's'/'t' transitions breathe naturally without clicks or lisping
+            val targetConsGain = if (isConsonant) 0.36 else 1.0
+            consGainSmoothed = consGainSmoothed * 0.48 + targetConsGain * 0.52
             // Smoothly follow Lead per-note amplitude so dynamics stay cohesive across transitions
             val interpAmp = seg.amplitudeGain * (1.0 - dynBlend) + segNext.amplitudeGain * dynBlend
             val leadDyn = (0.35 + 0.65 * interpAmp).coerceIn(0.25, 1.65)
-            val consScale = (if (isConsonant) 0.34 else 1.0) * leadDyn
+            val consScale = consGainSmoothed * leadDyn
             for (k in 0 until grainSize) {
                 val outIdx = pos + k
                 if (outIdx >= n) {
@@ -1094,6 +1313,7 @@ object VocalHarmonyEngine {
         var lpState = 0.0
         var nLo = 0.0
         var nHi = 0.0
+        var envRms = 0.05
         val rawOut = DoubleArray(n)
         for (i in 0 until n) {
             val x = if (winAcc[i] > 1e-4) outAcc[i] / winAcc[i] else 0.0
@@ -1104,7 +1324,12 @@ object VocalHarmonyEngine {
             nLo += nLoAlpha * (lpState - nLo)
             nHi += nHiAlpha * (lpState - nHi)
             val harshBand = nHi - nLo
-            rawOut[i] = lpState - harshBand * 0.18
+            val eqd = lpState - harshBand * 0.18
+            // Gentle soft-knee dynamics leveling keeps harmony silky & consistent behind the lead vocal
+            val absV = abs(eqd)
+            envRms += (absV - envRms) * (if (absV > envRms) 0.008 else 0.0005)
+            val compGain = if (envRms > 0.24) (0.24 + (envRms - 0.24) * 0.42) / envRms else 1.0
+            rawOut[i] = eqd * compGain.coerceIn(0.55, 1.0)
         }
 
         val out = DoubleArray(n)
@@ -1331,4 +1556,127 @@ object VocalHarmonyEngine {
         val c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2)
         return ((c3 * t + c2) * t + c1) * t + c0
     }
+
+    /**
+     * Phrase-aware Chorus/Climax ("Hanya Reff") harmony arranger:
+     * Scores each voiced note by its smoothed local energy + subtle high-register lift,
+     * returning the set of note IDs belonging to quieter intro/verse phrases so harmony
+     * tracks stay intimate on verses and bloom automatically during choruses.
+     */
+    fun computeChorusOnlyMutedIds(
+        leadSegments: List<PitchNoteSegment>,
+        keepTopFraction: Float = 0.45f
+    ): Set<Int> {
+        val voiced = leadSegments.filter { it.isVoiced && !it.isMuted }
+        if (voiced.size < 4) return emptySet()
+
+        val medianMidi = voiced.map { it.targetMidi }.sorted()[voiced.size / 2]
+        val maxE = voiced.maxOfOrNull { it.energy }?.coerceAtLeast(0.02f) ?: 1f
+
+        val rawScores = voiced.map { seg ->
+            val eNorm = (seg.energy / maxE).coerceIn(0f, 1.2f)
+            val liftNorm = ((seg.targetMidi - medianMidi) / 7f).coerceIn(-0.25f, 0.45f)
+            eNorm * 0.78f + liftNorm * 0.22f
+        }
+        // Smooth over a 5-note phrase window so harmony doesn't chatter on single notes
+        val smoothed = FloatArray(voiced.size) { i ->
+            var sum = 0f
+            var cnt = 0
+            for (k in max(0, i - 2)..min(voiced.lastIndex, i + 2)) {
+                sum += rawScores[k]
+                cnt++
+            }
+            if (cnt > 0) sum / cnt else rawScores[i]
+        }
+
+        val sorted = smoothed.sorted()
+        val cutIndex = ((1f - keepTopFraction.coerceIn(0.2f, 0.85f)) * (sorted.size - 1))
+            .toInt()
+            .coerceIn(0, sorted.lastIndex)
+        val threshold = sorted[cutIndex]
+
+        val muted = HashSet<Int>()
+        for (i in voiced.indices) {
+            if (smoothed[i] < threshold) {
+                muted.add(voiced[i].id)
+            }
+        }
+        return muted
+    }
+
+    /**
+     * Smooths backing-vocal voice leading by gently folding wide leaps (> [maxLeapSemitones])
+     * between consecutive harmony notes by an octave while preserving the exact chord/scale pitch class.
+     */
+    fun smoothHarmonyVoiceLeading(
+        leadSegments: List<PitchNoteSegment>,
+        noteShifts: Map<Int, Float>,
+        isHighVoice: Boolean,
+        maxLeapSemitones: Float = 7f
+    ): Pair<Map<Int, Float>, Int> {
+        val voiced = leadSegments.filter { it.isVoiced && !it.isMuted }
+        if (voiced.size < 2) return noteShifts to 0
+        val out = noteShifts.toMutableMap()
+        var smoothed = 0
+        var prevTargetMidi: Float? = null
+        val minShift = if (isHighVoice) 1f else -12f
+        val maxShift = if (isHighVoice) 12f else -1f
+
+        for (seg in voiced) {
+            val curShift = out[seg.id] ?: continue
+            var candidateShift = curShift
+            val curMidi = seg.targetMidi + curShift
+            val prev = prevTargetMidi
+            if (prev != null) {
+                val leap = curMidi - prev
+                if (leap > maxLeapSemitones && curShift - 12f >= minShift) {
+                    val altShift = curShift - 12f
+                    if (abs((seg.targetMidi + altShift) - prev) < abs(leap)) {
+                        candidateShift = altShift
+                    }
+                } else if (leap < -maxLeapSemitones && curShift + 12f <= maxShift) {
+                    val altShift = curShift + 12f
+                    if (abs((seg.targetMidi + altShift) - prev) < abs(leap)) {
+                        candidateShift = altShift
+                    }
+                }
+            }
+            if (candidateShift != curShift) {
+                out[seg.id] = candidateShift.coerceIn(-12f, 12f)
+                smoothed++
+            }
+            prevTargetMidi = seg.targetMidi + (out[seg.id] ?: curShift)
+        }
+        return out to smoothed
+    }
+
+    /**
+     * Gives every harmony track subtle, distinct humanization, formant timbre, warmth tucking,
+     * hall depth, and symmetric stereo width so stacked harmonies sound like a real vocal choir
+     * rather than identical robotic copies.
+     */
+    fun autoHumanizeChoir(tracks: List<VocalHarmonyTrack>): List<VocalHarmonyTrack> {
+        if (tracks.isEmpty()) return tracks
+        val n = tracks.size
+        return tracks.mapIndexed { idx, t ->
+            val pan = when {
+                n == 1 -> 0.28f
+                else -> {
+                    val spread = 0.72f
+                    val frac = idx.toFloat() / (n - 1).coerceAtLeast(1)
+                    (-spread + frac * spread * 2f).coerceIn(-0.85f, 0.85f)
+                }
+            }
+            val sign = if (idx % 2 == 0) 1f else -1f
+            val formantBase = if (t.voiceType.isHigh) 0.45f else -0.55f
+            t.copy(
+                humanize = (0.48f + (idx % 3) * 0.14f).coerceIn(0.35f, 0.82f),
+                formantShift = (formantBase + sign * 0.18f).coerceIn(-2.5f, 2.5f),
+                warmth = (0.38f + (idx % 2) * 0.14f).coerceIn(0.25f, 0.75f),
+                reverbSend = (0.22f + (idx % 3) * 0.08f).coerceIn(0.16f, 0.48f),
+                pan = pan
+            )
+        }
+    }
 }
+

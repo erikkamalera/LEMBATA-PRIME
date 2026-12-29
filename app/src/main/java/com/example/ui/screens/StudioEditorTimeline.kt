@@ -131,14 +131,14 @@ internal fun StudioEditorTimeline(
         ) {
             TimelineActionChip(
                 icon = Icons.Default.ContentCut,
-                label = "Bagi",
+                label = "Potong",
                 enabled = activeClip != null && activeClip.trimmedDurationMs > 1200L,
                 onClick = onSplitClip,
                 tag = "timeline_split"
             )
             TimelineActionChip(
                 icon = Icons.Default.CopyAll,
-                label = "Duplikat",
+                label = "Salin",
                 enabled = activeClip != null,
                 onClick = onDuplicateClip,
                 tag = "timeline_duplicate"
@@ -167,7 +167,7 @@ internal fun StudioEditorTimeline(
             )
             TimelineActionChip(
                 icon = Icons.Default.Add,
-                label = "Klip",
+                label = "Tambah Klip",
                 enabled = true,
                 tint = TimelineAccent,
                 onClick = onAddClip,
@@ -175,15 +175,22 @@ internal fun StudioEditorTimeline(
             )
             TimelineActionChip(
                 icon = Icons.Default.AudioFile,
-                label = "Ekstrak",
+                label = "Ambil Audio",
                 enabled = activeClip != null && !activeClip.isFreezeFrame,
                 tint = Color(0xFFD83AFF),
                 onClick = onExtractAudio,
                 tag = "timeline_extract_audio"
             )
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 3.dp)
+                    .width(1.dp)
+                    .height(20.dp)
+                    .background(Color.White.copy(alpha = 0.2f))
+            )
             TimelineActionChip(
                 icon = Icons.Default.ZoomOut,
-                label = "-",
+                label = "−",
                 enabled = zoomFactor > 0.65f,
                 onClick = { zoomFactor = (zoomFactor - 0.2f).coerceAtLeast(0.6f) },
                 tag = "timeline_zoom_out"
@@ -197,14 +204,14 @@ internal fun StudioEditorTimeline(
             )
             TimelineActionChip(
                 icon = Icons.Default.FastRewind,
-                label = "-0.1d",
+                label = "◀ 0.1d",
                 enabled = activeClip != null,
                 onClick = { onSeekGlobal((globalPositionMs - 100L).coerceAtLeast(0L)) },
                 tag = "timeline_nudge_back"
             )
             TimelineActionChip(
                 icon = Icons.Default.FastForward,
-                label = "+0.1d",
+                label = "0.1d ▶",
                 enabled = activeClip != null,
                 onClick = { onSeekGlobal((globalPositionMs + 100L).coerceAtMost(totalMs)) },
                 tag = "timeline_nudge_fwd"
@@ -212,7 +219,7 @@ internal fun StudioEditorTimeline(
             if ((project.audioTrack?.beatBpm ?: 0) in 60..200) {
                 TimelineActionChip(
                     icon = Icons.Default.MusicNote,
-                    label = if (beatSnapEnabled) "Snap ✓" else "Snap",
+                    label = if (beatSnapEnabled) "Pas Beat ✓" else "Pas Beat",
                     enabled = true,
                     tint = if (beatSnapEnabled) TimelineGold else TimelineAccent,
                     onClick = onToggleBeatSnap,

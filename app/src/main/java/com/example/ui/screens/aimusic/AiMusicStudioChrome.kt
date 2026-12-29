@@ -434,7 +434,7 @@ internal fun MoisesWaveformStrip(
                         .testTag("ai_seek_back_5s_btn")
                 ) {
                     Text(
-                        "-5d",
+                        "◀ 5d",
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -456,11 +456,10 @@ internal fun MoisesWaveformStrip(
                         .testTag("ai_set_loop_a_btn")
                 ) {
                     Text(
-                        "A",
+                        "Mulai A",
                         color = if (loopEnabled) MoisesPalette.Gold else Color.White.copy(alpha = 0.85f),
                         fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
@@ -478,11 +477,10 @@ internal fun MoisesWaveformStrip(
                         .testTag("ai_set_loop_b_btn")
                 ) {
                     Text(
-                        "B",
+                        "Akhir B",
                         color = if (loopEnabled) MoisesPalette.Gold else Color.White.copy(alpha = 0.85f),
                         fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
@@ -500,7 +498,7 @@ internal fun MoisesWaveformStrip(
                         .testTag("ai_seek_fwd_5s_btn")
                 ) {
                     Text(
-                        "+5d",
+                        "5d ▶",
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -686,7 +684,7 @@ internal fun MoisesBottomDeck(
                         fontWeight = FontWeight.Black
                     )
                     Text(
-                        text = "Hitung",
+                        text = "Hitung Masuk",
                         color = if (countInEnabled) MoisesPalette.Gold.copy(alpha = 0.85f) else MoisesPalette.Muted,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.SemiBold
@@ -819,7 +817,7 @@ internal fun MoisesBottomDeck(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Kecep.",
+                        text = "Tempo",
                         color = if (speedPercent != 100) MoisesPalette.Drums.copy(alpha = 0.85f) else MoisesPalette.Muted,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.SemiBold
@@ -936,7 +934,7 @@ private fun aiTabShortLabel(tab: AiMusicTab): String = when (tab) {
     AiMusicTab.ANALYZER -> "Akor"
     AiMusicTab.PITCH_TEMPO -> "Tempo"
     AiMusicTab.LYRICS -> "Lirik"
-    AiMusicTab.EDITOR_FX -> "Ubah"
+    AiMusicTab.EDITOR_FX -> "Efek"
     AiMusicTab.PRACTICE -> "Latihan"
     AiMusicTab.PROJECTS -> "Proyek"
 }

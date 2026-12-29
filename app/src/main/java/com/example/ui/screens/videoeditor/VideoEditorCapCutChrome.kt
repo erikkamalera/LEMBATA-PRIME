@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
@@ -134,21 +135,22 @@ internal enum class CapCutClipAction(val label: String, val icon: ImageVector) {
     SPLIT("Bagi", Icons.Default.ContentCut),
     SPEED("Kecepatan", Icons.Default.Speed),
     VOLUME("Volume", Icons.Default.VolumeUp),
+    OPACITY("Opasitas", Icons.Default.Opacity),
     ANIMATION("Animasi", Icons.Default.Animation),
     DELETE("Hapus", Icons.Default.Delete),
     DUPLICATE("Salin", Icons.Default.ContentCopy),
     REPLACE("Ganti", Icons.Default.SwapHoriz),
-    MOVE_LEFT("Geser ◀", Icons.AutoMirrored.Filled.ArrowBack),
-    MOVE_RIGHT("Geser ▶", Icons.AutoMirrored.Filled.ArrowForward),
+    MOVE_LEFT("Kiri", Icons.AutoMirrored.Filled.ArrowBack),
+    MOVE_RIGHT("Kanan", Icons.AutoMirrored.Filled.ArrowForward),
     ROTATE("Putar", Icons.Default.RotateRight),
-    FLIP("Balik H", Icons.Default.Flip),
-    CROP("Pangkas", Icons.Default.Crop),
-    MASK("Topeng", Icons.Default.FilterBAndW),
+    FLIP("Balik", Icons.Default.Flip),
+    CROP("Potong", Icons.Default.Crop),
+    MASK("Bentuk", Icons.Default.FilterBAndW),
     CHROMA("Hapus Latar", Icons.Default.AutoFixHigh),
     FREEZE("Bekukan", Icons.Default.AcUnit),
     REVERSE("Mundur", Icons.Default.SlowMotionVideo),
     STABILIZE("Stabil", Icons.Default.Tune),
-    BLEND("Padukan", Icons.Default.BlurOn)
+    BLEND("Campur", Icons.Default.BlurOn)
 }
 
 @Composable
@@ -1221,6 +1223,7 @@ internal fun CapCutBottomToolbar(
                             val isActive = when (action) {
                                 CapCutClipAction.SPEED -> (activeClip?.speed ?: 1f) != 1f
                                 CapCutClipAction.VOLUME -> (activeClip?.volume ?: 1f) <= 0.05f
+                                CapCutClipAction.OPACITY -> (activeClip?.opacity ?: 1f) < 0.99f
                                 CapCutClipAction.ROTATE -> (activeClip?.rotationDeg ?: 0) != 0
                                 CapCutClipAction.FLIP -> activeClip?.flipH == true
                                 CapCutClipAction.CROP -> (activeClip?.cropZoom ?: 1f) > 1.02f
@@ -1231,13 +1234,16 @@ internal fun CapCutBottomToolbar(
                                 CapCutClipAction.BLEND -> (activeClip?.blendMode ?: BlendModePreset.NORMAL) != BlendModePreset.NORMAL
                                 else -> false
                             }
-                            if (action == CapCutClipAction.DUPLICATE) {
+                            if (action == CapCutClipAction.DUPLICATE ||
+                                action == CapCutClipAction.ROTATE ||
+                                action == CapCutClipAction.FREEZE
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .padding(horizontal = 4.dp)
+                                        .padding(horizontal = 5.dp)
                                         .width(1.dp)
                                         .height(28.dp)
-                                        .background(Color.White.copy(alpha = 0.16f))
+                                        .background(Color.White.copy(alpha = 0.2f))
                                 )
                             }
                             val tintColor = when {
@@ -1455,7 +1461,7 @@ private fun sectionIcon(sec: VideoStudioSection): ImageVector = when (sec) {
 }
 
 private fun sectionBottomLabel(sec: VideoStudioSection): String = when (sec) {
-    VideoStudioSection.TIMELINE -> "Ubah"
+    VideoStudioSection.TIMELINE -> "Edit"
     VideoStudioSection.AI_VIDEO -> "Video AI"
     VideoStudioSection.AUDIO -> "Audio"
     VideoStudioSection.TEXT_LYRICS -> "Teks"

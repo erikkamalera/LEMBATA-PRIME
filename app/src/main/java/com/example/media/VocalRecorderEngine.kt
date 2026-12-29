@@ -38,7 +38,12 @@ enum class VocalRecordMode(
     FAR_1M(
         label = "Jarak 1 m (Fokus Vokal Jernih)",
         shortLabel = "1 m",
-        description = "Khusus vokal ≤1 meter. HPF 24 dB/okt, notch 50 Hz, Wiener STFT anti-bising, kalibrasi ruangan & gate lookahead untuk menolak suara di luar jarak target."
+        description = "Khusus vokal ≤1 meter. HPF 24 dB/okt, notch dengung 50/60 Hz, Wiener STFT anti-bising, kalibrasi ruangan & gate lookahead untuk menolak suara luar jarak."
+    ),
+    STUDIO_RAW(
+        label = "Studio Murni (Unprocessed)",
+        shortLabel = "Studio",
+        description = "Suara murni tanpa warna berlebih (mode UNPROCESSED bila didukung HP/mic USB). Ideal untuk mic kondensor & olah nada/mixing profesional."
     ),
     NORMAL(
         label = "Normal (Ruangan)",
@@ -54,11 +59,27 @@ enum class VocalProximityStatus(val label: String) {
     TOO_CLOSE("Terlalu Dekat / Keras")
 }
 
+data class VocalTakeQualityReport(
+    val score: Int, // 0..100
+    val ratingLabel: String, // "Sangat Baik" / "Baik" / "Perlu Ulang"
+    val peakDb: Float,
+    val rmsDb: Float,
+    val estimatedSnrDb: Float,
+    val clippedSamples: Int,
+    val durationMs: Long,
+    val activeMicLabel: String,
+    val recommendation: String
+)
+
 data class VocalRecordTelemetry(
     val isRecording: Boolean = false,
+    val isPaused: Boolean = false,
+    val isMicChecking: Boolean = false,
     val durationMs: Long = 0L,
     val rmsDb: Float = -60f,
     val peakLevel: Float = 0f,
+    val isClipping: Boolean = false,
+    val clippedSamples: Int = 0,
     val gateOpen: Boolean = false,
     val noiseSuppressed: Boolean = false,
     val echoSuppressed: Boolean = false,
@@ -73,7 +94,9 @@ data class VocalRecordTelemetry(
     val distancePresetLabel: String = VocalDistancePreset.IDEAL_1M.shortLabel,
     val noiseFloorDb: Float? = null,
     val activeMicLabel: String = "Mic HP Bawaan",
-    val usingHeadsetMic: Boolean = false
+    val usingHeadsetMic: Boolean = false,
+    val inputGain: Float = 1.0f,
+    val humNotchHz: Int = 50
 )
 
 data class SavedVocalTake(
@@ -86,26 +109,42 @@ data class SavedVocalTake(
 
 /**
  * Native 44.1 kHz AudioRecord vocal capture engine with:
- * - Dedicated 1 m far-field vocal DSP chain (3-stage 130 Hz HPF, 9.2 kHz LPF, 110 Hz wind-burst detector, hardware AGC disabled, vocal-band proximity gate, bounded leveler, 2.6x capped normalization)
+ * - Dedicated 1 m far-field vocal DSP chain (4th-order HPF, 50/60 Hz hum notch, DC blocker, LPF, Wiener STFT, proximity gate, bounded leveler)
+ * - Studio Raw (UNPROCESSED) mode for clean USB/condenser microphones
+ * - Real-time pre-recording Mic Check / Sound Check meter
+ * - Pause / Resume mid-take recording with synchronized karaoke cursor
+ * - Post-take quality report (peak dBFS, RMS dBFS, SNR, clipping count, recommendation)
  * - Optional sample-accurate Karaoke backing track playback via AudioTrack
  * - Dual acoustic echo cancellation (Hardware AEC + software NLMS with double-talk freeze)
- * - Automatic headset vs. speakerphone anti-bleed routing (MODE_IN_COMMUNICATION on speaker,
- *   full hi-fi stereo USAGE_MEDIA on wired/BT/USB headset)
  * - Saves BOTH isolated vocal WAV and studio-aligned Vocal+Karaoke Mix WAV
  */
 class VocalRecorderEngine {
 
     private var recordJob: Job? = null
     private var karaokeJob: Job? = null
+    private var micCheckJob: Job? = null
+    private var previewJob: Job? = null
+    private val pcmLock = Any()
+    @Volatile private var activePcmStream: ByteArrayOutputStream? = null
+    @Volatile private var activeTotalSamplesRef: java.util.concurrent.atomic.AtomicLong? = null
+    @Volatile private var activeKaraokeCursorRef: AtomicInteger? = null
+    @Volatile private var previewPlayingFlag: Boolean = false
     @Volatile private var recordingFlag: Boolean = false
+    @Volatile private var pausedFlag: Boolean = false
+    @Volatile private var micCheckFlag: Boolean = false
     @Volatile private var gateSensitivity: Float = VocalDistancePreset.IDEAL_1M.sensitivity
     @Volatile private var distancePreset: VocalDistancePreset = VocalDistancePreset.IDEAL_1M
     @Volatile private var noiseCalibration: RoomNoiseCalibration? = null
     @Volatile private var karaokeMonitorVolume: Float = 0.72f // 0 .. 1f
+    @Volatile private var inputGain: Float = 1.0f // 0.5 .. 2.5f
+    @Volatile private var humNotchHz: Int = 50 // 50, 60, or 0 (off)
 
     private var lastMode: VocalRecordMode = VocalRecordMode.FAR_1M
+    private var lastActiveMicLabel: String = "Mic HP Bawaan"
+    private var lastClippedCount: Int = 0
     private var capturedSamples: ShortArray = ShortArray(0)
     private var capturedDurationMs: Long = 0L
+    private var lastTakeQuality: VocalTakeQualityReport? = null
 
     private var lastKaraoke: KaraokeTrackInfo? = null
     private var lastKaraokeStartFrame: Int = 0
@@ -119,6 +158,29 @@ class VocalRecorderEngine {
         distancePreset = preset
         gateSensitivity = preset.sensitivity
     }
+
+    fun setInputGain(gain: Float) {
+        inputGain = gain.coerceIn(0.5f, 2.5f)
+    }
+
+    fun setHumNotchHz(hz: Int) {
+        humNotchHz = when (hz) {
+            50, 60 -> hz
+            else -> 0
+        }
+    }
+
+    fun pauseRecording() {
+        if (recordingFlag) pausedFlag = true
+    }
+
+    fun resumeRecording() {
+        if (recordingFlag) pausedFlag = false
+    }
+
+    val isPaused: Boolean get() = pausedFlag && recordingFlag
+    val isRecordingActive: Boolean get() = recordingFlag
+    val takeQualityReport: VocalTakeQualityReport? get() = lastTakeQuality
 
     fun clearNoiseCalibration() {
         noiseCalibration = null
@@ -189,10 +251,122 @@ class VocalRecorderEngine {
             return@withContext Result.failure(IllegalStateException("Sampel kalibrasi terlalu pendek."))
         }
         val trimmed = if (offset == collected.size) collected else collected.copyOf(offset)
-        val resampled = if (actualSr == STUDIO_SAMPLE_RATE) trimmed else resampleLinear(trimmed, actualSr, STUDIO_SAMPLE_RATE)
+        val resampled = if (actualSr == STUDIO_SAMPLE_RATE) trimmed else resampleCubic(trimmed, actualSr, STUDIO_SAMPLE_RATE)
         val cal = CleanSpectralSuppressor512.buildCalibrationFromPcm(resampled, STUDIO_SAMPLE_RATE)
         noiseCalibration = cal
         Result.success(cal)
+    }
+
+    /**
+     * Real-time pre-recording Mic Sound Check: previews RMS dBFS, peak, clipping, waveform,
+     * and active microphone routing BEFORE the singer presses Record.
+     */
+    @SuppressLint("MissingPermission")
+    fun startMicCheck(
+        context: Context,
+        scope: CoroutineScope,
+        micInputMode: VocalMicInputMode = VocalMicInputMode.AUTO,
+        onTelemetry: (VocalRecordTelemetry) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (recordingFlag) return
+        stopMicCheck()
+        micCheckFlag = true
+        val appContext = context.applicationContext
+        val sr = STUDIO_SAMPLE_RATE
+        micCheckJob = scope.launch(Dispatchers.Default) {
+            val inputRoute = resolvePreferredInputRoute(appContext, micInputMode)
+            val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val prevMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+            @Suppress("DEPRECATION")
+            val prevSpeakerOn = audioManager?.isSpeakerphoneOn ?: false
+            val useBtSco = inputRoute.isBluetoothSco
+            if (useBtSco && audioManager != null) {
+                engageBluetoothScoRouting(audioManager, inputRoute.device)
+            }
+            val sources = if (useBtSco) {
+                listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC)
+            } else {
+                listOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+            }
+            val opened = openBestAudioRecord(sources, inputRoute.device)
+            if (opened == null) {
+                if (useBtSco && audioManager != null) {
+                    restoreAudioRouting(audioManager, prevMode, prevSpeakerOn, btScoStarted = true)
+                }
+                micCheckFlag = false
+                withContext(Dispatchers.Main) {
+                    onError("Gagal mengakses mikrofon untuk Cek Mic.")
+                }
+                return@launch
+            }
+            val (recorder, actualSr) = opened
+            val rawBuf = ShortArray(1024)
+            val waveHistory = ArrayDeque<Float>(48)
+            var lastUiMs = 0L
+            var uiPeak = 0f
+            try {
+                recorder.startRecording()
+                while (isActive && micCheckFlag && !recordingFlag) {
+                    val rawRead = recorder.read(rawBuf, 0, rawBuf.size)
+                    if (rawRead <= 0) continue
+                    val gain = inputGain.toDouble()
+                    var sumSq = 0.0
+                    var clippedNow = false
+                    for (i in 0 until rawRead) {
+                        val s = (rawBuf[i] / 32768.0) * gain
+                        val a = abs(s).toFloat()
+                        if (a > uiPeak) uiPeak = a
+                        if (a >= 0.96f) clippedNow = true
+                        sumSq += s * s
+                    }
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastUiMs >= 65L) {
+                        lastUiMs = now
+                        val rms = sqrt(sumSq / rawRead.coerceAtLeast(1)).toFloat()
+                        val db = if (rms > 1e-5f) (20f * log10(rms)).coerceIn(-60f, 0f) else -60f
+                        if (waveHistory.size >= 48) waveHistory.removeFirst()
+                        waveHistory.addLast(uiPeak.coerceIn(0.04f, 1f))
+                        val peakCopy = uiPeak.coerceIn(0f, 1f)
+                        uiPeak = 0f
+                        val status = when {
+                            clippedNow || peakCopy > 0.92f -> VocalProximityStatus.TOO_CLOSE
+                            db < -38f -> VocalProximityStatus.TOO_FAR
+                            else -> VocalProximityStatus.IDEAL_1M
+                        }
+                        onTelemetry(
+                            VocalRecordTelemetry(
+                                isRecording = false,
+                                isMicChecking = true,
+                                rmsDb = db,
+                                peakLevel = peakCopy,
+                                isClipping = clippedNow || peakCopy > 0.95f,
+                                status = status,
+                                waveform = waveHistory.toList(),
+                                noiseFloorDb = noiseCalibration?.noiseFloorDb,
+                                activeMicLabel = inputRoute.label,
+                                usingHeadsetMic = inputRoute.isHeadsetMic,
+                                inputGain = inputGain,
+                                humNotchHz = humNotchHz
+                            )
+                        )
+                    }
+                }
+            } finally {
+                micCheckFlag = false
+                runCatching { recorder.stop() }
+                runCatching { recorder.release() }
+                if (useBtSco && audioManager != null) {
+                    restoreAudioRouting(audioManager, prevMode, prevSpeakerOn, btScoStarted = true)
+                }
+            }
+        }
+    }
+
+    fun stopMicCheck() {
+        micCheckFlag = false
+        micCheckJob?.cancel()
+        micCheckJob = null
     }
 
     fun setKaraokeMonitorVolume(value: Float) {
@@ -206,9 +380,156 @@ class VocalRecorderEngine {
     val karaokeUriForSave: String? get() = lastKaraoke?.uri
     val karaokeTitleForSave: String? get() = lastKaraoke?.title
 
+    fun getCapturedSamplesCopy(): ShortArray = capturedSamples.copyOf()
+
+    fun replaceCapturedSamples(mono: ShortArray) {
+        capturedSamples = mono.copyOf()
+        capturedDurationMs = (mono.size * 1000L) / STUDIO_SAMPLE_RATE
+        lastTakeQuality = if (mono.isNotEmpty()) {
+            VocalClipTimelineEngine.computeQualityForPcm(
+                mono = capturedSamples,
+                sampleRate = STUDIO_SAMPLE_RATE,
+                activeMicLabel = lastActiveMicLabel,
+                noiseFloorDb = noiseCalibration?.noiseFloorDb
+            )
+        } else null
+    }
+
+    /** Returns a thread-safe snapshot of the audio recorded so far (ideal while Paused). */
+    fun getLivePcmSnapshot(): ShortArray = synchronized(pcmLock) {
+        val stream = activePcmStream ?: return@synchronized ShortArray(0)
+        val bytes = stream.toByteArray()
+        val count = bytes.size / 2
+        if (count <= 0) return@synchronized ShortArray(0)
+        val out = ShortArray(count)
+        ByteBuffer.wrap(bytes, 0, count * 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(out)
+        out
+    }
+
+    /** Replaces the active live take buffer (used when editing clips while Paused before Resuming). */
+    fun replaceLivePcm(mono: ShortArray) {
+        synchronized(pcmLock) {
+            val stream = activePcmStream ?: return
+            val oldSamples = stream.size() / 2
+            stream.reset()
+            if (mono.isNotEmpty()) {
+                val buf = ByteBuffer.allocate(mono.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                buf.asShortBuffer().put(mono)
+                stream.write(buf.array())
+            }
+            activeTotalSamplesRef?.set(mono.size.toLong())
+            val delta = mono.size - oldSamples
+            activeKaraokeCursorRef?.let { cur ->
+                val maxFrames = (lastKaraoke?.totalFrames ?: Int.MAX_VALUE) - 1
+                val next = (cur.get() + delta).coerceIn(lastKaraokeStartFrame, max(lastKaraokeStartFrame, maxFrames))
+                cur.set(next)
+            }
+        }
+    }
+
+    /**
+     * Trims the last [ms] milliseconds from the live recording buffer (mid-take Undo / rewind).
+     * Also rolls back the karaoke cursor so Resume re-syncs seamlessly with the backing track.
+     * Returns the actual milliseconds removed.
+     */
+    fun discardLastMs(ms: Long): Long {
+        if (!recordingFlag || ms <= 0L) return 0L
+        val sr = STUDIO_SAMPLE_RATE
+        val cutSamples = ((ms * sr) / 1000L).toInt().coerceAtLeast(1)
+        return synchronized(pcmLock) {
+            val stream = activePcmStream ?: return@synchronized 0L
+            val bytes = stream.toByteArray()
+            val totalSamples = bytes.size / 2
+            if (totalSamples <= 0) return@synchronized 0L
+            val actualCut = min(totalSamples, cutSamples)
+            val remain = totalSamples - actualCut
+            stream.reset()
+            if (remain > 0) {
+                stream.write(bytes, 0, remain * 2)
+            }
+            activeTotalSamplesRef?.set(remain.toLong())
+            activeKaraokeCursorRef?.let { cur ->
+                val rewound = (cur.get() - actualCut).coerceAtLeast(lastKaraokeStartFrame)
+                cur.set(rewound)
+            }
+            (actualCut.toLong() * 1000L) / sr
+        }
+    }
+
+    fun playPreviewPcm(
+        mono: ShortArray,
+        startMs: Long,
+        scope: CoroutineScope,
+        onPositionMs: (Long) -> Unit,
+        onFinished: () -> Unit
+    ) {
+        stopPreview()
+        if (mono.isEmpty()) {
+            onFinished()
+            return
+        }
+        val sr = STUDIO_SAMPLE_RATE
+        val startFrame = ((startMs.coerceAtLeast(0L) * sr) / 1000L).toInt().coerceIn(0, mono.lastIndex)
+        previewPlayingFlag = true
+        previewJob = scope.launch(Dispatchers.Default) {
+            val minBuf = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                .coerceAtLeast(4096)
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val fmt = AudioFormat.Builder()
+                .setSampleRate(sr)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
+            val track = runCatching {
+                AudioTrack(attrs, fmt, minBuf * 2, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE)
+            }.getOrNull()
+            if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+                runCatching { track?.release() }
+                previewPlayingFlag = false
+                withContext(Dispatchers.Main) { onFinished() }
+                return@launch
+            }
+            try {
+                track.play()
+                val chunkSize = 1024
+                var pos = startFrame
+                var lastEmitMs = 0L
+                while (isActive && previewPlayingFlag && pos < mono.size) {
+                    val count = min(chunkSize, mono.size - pos)
+                    val written = track.write(mono, pos, count)
+                    if (written <= 0) break
+                    pos += written
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastEmitMs >= 50L) {
+                        lastEmitMs = now
+                        val posMs = (pos.toLong() * 1000L) / sr
+                        withContext(Dispatchers.Main) { onPositionMs(posMs) }
+                    }
+                }
+            } finally {
+                previewPlayingFlag = false
+                runCatching { track.stop() }
+                runCatching { track.release() }
+                withContext(Dispatchers.Main) { onFinished() }
+            }
+        }
+    }
+
+    fun stopPreview() {
+        previewPlayingFlag = false
+        previewJob?.cancel()
+        previewJob = null
+    }
+
     fun clearCapturedTake() {
+        stopPreview()
         capturedSamples = ShortArray(0)
         capturedDurationMs = 0L
+        lastTakeQuality = null
+        lastClippedCount = 0
         lastKaraoke = null
         lastKaraokeStartFrame = 0
     }
@@ -224,9 +545,13 @@ class VocalRecorderEngine {
         onTelemetry: (VocalRecordTelemetry) -> Unit,
         onError: (String) -> Unit
     ) {
+        stopMicCheck()
         stopRecording()
         lastMode = mode
         lastKaraoke = karaoke
+        lastTakeQuality = null
+        lastClippedCount = 0
+        pausedFlag = false
         recordingFlag = true
 
         val sr = STUDIO_SAMPLE_RATE
@@ -237,6 +562,7 @@ class VocalRecorderEngine {
         lastKaraokeStartFrame = startFrame
 
         val inputRoute = resolvePreferredInputRoute(context, micInputMode)
+        lastActiveMicLabel = inputRoute.label
         val usingHeadsetOut = isHeadsetOutputConnected(context)
         val usingHeadset = usingHeadsetOut || inputRoute.isHeadsetMic
         lastUsedHeadset = usingHeadset
@@ -248,11 +574,16 @@ class VocalRecorderEngine {
 
         recordJob = scope.launch(Dispatchers.Default) {
             // Smart AudioSource selection:
+            // - UNPROCESSED first for STUDIO_RAW (when supported, else clean MIC fallback)
             // - MIC first for crisp full-band 1 m capture on phone mic or wired/USB headset
             // - VOICE_COMMUNICATION first only when speaker karaoke needs HW AEC or BT SCO uplink is required
             val preferredSources = when {
                 speakerKaraokeMode || useBtSco -> listOf(
                     MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    MediaRecorder.AudioSource.MIC
+                )
+                mode == VocalRecordMode.STUDIO_RAW && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N -> listOf(
+                    MediaRecorder.AudioSource.UNPROCESSED,
                     MediaRecorder.AudioSource.MIC
                 )
                 else -> listOf(
@@ -349,21 +680,41 @@ class VocalRecorderEngine {
 
             val rawBuf = ShortArray(1024)
             val pcmOut = ByteArrayOutputStream(sr * 2 * 12)
+            val totalSamplesRef = java.util.concurrent.atomic.AtomicLong(0L)
+            synchronized(pcmLock) {
+                activePcmStream = pcmOut
+                activeTotalSamplesRef = totalSamplesRef
+                activeKaraokeCursorRef = karaokeCursor
+            }
             val waveHistory = ArrayDeque<Float>(64)
 
             // Studio-tight 1 m proximity DSP filter cascade:
+            // - DC blocker removes hardware DC offset before any nonlinear processing
             // - 4th-order Butterworth HPF (2 cascaded biquads @ preset hpCutoffHz, 24 dB/oct roll-off)
-            // - 50 Hz AC mains hum notch (eliminates Indonesia 50 Hz electrical hum)
+            // - Optional 50 Hz / 60 Hz AC mains hum notch
             // - 2nd-order Butterworth LPF (@ preset lpCutoffHz, cuts wind rush & mic self-noise hiss)
             // - Real-time 512-pt STFT Wiener spectral noise suppressor (suppresses noise DURING singing!)
             val activePreset = distancePreset
-            val hpBiquad1 = ProximityBiquad.highPass(if (mode == VocalRecordMode.FAR_1M) activePreset.hpCutoffHz else 65.0, sr)
+            val notchFreq = humNotchHz
+            val hpBiquad1 = ProximityBiquad.highPass(
+                when (mode) {
+                    VocalRecordMode.FAR_1M -> activePreset.hpCutoffHz
+                    VocalRecordMode.STUDIO_RAW -> 45.0
+                    VocalRecordMode.NORMAL -> 65.0
+                },
+                sr
+            )
             val hpBiquad2 = ProximityBiquad.highPass(if (mode == VocalRecordMode.FAR_1M) activePreset.hpCutoffHz else 65.0, sr)
-            val humNotch50 = ProximityBiquad.notch(50.0, sr, q = 8.0)
+            val humNotch = if (notchFreq == 50 || notchFreq == 60) {
+                ProximityBiquad.notch(notchFreq.toDouble(), sr, q = 8.0)
+            } else null
             val lpBiquad = ProximityBiquad.lowPass(activePreset.lpCutoffHz, sr)
             val spectralSuppressor = if (mode == VocalRecordMode.FAR_1M || speakerKaraokeMode) {
                 CleanSpectralSuppressor512(sr, noiseCalibration)
             } else null
+            var dcPrevX = 0.0
+            var dcPrevY = 0.0
+            var clippedCount = 0
 
             val rumbleLpAlpha = (2.0 * PI * 110.0 / sr).coerceIn(0.005, 0.08)
             val bandLoAlpha = (2.0 * PI * 220.0 / sr).coerceIn(0.01, 0.35)
@@ -386,7 +737,6 @@ class VocalRecorderEngine {
             var gateHoldSamples = 0
             var voiceEnv = 0.05
             var autoGain = if (mode == VocalRecordMode.FAR_1M) 1.35 else 1.1
-            var totalSamples = 0L
             var lastUiMs = 0L
             var uiPeak = 0f
             var readErrCount = 0
@@ -408,7 +758,44 @@ class VocalRecorderEngine {
                     if (rawRead == 0) continue
                     readErrCount = 0
 
-                    // Resample cleanly to 44.1 kHz if BT/USB headset opened at 16 kHz or 48 kHz
+                    // If paused mid-take, drain hardware buffer cleanly without writing PCM or advancing duration
+                    if (pausedFlag) {
+                        val nowP = android.os.SystemClock.elapsedRealtime()
+                        if (nowP - lastUiMs >= 160L) {
+                            lastUiMs = nowP
+                            val durMs = (totalSamplesRef.get() * 1000L) / sr
+                            val kPosMs = if (karaoke != null) (karaokeCursor.get().toLong() * 1000L) / sr else 0L
+                            onTelemetry(
+                                VocalRecordTelemetry(
+                                    isRecording = true,
+                                    isPaused = true,
+                                    durationMs = durMs,
+                                    rmsDb = -60f,
+                                    peakLevel = 0f,
+                                    isClipping = false,
+                                    clippedSamples = clippedCount,
+                                    gateOpen = false,
+                                    noiseSuppressed = hwNsActive || mode == VocalRecordMode.FAR_1M,
+                                    echoSuppressed = karaoke != null && hwAecActive,
+                                    usingHeadset = usingHeadset,
+                                    karaokeActive = karaoke != null,
+                                    karaokePositionMs = kPosMs,
+                                    karaokeDurationMs = karaoke?.durationMs ?: 0L,
+                                    status = VocalProximityStatus.STANDBY,
+                                    waveform = waveHistory.toList(),
+                                    distancePresetLabel = activePreset.shortLabel,
+                                    noiseFloorDb = noiseCalibration?.noiseFloorDb,
+                                    activeMicLabel = inputRoute.label,
+                                    usingHeadsetMic = inputRoute.isHeadsetMic,
+                                    inputGain = inputGain,
+                                    humNotchHz = notchFreq
+                                )
+                            )
+                        }
+                        continue
+                    }
+
+                    // Resample cleanly to 44.1 kHz via 4-point Catmull-Rom cubic interpolation when headset runs at 16/48 kHz
                     val procBuf: ShortArray
                     val read: Int
                     if (actualSr == sr) {
@@ -416,11 +803,12 @@ class VocalRecorderEngine {
                         read = rawRead
                     } else {
                         val trimmedIn = if (rawRead == rawBuf.size) rawBuf else rawBuf.copyOf(rawRead)
-                        procBuf = resampleLinear(trimmedIn, actualSr, sr)
+                        procBuf = resampleCubic(trimmedIn, actualSr, sr)
                         read = procBuf.size
                     }
 
                     val sens = gateSensitivity
+                    val trimGain = inputGain.toDouble()
                     // Calibrated 1 m proximity floor: catches clear singing/speaking at <= 1 m while rejecting faint > 1 m sounds
                     val baseMinThresh = if (mode == VocalRecordMode.FAR_1M) {
                         0.011 + sens * 0.024
@@ -432,8 +820,17 @@ class VocalRecorderEngine {
 
                     var sumSq = 0.0
                     var refBlockSumSq = 0.0
+                    var blockClipped = false
                     for (i in 0 until read) {
-                        val rawMic = procBuf[i] / 32768.0
+                        val rawSample = (procBuf[i] / 32768.0) * trimGain
+                        // DC blocker removes hardware DC offset before filtering & limiting
+                        val rawMic = rawSample - dcPrevX + 0.995 * dcPrevY
+                        dcPrevX = rawSample
+                        dcPrevY = rawMic
+                        if (abs(rawMic) >= 0.97) {
+                            clippedCount++
+                            blockClipped = true
+                        }
 
                         // Fetch aligned karaoke playback reference sample for echo cancellation
                         val refSample = if (kPcm != null && kTotal > 0) {
@@ -454,12 +851,13 @@ class VocalRecorderEngine {
                             rawMic
                         }
 
-                        // Stage 1: 4th-order Butterworth HPF + 50 Hz mains hum notch
-                        val hpOut = if (mode == VocalRecordMode.FAR_1M) {
-                            humNotch50.process(hpBiquad2.process(hpBiquad1.process(echoCleaned)))
-                        } else {
-                            hpBiquad1.process(echoCleaned)
+                        // Stage 1: 4th-order Butterworth HPF (or gentle 45 Hz rumble cut in Studio Raw) + optional 50/60 Hz mains hum notch
+                        val hpBase = when (mode) {
+                            VocalRecordMode.FAR_1M -> hpBiquad2.process(hpBiquad1.process(echoCleaned))
+                            VocalRecordMode.STUDIO_RAW -> hpBiquad1.process(echoCleaned)
+                            VocalRecordMode.NORMAL -> hpBiquad1.process(echoCleaned)
                         }
+                        val hpOut = if (humNotch != null) humNotch.process(hpBase) else hpBase
 
                         // Measure true low-frequency wind/rumble energy (< 110 Hz LPF)
                         rumbleLp += rumbleLpAlpha * (echoCleaned - rumbleLp)
@@ -567,6 +965,9 @@ class VocalRecorderEngine {
                                 val sign = if (leveled >= 0.0) 1.0 else -1.0
                                 sign * (0.62 + (absL - 0.62) * 0.32)
                             } else leveled
+                        } else if (mode == VocalRecordMode.STUDIO_RAW) {
+                            // Uncolored studio signal (only DC blocker, gentle 45 Hz sub cut, optional hum notch & input gain)
+                            clean
                         } else {
                             clean * 1.25
                         }
@@ -576,11 +977,13 @@ class VocalRecorderEngine {
                         if (limNorm > uiPeak) uiPeak = limNorm
                         sumSq += (limited / 32768.0) * (limited / 32768.0)
 
-                        pcmOut.write(limited.toInt() and 0xFF)
-                        pcmOut.write((limited.toInt() shr 8) and 0xFF)
+                        synchronized(pcmLock) {
+                            pcmOut.write(limited.toInt() and 0xFF)
+                            pcmOut.write((limited.toInt() shr 8) and 0xFF)
+                        }
                     }
 
-                    totalSamples += read
+                    val updatedSamples = totalSamplesRef.addAndGet(read.toLong())
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (now - lastUiMs >= 65L) {
                         lastUiMs = now
@@ -603,7 +1006,7 @@ class VocalRecorderEngine {
                         val snapWave = waveHistory.toList()
                         val peakCopy = uiPeak
                         uiPeak = 0f
-                        val durMs = (totalSamples * 1000L) / sr
+                        val durMs = (updatedSamples * 1000L) / sr
                         val kPosMs = if (karaoke != null) (karaokeCursor.get().toLong() * 1000L) / sr else 0L
 
                         val liveCues = spectralSuppressor?.lastCues
@@ -613,9 +1016,12 @@ class VocalRecorderEngine {
                         onTelemetry(
                             VocalRecordTelemetry(
                                 isRecording = true,
+                                isPaused = false,
                                 durationMs = durMs,
                                 rmsDb = db,
                                 peakLevel = peakCopy,
+                                isClipping = blockClipped || peakCopy > 0.95f,
+                                clippedSamples = clippedCount,
                                 gateOpen = isOpen,
                                 noiseSuppressed = hwNsActive || mode == VocalRecordMode.FAR_1M,
                                 echoSuppressed = karaoke != null && (hwAecActive || refRms > 0.01f),
@@ -630,16 +1036,26 @@ class VocalRecorderEngine {
                                 distancePresetLabel = activePreset.shortLabel,
                                 noiseFloorDb = noiseCalibration?.noiseFloorDb,
                                 activeMicLabel = inputRoute.label,
-                                usingHeadsetMic = inputRoute.isHeadsetMic
+                                usingHeadsetMic = inputRoute.isHeadsetMic,
+                                inputGain = inputGain,
+                                humNotchHz = notchFreq
                             )
                         )
                     }
                 }
             } finally {
                 recordingFlag = false
+                pausedFlag = false
                 karaokeJob?.cancel()
                 karaokeJob = null
-                val bytes = pcmOut.toByteArray()
+                lastClippedCount = clippedCount
+                val bytes = synchronized(pcmLock) {
+                    val b = pcmOut.toByteArray()
+                    activePcmStream = null
+                    activeTotalSamplesRef = null
+                    activeKaraokeCursorRef = null
+                    b
+                }
                 if (bytes.size >= 200) {
                     val frameCount = bytes.size / 2
                     val mono = ShortArray(frameCount)
@@ -657,6 +1073,13 @@ class VocalRecorderEngine {
                     }
                     capturedSamples = finalMono
                     capturedDurationMs = (finalMono.size * 1000L) / sr
+                    lastTakeQuality = computeTakeQualityReport(
+                        mono = finalMono,
+                        sampleRate = sr,
+                        clippedSamples = clippedCount,
+                        activeMicLabel = lastActiveMicLabel,
+                        noiseFloorDb = noiseCalibration?.noiseFloorDb
+                    )
                 }
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
@@ -718,6 +1141,14 @@ class VocalRecorderEngine {
         try {
             track.play()
             while (recordingFlag && posFrame < total) {
+                if (pausedFlag) {
+                    try {
+                        Thread.sleep(25L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    continue
+                }
                 val count = min(chunkFrames, total - posFrame)
                 val vol = karaokeMonitorVolume
                 val srcBase = posFrame * 2
@@ -816,7 +1247,7 @@ class VocalRecorderEngine {
         }
     }
 
-    private fun resampleLinear(input: ShortArray, fromSr: Int, toSr: Int): ShortArray {
+    private fun resampleCubic(input: ShortArray, fromSr: Int, toSr: Int): ShortArray {
         if (fromSr <= 0 || toSr <= 0 || input.isEmpty() || fromSr == toSr) return input
         val outLen = ((input.size.toLong() * toSr) / fromSr).toInt().coerceAtLeast(1)
         val out = ShortArray(outLen)
@@ -824,17 +1255,103 @@ class VocalRecorderEngine {
         val last = input.lastIndex
         for (i in 0 until outLen) {
             val pos = i * ratio
-            val idx0 = pos.toInt().coerceIn(0, last)
-            val idx1 = (idx0 + 1).coerceIn(0, last)
-            val frac = pos - idx0
-            val s = input[idx0] * (1.0 - frac) + input[idx1] * frac
+            val i1 = pos.toInt().coerceIn(0, last)
+            val t = (pos - i1).coerceIn(0.0, 1.0)
+            val y0 = input[(i1 - 1).coerceAtLeast(0)].toDouble()
+            val y1 = input[i1].toDouble()
+            val y2 = input[(i1 + 1).coerceAtMost(last)].toDouble()
+            val y3 = input[(i1 + 2).coerceAtMost(last)].toDouble()
+            val c0 = y1
+            val c1 = 0.5 * (y2 - y0)
+            val c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3
+            val c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2)
+            val s = ((c3 * t + c2) * t + c1) * t + c0
             out[i] = s.toInt().coerceIn(-32768, 32767).toShort()
         }
         return out
     }
 
+    private fun computeTakeQualityReport(
+        mono: ShortArray,
+        sampleRate: Int,
+        clippedSamples: Int,
+        activeMicLabel: String,
+        noiseFloorDb: Float?
+    ): VocalTakeQualityReport {
+        val durMs = (mono.size * 1000L) / sampleRate.coerceAtLeast(1)
+        if (mono.isEmpty()) {
+            return VocalTakeQualityReport(0, "Perlu Ulang", -60f, -60f, 0f, clippedSamples, durMs, activeMicLabel, "Rekaman kosong. Coba cek mikrofon.")
+        }
+        var peakAbs = 0
+        var sumSq = 0.0
+        val winSize = (sampleRate / 20).coerceAtLeast(256) // 50 ms frames for noise-floor percentile
+        val frameRmsList = ArrayList<Double>((mono.size / winSize) + 1)
+        var i = 0
+        while (i < mono.size) {
+            val end = min(mono.size, i + winSize)
+            var wSq = 0.0
+            for (j in i until end) {
+                val v = mono[j].toInt()
+                val av = abs(v)
+                if (av > peakAbs) peakAbs = av
+                val nv = v / 32768.0
+                sumSq += nv * nv
+                wSq += nv * nv
+            }
+            frameRmsList.add(sqrt(wSq / (end - i).coerceAtLeast(1)))
+            i = end
+        }
+        val peakNorm = (peakAbs / 32768f).coerceAtLeast(1e-5f)
+        val rmsNorm = sqrt(sumSq / mono.size.coerceAtLeast(1)).toFloat().coerceAtLeast(1e-5f)
+        val peakDb = (20f * log10(peakNorm)).coerceIn(-60f, 0f)
+        val rmsDb = (20f * log10(rmsNorm)).coerceIn(-60f, 0f)
+
+        val sorted = frameRmsList.sorted()
+        val p15 = sorted.getOrElse((sorted.size * 0.15).toInt().coerceIn(0, sorted.lastIndex)) { 0.002 }
+        val p90 = sorted.getOrElse((sorted.size * 0.90).toInt().coerceIn(0, sorted.lastIndex)) { rmsNorm.toDouble() }
+        val inferredNoiseDb = noiseFloorDb ?: (20f * log10(p15.coerceAtLeast(1e-5).toFloat())).coerceIn(-65f, -15f)
+        val voiceDb = (20f * log10(p90.coerceAtLeast(1e-5).toFloat())).coerceIn(-60f, 0f)
+        val snrDb = (voiceDb - inferredNoiseDb).coerceIn(0f, 48f)
+
+        var score = 100
+        if (clippedSamples > 30) score -= 28
+        else if (clippedSamples > 5) score -= 12
+        if (peakDb < -20f) score -= 18
+        else if (peakDb > -0.8f) score -= 10
+        if (rmsDb < -34f) score -= 14
+        if (snrDb < 10f) score -= 22
+        else if (snrDb < 16f) score -= 10
+        score = score.coerceIn(25, 100)
+
+        val rating = when {
+            score >= 82 -> "Sangat Baik"
+            score >= 62 -> "Baik"
+            else -> "Perlu Ulang"
+        }
+        val tip = when {
+            clippedSamples > 30 -> "Terdeteksi pecah ($clippedSamples sampel). Turunkan Gain Mic atau mundur sedikit."
+            snrDb < 12f -> "Bising latar cukup tinggi. Coba Ukur Bising Ruangan atau rekam di tempat lebih tenang."
+            peakDb < -18f -> "Volume vokal agak pelan. Naikkan Gain Mic atau bernyanyi lebih dekat ke mikrofon."
+            score >= 82 -> "Dinamika bersih & jernih! Siap lanjut ke Koreksi Nada, Campur, dan Poles Akhir."
+            else -> "Hasil cukup bagus. Bisa langsung disimpan atau diulang untuk detail lebih maksimal."
+        }
+        return VocalTakeQualityReport(
+            score = score,
+            ratingLabel = rating,
+            peakDb = peakDb,
+            rmsDb = rmsDb,
+            estimatedSnrDb = snrDb,
+            clippedSamples = clippedSamples,
+            durationMs = durMs,
+            activeMicLabel = activeMicLabel,
+            recommendation = tip
+        )
+    }
+
     fun stopRecording() {
         recordingFlag = false
+        pausedFlag = false
+        stopPreview()
         karaokeJob?.cancel()
         karaokeJob = null
         recordJob?.cancel()
@@ -847,6 +1364,8 @@ class VocalRecorderEngine {
      */
     suspend fun stopRecordingAndAwait() {
         recordingFlag = false
+        pausedFlag = false
+        stopPreview()
         karaokeJob?.cancel()
         karaokeJob = null
         val job = recordJob

@@ -150,7 +150,7 @@ fun AiMusicSeparatorTab(
                         "vocals" to "Vokal",
                         "drums" to "Drum",
                         "bass" to "Bass",
-                        "other" to "Lainnya"
+                        "other" to "Musik Lain"
                     ).forEach { (id, lbl) ->
                         StudioPillButton(
                             text = lbl,
@@ -223,7 +223,7 @@ fun AiMusicSeparatorTab(
                 } || auditionMode != "MIX"
                 if (isMixerModified) {
                     StudioPillButton(
-                        text = "Ulang",
+                        text = "Reset Mix",
                         selected = false,
                         accent = MoisesPalette.Drums,
                         testTag = "ai_stem_quick_reset_btn",
@@ -290,7 +290,7 @@ fun AiMusicSeparatorTab(
                             .testTag("ai_clear_mute_solo_btn")
                     ) {
                         Text(
-                            text = "Atur Ulang B/S",
+                            text = "Buka Semua",
                             color = MoisesPalette.Drums,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Black,
@@ -299,7 +299,7 @@ fun AiMusicSeparatorTab(
                     }
                 } else {
                     Text(
-                        text = "Ketuk nama jalur untuk geser stereo",
+                        text = "Geser volume atau ketuk jalur untuk kiri/kanan",
                         color = MoisesPalette.Muted,
                         fontSize = 9.5.sp,
                         maxLines = 1,
