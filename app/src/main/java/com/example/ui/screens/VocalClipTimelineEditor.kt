@@ -416,7 +416,7 @@ internal fun VocalClipTimelineEditor(
                             end = Offset(x, rulerH),
                             strokeWidth = 1.dp.toPx()
                         )
-                        val lbl = String.format("%02d:%02d", s / 60, s % 60)
+                        val lbl = String.format(java.util.Locale.US, "%02d:%02d", s / 60, s % 60)
                         val layout = textMeasurer.measure(
                             text = lbl,
                             style = TextStyle(color = Color.White.copy(alpha = 0.58f), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
@@ -820,7 +820,7 @@ internal fun VocalClipTimelineEditor(
                         val (next, gain) = VocalClipTimelineEngine.normalizeClipGain(state, id)
                         if (gain != null) {
                             onStateChange(next)
-                            onShowMessage("Volume klip dinormalkan ke ${String.format("%.2f", gain)}×.")
+                            onShowMessage("Volume klip dinormalkan ke ${String.format(java.util.Locale.US, "%.2f", gain)}×.")
                         }
                     }
                     ClipActionChip(
@@ -887,7 +887,7 @@ internal fun VocalClipTimelineEditor(
                                 fontWeight = FontWeight.Black
                             )
                             Text(
-                                "Vol ${String.format("%.2f", selected.gain)}× • Fade ${selected.fadeInMs}/${selected.fadeOutMs}ms",
+                                "Vol ${String.format(java.util.Locale.US, "%.2f", selected.gain)}× • Fade ${selected.fadeInMs}/${selected.fadeOutMs}ms",
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 9.5.sp,
                                 fontFamily = FontFamily.Monospace
@@ -1021,5 +1021,5 @@ private fun formatClipTime(ms: Long): String {
     val min = sec / 60L
     val remSec = sec % 60L
     val tenths = (safe % 1000L) / 100L
-    return String.format("%02d:%02d.%d", min, remSec, tenths)
+    return String.format(java.util.Locale.US, "%02d:%02d.%d", min, remSec, tenths)
 }

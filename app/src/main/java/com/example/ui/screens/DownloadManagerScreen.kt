@@ -21,9 +21,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
@@ -40,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -171,11 +175,22 @@ fun DownloadManagerScreen(
         )
 
         if (showSearch) {
+            val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 placeholder = { Text("Cari unduhan atau hasil edit/mix...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.goldAccent) },
+                trailingIcon = if (searchQuery.isNotBlank()) {
+                    {
+                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.testTag("download_search_clear")) {
+                            Icon(Icons.Default.Close, contentDescription = "Hapus pencarian")
+                        }
+                    }
+                } else null,
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -237,15 +252,31 @@ fun DownloadManagerScreen(
 
         if (filteredYt.isEmpty() && filteredStudio.isEmpty()) {
             LuxuryEmptyState(
-                icon = if (selectedFilter == "STUDIO") Icons.Default.GraphicEq else Icons.Default.OndemandVideo,
-                title = if (selectedFilter == "STUDIO") "Belum ada hasil Edit / Mix" else "Belum ada unduhan YouTube",
-                description = if (selectedFilter == "STUDIO") {
-                    "Hasil potong/gabung video & audio atau export Mixing akan muncul otomatis di sini."
-                } else {
-                    "Pilih Unduh Video atau Unduh Audio saat menonton di YouTube Center. Semua tautan resmi tersimpan rapi di sini."
+                icon = when {
+                    searchQuery.isNotBlank() -> Icons.Default.Search
+                    selectedFilter == "STUDIO" -> Icons.Default.GraphicEq
+                    else -> Icons.Default.OndemandVideo
                 },
-                actionLabel = if (selectedFilter == "STUDIO") "Buka Video Editor" else "Buka YouTube Center",
-                onAction = if (selectedFilter == "STUDIO") onOpenEditor else onOpenYouTube
+                title = when {
+                    searchQuery.isNotBlank() -> "Hasil tidak ditemukan"
+                    selectedFilter == "STUDIO" -> "Belum ada hasil Edit / Mix"
+                    else -> "Belum ada unduhan YouTube"
+                },
+                description = when {
+                    searchQuery.isNotBlank() -> "Tidak ada unduhan atau hasil studio yang cocok dengan \"$searchQuery\"."
+                    selectedFilter == "STUDIO" -> "Hasil potong/gabung video & audio atau export Mixing akan muncul otomatis di sini."
+                    else -> "Pilih Unduh Video atau Unduh Audio saat menonton di YouTube Center. Semua tautan resmi tersimpan rapi di sini."
+                },
+                actionLabel = when {
+                    searchQuery.isNotBlank() -> "Hapus Pencarian"
+                    selectedFilter == "STUDIO" -> "Buka Video Editor"
+                    else -> "Buka YouTube Center"
+                },
+                onAction = when {
+                    searchQuery.isNotBlank() -> ({ searchQuery = "" })
+                    selectedFilter == "STUDIO" -> onOpenEditor
+                    else -> onOpenYouTube
+                }
             )
         } else {
             LazyColumn(
@@ -475,6 +506,7 @@ private fun DownloadSummaryPill(
 ) {
     Surface(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),

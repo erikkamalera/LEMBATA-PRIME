@@ -392,8 +392,8 @@ internal fun MoisesWaveformStrip(
             } else {
                 Text(
                     text = when {
-                        hasStems && loopEnabled -> "4 Jalur • Ulang Aktif"
-                        hasStems -> "4 Jalur Siap"
+                        hasStems && loopEnabled -> "Vokal & Musik • Ulang Aktif"
+                        hasStems -> "Vokal & Musik Siap"
                         loopEnabled -> "Ulang A–B Aktif"
                         else -> "Ketuk gelombang untuk lompat"
                     },

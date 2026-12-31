@@ -74,15 +74,15 @@ data class DevicePerformanceReport(
     val supports4KExport: Boolean
 ) {
     val ramGbLabel: String
-        get() = String.format("%.1f GB", totalRamMb / 1024f)
+        get() = String.format(java.util.Locale.US, "%.1f GB", totalRamMb / 1024f)
 
     val freeRamGbLabel: String
-        get() = String.format("%.1f GB", availableRamMb / 1024f)
+        get() = String.format(java.util.Locale.US, "%.1f GB", availableRamMb / 1024f)
 
     val statusHint: String
         get() = when {
             thermalLevel.shouldThrottle ->
-                "Suhu perangkat tinggi (${String.format("%.1f", batteryTempC)}°C). Preview & analisis otomatis diringankan agar tetap stabil — kualitas ekspor tetap penuh."
+                "Suhu perangkat tinggi (${String.format(java.util.Locale.US, "%.1f", batteryTempC)}°C). Preview & analisis otomatis diringankan agar tetap stabil — kualitas ekspor tetap penuh."
             memoryPressure ->
                 "RAM tersedia terbatas ($freeRamGbLabel). Pemrosesan audio/video dialihkan ke mode segmen hemat memori."
             isPowerSaveMode ->

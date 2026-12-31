@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
 import android.view.View
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -98,14 +100,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -142,205 +148,6 @@ import com.example.ui.theme.ObsidianBlack
 
 val YouTubeRed = Color(0xFFFF0033)
 
-@SuppressLint("SetJavaScriptEnabled")
-private fun configureYouTubeWebView(webView: WebView) {
-    runCatching {
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
-    }
-
-    // Use default hardware-accelerated compositor (explicit LAYER_TYPE_HARDWARE creates blank offscreen textures on many GPUs/emulators)
-    webView.setLayerType(View.LAYER_TYPE_NONE, null)
-    webView.keepScreenOn = true
-    webView.isVerticalScrollBarEnabled = false
-    webView.isHorizontalScrollBarEnabled = false
-
-    webView.settings.apply {
-        javaScriptEnabled = true
-        domStorageEnabled = true
-        @Suppress("DEPRECATION")
-        databaseEnabled = true
-        mediaPlaybackRequiresUserGesture = false
-        javaScriptCanOpenWindowsAutomatically = false
-        setSupportMultipleWindows(false)
-        loadWithOverviewMode = true
-        useWideViewPort = true
-        cacheMode = WebSettings.LOAD_DEFAULT
-        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        allowFileAccess = false
-        allowContentAccess = true
-        setSupportZoom(false)
-        builtInZoomControls = false
-        displayZoomControls = false
-        // Use a clean modern Android Chrome Mobile UA without "; wv" so YouTube serves the full home feed & HTML5 player
-        val defaultUa = userAgentString.orEmpty()
-        val chromeMatch = Regex("Chrome/(\\d+)").find(defaultUa)
-        val chromeMajor = chromeMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-        userAgentString = if (defaultUa.isNotBlank() && chromeMajor >= 108) {
-            defaultUa
-                .replace("; wv", "")
-                .replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
-                .trim()
-        } else {
-            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
-        }
-        loadsImagesAutomatically = true
-        blockNetworkImage = false
-        textZoom = 100
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            safeBrowsingEnabled = true
-        }
-    }
-    webView.setBackgroundColor(android.graphics.Color.BLACK)
-    webView.overScrollMode = View.OVER_SCROLL_NEVER
-    webView.isFocusable = true
-    webView.isFocusableInTouchMode = true
-    runCatching {
-        webView.onResume()
-        webView.resumeTimers()
-    }
-}
-
-private const val APP_EMBED_ORIGIN = "https://com.aistudio.lembataprime.xkvqwm"
-
-private fun sanitizeYouTubeVideoId(raw: String): String {
-    val trimmed = raw.trim()
-    if (trimmed.isBlank()) return ""
-    if (Regex("^[A-Za-z0-9_-]{11}$").matches(trimmed)) return trimmed
-    val parsed = runCatching { Uri.parse(trimmed) }.getOrNull()
-    if (parsed != null && !parsed.host.isNullOrBlank()) {
-        val host = parsed.host!!.lowercase()
-        if (host.contains("youtu.be")) {
-            val seg = parsed.lastPathSegment?.replace(Regex("[^A-Za-z0-9_-]"), "").orEmpty()
-            if (seg.length >= 6) return seg
-        }
-        if (host.contains("youtube.com") || host.contains("youtube-nocookie.com")) {
-            parsed.getQueryParameter("v")?.replace(Regex("[^A-Za-z0-9_-]"), "")?.takeIf { it.length >= 6 }?.let { return it }
-            val segs = parsed.pathSegments
-            val idx = segs.indexOfFirst { it == "shorts" || it == "embed" || it == "live" }
-            if (idx >= 0 && idx + 1 < segs.size) {
-                val seg = segs[idx + 1].replace(Regex("[^A-Za-z0-9_-]"), "")
-                if (seg.length >= 6) return seg
-            }
-        }
-    }
-    return trimmed.replace(Regex("[^A-Za-z0-9_-]"), "")
-}
-
-private fun buildYouTubeEmbedHtml(videoId: String): String {
-    val safeId = sanitizeYouTubeVideoId(videoId)
-    return """
-        <!DOCTYPE html>
-        <html lang="id">
-        <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-          <meta name="referrer" content="strict-origin-when-cross-origin">
-          <style>
-            html, body { margin: 0; padding: 0; background: #000; width: 100%; height: 100%; overflow: hidden; }
-            #player, iframe { width: 100%; height: 100%; border: 0; display: block; background: #000; }
-          </style>
-        </head>
-        <body>
-          <div id="player"></div>
-          <script>
-            var ytFallbackFired = false;
-            var ytReadyFired = false;
-            window.ytLoopEnabled = false;
-            function fireFallback(code) {
-              if (ytFallbackFired) return;
-              ytFallbackFired = true;
-              console.error('YT_PLAYER_ERROR:' + code);
-            }
-            window.ytSeekBy = function(sec) {
-              try {
-                if (window.ytPlayer && typeof window.ytPlayer.getCurrentTime === 'function') {
-                  var cur = window.ytPlayer.getCurrentTime() || 0;
-                  window.ytPlayer.seekTo(Math.max(0, cur + sec), true);
-                }
-              } catch (e) {}
-            };
-            window.ytSetRate = function(rate) {
-              try {
-                if (window.ytPlayer && typeof window.ytPlayer.setPlaybackRate === 'function') {
-                  window.ytPlayer.setPlaybackRate(rate);
-                }
-              } catch (e) {}
-            };
-            window.ytSetMuted = function(m) {
-              try {
-                if (!window.ytPlayer) return;
-                if (m) window.ytPlayer.mute(); else window.ytPlayer.unMute();
-              } catch (e) {}
-            };
-            window.ytSetLoop = function(l) {
-              window.ytLoopEnabled = !!l;
-            };
-            // Watchdog: if IFrame API never becomes ready within 7.5s, fall back to in-app Web mode automatically
-            setTimeout(function() {
-              if (!ytReadyFired) fireFallback('READY_TIMEOUT');
-            }, 7500);
-            var tag = document.createElement('script');
-            tag.src = 'https://www.youtube.com/iframe_api';
-            tag.onerror = function() { fireFallback('API_LOAD'); };
-            var firstScriptTag = document.getElementsByTagName('script')[0];
-            firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
-            var player;
-            function onYouTubeIframeAPIReady() {
-              try {
-                player = new YT.Player('player', {
-                  width: '100%',
-                  height: '100%',
-                  videoId: '$safeId',
-                  host: 'https://www.youtube-nocookie.com',
-                  playerVars: {
-                    'autoplay': 1,
-                    'playsinline': 1,
-                    'rel': 0,
-                    'modestbranding': 1,
-                    'fs': 1,
-                    'enablejsapi': 1,
-                    'origin': '$APP_EMBED_ORIGIN',
-                    'widget_referrer': '$APP_EMBED_ORIGIN/'
-                  },
-                  events: {
-                    'onReady': function(event) {
-                      ytReadyFired = true;
-                      window.ytPlayer = event.target;
-                      try {
-                        var iframe = event.target.getIframe();
-                        if (iframe) {
-                          iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share');
-                          iframe.setAttribute('allowfullscreen', 'true');
-                          iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-                        }
-                        event.target.playVideo();
-                      } catch (err) {}
-                    },
-                    'onStateChange': function(event) {
-                      if (event && event.data === 0) {
-                        if (window.ytLoopEnabled) {
-                          try { event.target.seekTo(0, true); event.target.playVideo(); } catch (err) {}
-                        } else {
-                          console.log('YT_PLAYER_ENDED');
-                        }
-                      }
-                    },
-                    'onError': function(event) {
-                      fireFallback(event && event.data ? event.data : 'UNKNOWN');
-                    }
-                  }
-                });
-              } catch (err) {
-                fireFallback('INIT_FAIL');
-              }
-            }
-          </script>
-        </body>
-        </html>
-    """.trimIndent()
-}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -361,39 +168,63 @@ fun OfficialYouTubePlayerCard(
     val lifecycleOwner = LocalLifecycleOwner.current
     val ext = LocalLembataColors.current
     val safeVideoId = remember(video.id) { sanitizeYouTubeVideoId(video.id) }
-    val watchUrl = remember(safeVideoId) { "https://www.youtube.com/watch?v=$safeVideoId" }
-    val mobileWatchUrl = remember(safeVideoId) { "https://m.youtube.com/watch?v=$safeVideoId" }
+    val watchUrl = remember(safeVideoId) { buildYouTubeDesktopWatchUrl(safeVideoId) }
+    val mobileWatchUrl = remember(safeVideoId) { buildYouTubeMobileWatchUrl(safeVideoId) }
+    val directEmbedUrl = remember(safeVideoId) { buildYouTubeDirectEmbedUrl(safeVideoId) }
+
     var isLoading by remember(video.id) { mutableStateOf(true) }
     var hasLoadError by remember(video.id) { mutableStateOf(false) }
     var useMobileWatchMode by remember(video.id) { mutableStateOf(false) }
-    var autoFallbackNotice by remember(video.id) { mutableStateOf(false) }
+    // Default ON: blocks AV1/VP9 so YouTube negotiates universally hardware-decoded H.264 (fixes audio-only black video)
+    var forceH264 by remember(video.id) { mutableStateOf(true) }
+    var healthState by remember(video.id) { mutableStateOf(YouTubePlaybackHealth.LOADING) }
+    var statusBadgeText by remember(video.id) { mutableStateOf<String?>(null) }
+    var showBlankVideoBanner by remember(video.id) { mutableStateOf(false) }
     var playbackRate by remember(video.id) { mutableStateOf(1.0f) }
     var isLoopEnabled by remember(video.id) { mutableStateOf(false) }
     var autoNextEnabled by remember { mutableStateOf(true) }
     var isMuted by remember(video.id) { mutableStateOf(false) }
     var webViewRef by remember(video.id) { mutableStateOf<WebView?>(null) }
     var loadedKey by remember(video.id) { mutableStateOf("") }
+    var isDisposed by remember(video.id) { mutableStateOf(false) }
+    var reloadNonce by remember(video.id) { mutableIntStateOf(0) }
     var fullscreenView by remember { mutableStateOf<View?>(null) }
     var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
-    val loadIntoWebView: (WebView, Boolean) -> Unit = { web, mobileMode ->
-        hasLoadError = false
-        isLoading = true
-        val modeKey = "${safeVideoId}_${if (mobileMode) "web" else "embed"}"
-        loadedKey = modeKey
-        if (safeVideoId.isBlank()) {
-            isLoading = false
-            hasLoadError = true
-        } else if (mobileMode) {
-            web.loadUrl(mobileWatchUrl)
-        } else {
-            web.loadDataWithBaseURL(
-                "$APP_EMBED_ORIGIN/",
-                buildYouTubeEmbedHtml(safeVideoId),
-                "text/html",
-                "utf-8",
-                null
-            )
+    // Always keep fresh references for WebView callbacks to avoid stale closures
+    val latestMobileMode by rememberUpdatedState(useMobileWatchMode)
+    val latestForceH264 by rememberUpdatedState(forceH264)
+    val latestLoopEnabled by rememberUpdatedState(isLoopEnabled)
+    val latestAutoNextEnabled by rememberUpdatedState(autoNextEnabled)
+    val latestOnNextVideo by rememberUpdatedState(onNextVideo)
+
+    val loadIntoWebView: (WebView, Boolean, Boolean, Int) -> Unit = { web, mobileMode, h264Mode, nonce ->
+        if (!isDisposed) {
+            hasLoadError = false
+            isLoading = true
+            showBlankVideoBanner = false
+            healthState = YouTubePlaybackHealth.LOADING
+            loadedKey = "${safeVideoId}_${if (mobileMode) "web" else "embed"}_${if (h264Mode) "h264" else "auto"}_$nonce"
+            if (safeVideoId.isBlank()) {
+                isLoading = false
+                hasLoadError = true
+                healthState = YouTubePlaybackHealth.ERROR
+            } else {
+                runCatching {
+                    web.onResume()
+                    web.resumeTimers()
+                    web.stopLoading()
+                    if (mobileMode) {
+                        web.loadUrl(mobileWatchUrl)
+                    } else {
+                        web.loadUrl(directEmbedUrl, mapOf("Referer" to YOUTUBE_EMBED_REFERER))
+                    }
+                }.onFailure {
+                    isLoading = false
+                    hasLoadError = true
+                    healthState = YouTubePlaybackHealth.ERROR
+                }
+            }
         }
     }
 
@@ -407,16 +238,33 @@ fun OfficialYouTubePlayerCard(
         fullscreenView = null
     }
 
+    // Re-inject video fix & SPA hook shortly after load / reload
+    LaunchedEffect(video.id, useMobileWatchMode, forceH264, reloadNonce, webViewRef) {
+        val web = webViewRef ?: return@LaunchedEffect
+        delay(650L)
+        if (!isDisposed) {
+            injectYouTubeVideoFix(web, forceH264, !useMobileWatchMode)
+            web.evaluateJavascript("window.lpSetLoop && window.lpSetLoop($latestLoopEnabled);", null)
+        }
+        delay(1600L)
+        if (!isDisposed) {
+            injectYouTubeVideoFix(web, forceH264, !useMobileWatchMode)
+            web.evaluateJavascript("window.lpPlay && window.lpPlay();", null)
+        }
+    }
+
     DisposableEffect(lifecycleOwner, webViewRef) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
-                    webViewRef?.onResume()
-                    webViewRef?.resumeTimers()
+                    if (!isDisposed) {
+                        webViewRef?.onResume()
+                        webViewRef?.resumeTimers()
+                    }
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     webViewRef?.onPause()
-                    CookieManager.getInstance().flush()
+                    runCatching { CookieManager.getInstance().flush() }
                 }
                 else -> Unit
             }
@@ -427,8 +275,9 @@ fun OfficialYouTubePlayerCard(
 
     DisposableEffect(video.id) {
         onDispose {
+            isDisposed = true
             exitFs()
-            CookieManager.getInstance().flush()
+            runCatching { CookieManager.getInstance().flush() }
             webViewRef?.apply {
                 stopLoading()
                 loadUrl("about:blank")
@@ -440,60 +289,65 @@ fun OfficialYouTubePlayerCard(
         }
     }
 
-    Surface(
+    // Keep the WebView container UNCLIPPED (no RoundedCornerShape clip / alpha / offscreen layer
+    // around the WebView itself) so hardware MediaCodec video overlays always composite properly.
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, ext.goldAccent.copy(alpha = 0.55f), RoundedCornerShape(20.dp)),
-        color = ObsidianBlack,
-        shape = RoundedCornerShape(20.dp)
+            .background(ObsidianBlack)
+            .border(1.dp, ext.goldAccent.copy(alpha = 0.55f))
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (useMobileWatchMode) Modifier.height(280.dp) else Modifier.aspectRatio(16f / 9f)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (useMobileWatchMode) Modifier.height(270.dp) else Modifier.aspectRatio(16f / 9f)
+                )
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            if (hasLoadError) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Video gagal dimuat. Coba Mode Web H.264 atau buka di aplikasi YouTube resmi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White
                     )
-                    .background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) {
-                if (hasLoadError) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            "Video gagal dimuat. Coba Mode Web di dalam aplikasi atau buka di YouTube resmi.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    autoFallbackNotice = false
-                                    useMobileWatchMode = true
-                                    webViewRef?.let { loadIntoWebView(it, true) }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent)
-                            ) {
-                                Text("Mode Web", color = ext.onAccent)
-                            }
-                            Button(
-                                onClick = { openExternal(watchUrl) },
-                                colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                                Spacer(Modifier.width(6.dp))
-                                Text("YouTube", color = Color.White)
-                            }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                forceH264 = true
+                                useMobileWatchMode = true
+                                statusBadgeText = "Mode Web H.264"
+                                reloadNonce++
+                                webViewRef?.let { loadIntoWebView(it, true, true, reloadNonce) }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
+                            modifier = Modifier.testTag("yt_error_retry_web")
+                        ) {
+                            Text("Mode Web", color = ext.onAccent)
+                        }
+                        Button(
+                            onClick = { openExternal(watchUrl) },
+                            colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed),
+                            modifier = Modifier.testTag("yt_error_open_youtube")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                            Text("YouTube", color = Color.White)
                         }
                     }
-                } else {
+                }
+            } else {
+                key(video.id) {
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
-                                configureYouTubeWebView(this)
+                                configureSharedYouTubeWebView(this, desktopMode = false)
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                         val url = request?.url?.toString().orEmpty()
@@ -513,14 +367,30 @@ fun OfficialYouTubePlayerCard(
                                         return true
                                     }
 
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                        super.onPageStarted(view, url, favicon)
+                                        injectYouTubeVideoFix(view, latestForceH264, !latestMobileMode)
+                                    }
+
                                     override fun onPageCommitVisible(view: WebView?, url: String?) {
                                         super.onPageCommitVisible(view, url)
                                         isLoading = false
+                                        injectYouTubeVideoFix(view, latestForceH264, !latestMobileMode)
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isLoading = false
+                                        injectYouTubeVideoFix(view, latestForceH264, !latestMobileMode)
+                                        view?.evaluateJavascript(
+                                            "window.lpSetLoop && window.lpSetLoop($latestLoopEnabled); window.lpSetMuted && window.lpSetMuted($isMuted);",
+                                            null
+                                        )
                                         runCatching { CookieManager.getInstance().flush() }
+                                    }
+
+                                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                        super.doUpdateVisitedHistory(view, url, isReload)
+                                        injectYouTubeVideoFix(view, latestForceH264, !latestMobileMode)
                                     }
 
                                     override fun onReceivedError(
@@ -529,13 +399,15 @@ fun OfficialYouTubePlayerCard(
                                         error: WebResourceError?
                                     ) {
                                         if (request?.isForMainFrame == true && error?.errorCode != ERROR_UNSUPPORTED_SCHEME) {
-                                            if (!useMobileWatchMode) {
+                                            if (!latestMobileMode) {
                                                 useMobileWatchMode = true
-                                                autoFallbackNotice = true
-                                                view?.let { loadIntoWebView(it, true) }
+                                                statusBadgeText = "Mode Web aktif"
+                                                reloadNonce++
+                                                view?.let { loadIntoWebView(it, true, latestForceH264, reloadNonce) }
                                             } else {
                                                 isLoading = false
                                                 hasLoadError = true
+                                                healthState = YouTubePlaybackHealth.ERROR
                                             }
                                         }
                                     }
@@ -546,13 +418,15 @@ fun OfficialYouTubePlayerCard(
                                         errorResponse: WebResourceResponse?
                                     ) {
                                         if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
-                                            if (!useMobileWatchMode) {
+                                            if (!latestMobileMode) {
                                                 useMobileWatchMode = true
-                                                autoFallbackNotice = true
-                                                view?.let { loadIntoWebView(it, true) }
+                                                statusBadgeText = "Mode Web aktif"
+                                                reloadNonce++
+                                                view?.let { loadIntoWebView(it, true, latestForceH264, reloadNonce) }
                                             } else {
                                                 isLoading = false
                                                 hasLoadError = true
+                                                healthState = YouTubePlaybackHealth.ERROR
                                             }
                                         }
                                     }
@@ -563,23 +437,66 @@ fun OfficialYouTubePlayerCard(
                                     ): Boolean {
                                         isLoading = false
                                         hasLoadError = true
+                                        healthState = YouTubePlaybackHealth.ERROR
                                         return true
                                     }
                                 }
                                 webChromeClient = object : WebChromeClient() {
+                                    override fun getDefaultVideoPoster(): Bitmap =
+                                        createDefaultVideoPosterBitmap()
+
                                     override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                                         val msg = consoleMessage?.message().orEmpty()
-                                        if (msg.startsWith("YT_PLAYER_ERROR:") && !useMobileWatchMode) {
+                                        if (msg.startsWith("YT_VIDEO_OK:")) {
                                             post {
-                                                useMobileWatchMode = true
-                                                autoFallbackNotice = true
-                                                loadIntoWebView(this@apply, true)
+                                                if (!isDisposed) {
+                                                    healthState = YouTubePlaybackHealth.VIDEO_OK
+                                                    showBlankVideoBanner = false
+                                                    isLoading = false
+                                                }
                                             }
                                             return true
                                         }
-                                        if (msg == "YT_PLAYER_ENDED" && !isLoopEnabled && autoNextEnabled && onNextVideo != null) {
-                                            post { onNextVideo() }
+                                        if (msg.startsWith("YT_VIDEO_BLANK:")) {
+                                            post {
+                                                if (isDisposed) return@post
+                                                if (!latestForceH264) {
+                                                    // Step 1: force H.264 codec and reload
+                                                    forceH264 = true
+                                                    statusBadgeText = "Beralih ke H.264"
+                                                    reloadNonce++
+                                                    loadIntoWebView(this@apply, latestMobileMode, true, reloadNonce)
+                                                } else if (!latestMobileMode) {
+                                                    // Step 2: switch to first-party m.youtube.com watch page with H.264
+                                                    useMobileWatchMode = true
+                                                    statusBadgeText = "Mode Web H.264"
+                                                    reloadNonce++
+                                                    loadIntoWebView(this@apply, true, true, reloadNonce)
+                                                } else {
+                                                    // Step 3: show non-blocking hint while keeping playback alive
+                                                    healthState = YouTubePlaybackHealth.AUDIO_ONLY_BLANK
+                                                    showBlankVideoBanner = true
+                                                }
+                                            }
                                             return true
+                                        }
+                                        if (msg.startsWith("YT_PLAYER_ERROR:") && !latestMobileMode) {
+                                            post {
+                                                if (!isDisposed) {
+                                                    useMobileWatchMode = true
+                                                    statusBadgeText = "Mode Web aktif"
+                                                    reloadNonce++
+                                                    loadIntoWebView(this@apply, true, latestForceH264, reloadNonce)
+                                                }
+                                            }
+                                            return true
+                                        }
+                                        if (msg == "YT_PLAYER_ENDED" && !latestLoopEnabled && latestAutoNextEnabled) {
+                                            val nextAction = latestOnNextVideo
+                                            if (nextAction != null) {
+                                                post { if (!isDisposed) nextAction() }
+                                                return true
+                                            }
                                         }
                                         return super.onConsoleMessage(consoleMessage)
                                     }
@@ -611,346 +528,418 @@ fun OfficialYouTubePlayerCard(
                                         fullscreenView = null
                                     }
                                 }
-                                loadIntoWebView(this, useMobileWatchMode)
                                 webViewRef = this
+                                loadIntoWebView(this, useMobileWatchMode, forceH264, reloadNonce)
                             }
                         },
                         update = { web ->
-                            val expectedKey = "${safeVideoId}_${if (useMobileWatchMode) "web" else "embed"}"
-                            if (loadedKey != expectedKey) {
-                                loadIntoWebView(web, useMobileWatchMode)
+                            val expectedKey =
+                                "${safeVideoId}_${if (useMobileWatchMode) "web" else "embed"}_${if (forceH264) "h264" else "auto"}_$reloadNonce"
+                            if (!isDisposed && loadedKey != expectedKey) {
+                                loadIntoWebView(web, useMobileWatchMode, forceH264, reloadNonce)
                             }
                         },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().testTag("yt_player_webview")
                     )
-                    if (isLoading) {
-                        CircularProgressIndicator(color = ext.goldAccent, modifier = Modifier.size(34.dp))
+                }
+
+                if (isLoading) {
+                    CircularProgressIndicator(color = ext.goldAccent, modifier = Modifier.size(34.dp))
+                }
+
+                val activeBadge = statusBadgeText ?: if (healthState == YouTubePlaybackHealth.VIDEO_OK && forceH264) "H.264" else null
+                if (!activeBadge.isNullOrBlank() && !isLoading) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(99.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .border(0.75.dp, ext.goldAccent.copy(alpha = 0.6f), RoundedCornerShape(99.dp))
+                    ) {
+                        Text(
+                            activeBadge,
+                            color = ext.goldAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
                     }
-                    if (autoFallbackNotice && !isLoading) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.72f),
-                            shape = RoundedCornerShape(99.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(8.dp)
-                                .border(0.75.dp, ext.goldAccent.copy(alpha = 0.6f), RoundedCornerShape(99.dp))
+                }
+
+                if (showBlankVideoBanner) {
+                    Surface(
+                        color = Color(0xEA0C1232),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                            .border(1.dp, ext.goldAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                            .testTag("yt_blank_video_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                "Mode Web aktif",
-                                color = ext.goldAccent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                "Gambar video belum tampil di WebView.",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f)
                             )
+                            TextButton(
+                                onClick = {
+                                    forceH264 = true
+                                    reloadNonce++
+                                    webViewRef?.let { loadIntoWebView(it, useMobileWatchMode, true, reloadNonce) }
+                                },
+                                modifier = Modifier.testTag("yt_blank_retry_btn")
+                            ) {
+                                Text("Muat Ulang", color = ext.goldAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = { openExternal(watchUrl) },
+                                colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("yt_blank_open_app_btn")
+                            ) {
+                                Text("YouTube", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
             }
+        }
 
-            fullscreenView?.let { fsView ->
-                Dialog(
-                    onDismissRequest = exitFs,
-                    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        fullscreenView?.let { fsView ->
+            YouTubeFullscreenVideoDialog(
+                customView = fsView,
+                onDismiss = exitFs
+            )
+        }
+
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        video.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        listOfNotNull(
+                            video.channelTitle.takeIf { it.isNotBlank() },
+                            video.viewCountLabel.takeIf { it.isNotBlank() }?.let { "$it tayangan" },
+                            if (forceH264) "H.264" else "Codec Auto"
+                        ).joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1
+                    )
+                }
+                IconButton(onClick = onClose, modifier = Modifier.testTag("yt_player_close")) {
+                    Icon(Icons.Default.Close, contentDescription = "Tutup pemutar", tint = Color.White)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            // Universal transport row (works in both Embed and Web Watch modes via window.lp* helpers)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onPrevVideo != null) {
+                    IconButton(onClick = onPrevVideo, modifier = Modifier.testTag("yt_player_prev_btn")) {
+                        Icon(Icons.Default.SkipPrevious, contentDescription = "Video sebelumnya", tint = Color.White)
+                    }
+                }
+                IconButton(
+                    onClick = { webViewRef?.evaluateJavascript("window.lpSeekBy && window.lpSeekBy(-10);", null) },
+                    modifier = Modifier.testTag("yt_player_rewind_10")
                 ) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-                        AndroidView(
-                            factory = { ctx ->
-                                FrameLayout(ctx).apply {
-                                    (fsView.parent as? ViewGroup)?.removeView(fsView)
-                                    addView(
-                                        fsView,
-                                        FrameLayout.LayoutParams(
-                                            FrameLayout.LayoutParams.MATCH_PARENT,
-                                            FrameLayout.LayoutParams.MATCH_PARENT
-                                        )
-                                    )
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
+                    Icon(Icons.Default.Replay10, contentDescription = "Mundur 10 detik", tint = Color.White)
+                }
+                IconButton(
+                    onClick = { webViewRef?.evaluateJavascript("window.lpSeekBy && window.lpSeekBy(10);", null) },
+                    modifier = Modifier.testTag("yt_player_forward_10")
+                ) {
+                    Icon(Icons.Default.Forward10, contentDescription = "Maju 10 detik", tint = Color.White)
+                }
+                if (onNextVideo != null) {
+                    IconButton(onClick = onNextVideo, modifier = Modifier.testTag("yt_player_next_btn")) {
+                        Icon(Icons.Default.SkipNext, contentDescription = "Video berikutnya", tint = Color.White)
+                    }
+                }
+                Surface(
+                    onClick = {
+                        val rates = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                        val nextRate = rates[(rates.indexOfFirst { kotlin.math.abs(it - playbackRate) < 0.05f } + 1) % rates.size]
+                        playbackRate = nextRate
+                        webViewRef?.evaluateJavascript("window.lpSetRate && window.lpSetRate($nextRate);", null)
+                    },
+                    color = if (playbackRate != 1.0f) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(99.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .border(1.dp, if (playbackRate != 1.0f) ext.goldAccent else Color.White.copy(alpha = 0.22f), RoundedCornerShape(99.dp))
+                        .testTag("yt_player_speed_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(Icons.Default.Speed, contentDescription = "Kecepatan putar", tint = if (playbackRate != 1.0f) ext.goldAccent else Color.White, modifier = Modifier.size(14.dp))
+                        Text(
+                            "${if (playbackRate == 1.0f || playbackRate == 2.0f) playbackRate.toInt() else playbackRate}×",
+                            color = if (playbackRate != 1.0f) ext.goldAccent else Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
-            }
-
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
+                Surface(
+                    onClick = {
+                        isLoopEnabled = !isLoopEnabled
+                        webViewRef?.evaluateJavascript("window.lpSetLoop && window.lpSetLoop($isLoopEnabled);", null)
+                    },
+                    color = if (isLoopEnabled) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(99.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .border(1.dp, if (isLoopEnabled) ext.goldAccent else Color.White.copy(alpha = 0.22f), RoundedCornerShape(99.dp))
+                        .testTag("yt_player_loop_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(Icons.Default.Repeat, contentDescription = "Ulangi video", tint = if (isLoopEnabled) ext.goldAccent else Color.White, modifier = Modifier.size(14.dp))
                         Text(
-                            video.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            listOf(video.channelTitle, video.viewCountLabel.takeIf { it.isNotBlank() }?.let { "$it tayangan" })
-                                .filterNotNull()
-                                .joinToString(" • "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.72f),
-                            maxLines = 1
+                            if (isLoopEnabled) "Ulang ON" else "Ulang",
+                            color = if (isLoopEnabled) ext.goldAccent else Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                    IconButton(onClick = onClose, modifier = Modifier.testTag("yt_player_close")) {
-                        Icon(Icons.Default.Close, contentDescription = "Tutup pemutar", tint = Color.White)
+                }
+                if (onNextVideo != null) {
+                    Surface(
+                        onClick = { autoNextEnabled = !autoNextEnabled },
+                        color = if (autoNextEnabled) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
+                        shape = RoundedCornerShape(99.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .border(1.dp, if (autoNextEnabled) ext.goldAccent else Color.White.copy(alpha = 0.22f), RoundedCornerShape(99.dp))
+                            .testTag("yt_player_autonext_btn")
+                    ) {
+                        Text(
+                            text = if (autoNextEnabled) "Auto ON" else "Auto OFF",
+                            color = if (autoNextEnabled) ext.goldAccent else Color.White.copy(alpha = 0.78f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        isMuted = !isMuted
+                        webViewRef?.evaluateJavascript("window.lpSetMuted && window.lpSetMuted($isMuted);", null)
+                    },
+                    modifier = Modifier.testTag("yt_player_mute_btn")
+                ) {
+                    Icon(
+                        if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                        contentDescription = if (isMuted) "Bunyikan" else "Bisukan",
+                        tint = if (isMuted) YouTubeRed else Color.White
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            if (!nextVideoTitle.isNullOrBlank() && onNextVideo != null) {
+                Surface(
+                    onClick = onNextVideo,
+                    color = Color.White.copy(alpha = 0.06f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .border(0.7.dp, ext.goldAccent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .testTag("yt_player_upnext_strip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "Berikutnya:",
+                            color = ext.goldAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
+                        )
+                        Text(
+                            nextVideoTitle,
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Default.SkipNext,
+                            contentDescription = "Putar berikutnya",
+                            tint = ext.goldAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                // Compact transport row: Prev / -10s / +10s / Next / Speed / Loop / Mute (embed mode)
-                if (!useMobileWatchMode || onPrevVideo != null || onNextVideo != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (onPrevVideo != null) {
-                            IconButton(onClick = onPrevVideo, modifier = Modifier.testTag("yt_player_prev_btn")) {
-                                Icon(Icons.Default.SkipPrevious, contentDescription = "Video sebelumnya", tint = Color.White)
-                            }
-                        }
-                        if (!useMobileWatchMode) {
-                            IconButton(
-                                onClick = { webViewRef?.evaluateJavascript("window.ytSeekBy && window.ytSeekBy(-10);", null) },
-                                modifier = Modifier.testTag("yt_player_rewind_10")
-                            ) {
-                                Icon(Icons.Default.Replay10, contentDescription = "Mundur 10 detik", tint = Color.White)
-                            }
-                            IconButton(
-                                onClick = { webViewRef?.evaluateJavascript("window.ytSeekBy && window.ytSeekBy(10);", null) },
-                                modifier = Modifier.testTag("yt_player_forward_10")
-                            ) {
-                                Icon(Icons.Default.Forward10, contentDescription = "Maju 10 detik", tint = Color.White)
-                            }
-                        }
-                        if (onNextVideo != null) {
-                            IconButton(onClick = onNextVideo, modifier = Modifier.testTag("yt_player_next_btn")) {
-                                Icon(Icons.Default.SkipNext, contentDescription = "Video berikutnya", tint = Color.White)
-                            }
-                        }
-                        if (!useMobileWatchMode) {
-                            Surface(
-                                onClick = {
-                                    val rates = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                                    val nextRate = rates[(rates.indexOfFirst { kotlin.math.abs(it - playbackRate) < 0.05f } + 1) % rates.size]
-                                    playbackRate = nextRate
-                                    webViewRef?.evaluateJavascript("window.ytSetRate && window.ytSetRate($nextRate);", null)
-                                },
-                                color = if (playbackRate != 1.0f) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
-                                shape = RoundedCornerShape(99.dp),
-                                modifier = Modifier
-                                    .border(1.dp, if (playbackRate != 1.0f) ext.goldAccent else Color.White.copy(alpha = 0.22f), RoundedCornerShape(99.dp))
-                                    .testTag("yt_player_speed_btn")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(Icons.Default.Speed, contentDescription = "Kecepatan putar", tint = if (playbackRate != 1.0f) ext.goldAccent else Color.White, modifier = Modifier.size(14.dp))
-                                    Text(
-                                        "${if (playbackRate == 1.0f || playbackRate == 2.0f) playbackRate.toInt() else playbackRate}×",
-                                        color = if (playbackRate != 1.0f) ext.goldAccent else Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            Surface(
-                                onClick = {
-                                    isLoopEnabled = !isLoopEnabled
-                                    webViewRef?.evaluateJavascript("window.ytSetLoop && window.ytSetLoop($isLoopEnabled);", null)
-                                },
-                                color = if (isLoopEnabled) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
-                                shape = RoundedCornerShape(99.dp),
-                                modifier = Modifier
-                                    .border(1.dp, if (isLoopEnabled) ext.goldAccent else Color.White.copy(alpha = 0.22f), RoundedCornerShape(99.dp))
-                                    .testTag("yt_player_loop_btn")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(Icons.Default.Repeat, contentDescription = "Ulangi video", tint = if (isLoopEnabled) ext.goldAccent else Color.White, modifier = Modifier.size(14.dp))
-                                    Text(
-                                        if (isLoopEnabled) "Ulang ON" else "Ulang",
-                                        color = if (isLoopEnabled) ext.goldAccent else Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            if (onNextVideo != null) {
-                                Surface(
-                                    onClick = { autoNextEnabled = !autoNextEnabled },
-                                    color = if (autoNextEnabled) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
-                                    shape = RoundedCornerShape(99.dp),
-                                    modifier = Modifier
-                                        .border(1.dp, if (autoNextEnabled) ext.goldAccent else Color.White.copy(alpha = 0.22f), RoundedCornerShape(99.dp))
-                                        .testTag("yt_player_autonext_btn")
-                                ) {
-                                    Text(
-                                        text = if (autoNextEnabled) "Auto ON" else "Auto OFF",
-                                        color = if (autoNextEnabled) ext.goldAccent else Color.White.copy(alpha = 0.78f),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = {
-                                    isMuted = !isMuted
-                                    webViewRef?.evaluateJavascript("window.ytSetMuted && window.ytSetMuted($isMuted);", null)
-                                },
-                                modifier = Modifier.testTag("yt_player_mute_btn")
-                            ) {
-                                Icon(
-                                    if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                                    contentDescription = if (isMuted) "Bunyikan" else "Bisukan",
-                                    tint = if (isMuted) YouTubeRed else Color.White
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                }
-                if (!nextVideoTitle.isNullOrBlank() && onNextVideo != null) {
-                    Surface(
-                        onClick = onNextVideo,
-                        color = Color.White.copy(alpha = 0.06f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(0.7.dp, ext.goldAccent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                            .testTag("yt_player_upnext_strip")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                "Berikutnya:",
-                                color = ext.goldAccent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                maxLines = 1
-                            )
-                            Text(
-                                nextVideoTitle,
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                Icons.Default.SkipNext,
-                                contentDescription = "Putar berikutnya",
-                                tint = ext.goldAccent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                }
-                Row(
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = {
+                        val nextH264 = !forceH264
+                        forceH264 = nextH264
+                        statusBadgeText = if (nextH264) "H.264 ON" else "Codec Auto"
+                        reloadNonce++
+                        webViewRef?.let { loadIntoWebView(it, useMobileWatchMode, nextH264, reloadNonce) }
+                    },
+                    color = if (forceH264) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(99.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .minimumInteractiveComponentSize()
+                        .border(
+                            1.dp,
+                            if (forceH264) ext.goldAccent else Color.White.copy(alpha = 0.25f),
+                            RoundedCornerShape(99.dp)
+                        )
+                        .testTag("yt_player_h264_toggle")
                 ) {
-                    Surface(
-                        onClick = {
-                            autoFallbackNotice = false
-                            val nextMode = !useMobileWatchMode
-                            useMobileWatchMode = nextMode
-                            webViewRef?.let { loadIntoWebView(it, nextMode) }
-                        },
-                        color = if (useMobileWatchMode) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(99.dp),
-                        modifier = Modifier
-                            .border(
-                                1.dp,
-                                if (useMobileWatchMode) ext.goldAccent else Color.White.copy(alpha = 0.25f),
-                                RoundedCornerShape(99.dp)
-                            )
-                            .testTag("yt_player_mode_toggle")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        ) {
-                            Icon(
-                                if (useMobileWatchMode) Icons.Default.OndemandVideo else Icons.Default.Language,
-                                contentDescription = null,
-                                tint = if (useMobileWatchMode) ext.goldAccent else Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                if (useMobileWatchMode) "Mode Embed" else "Mode Web",
-                                color = if (useMobileWatchMode) ext.goldAccent else Color.White,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = { openExternal(watchUrl) },
-                        colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag("yt_player_open_official")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("YouTube", color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-                    IconButton(
-                        onClick = onOpenDownloadOptions,
-                        modifier = Modifier.testTag("yt_player_offline_options")
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = "Opsi simpan luring resmi", tint = ext.goldAccent)
-                    }
-                    IconButton(
-                        onClick = {
-                            webViewRef?.let { loadIntoWebView(it, useMobileWatchMode) }
-                        },
-                        modifier = Modifier.testTag("yt_player_refresh")
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Muat ulang video", tint = Color.White)
-                    }
-                    IconButton(
-                        onClick = {
-                            copyToClipboard(context, "Link YouTube", watchUrl)
-                        },
-                        modifier = Modifier.testTag("yt_player_copy_link")
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Salin link video", tint = ext.goldAccent)
-                    }
-                    IconButton(onClick = onToggleFavorite) {
                         Icon(
-                            if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = "Favorit",
-                            tint = ext.goldAccent
+                            Icons.Default.Hd,
+                            contentDescription = "Kompatibilitas video H.264",
+                            tint = if (forceH264) ext.goldAccent else Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            if (forceH264) "H.264 ON" else "Codec Auto",
+                            color = if (forceH264) ext.goldAccent else Color.White,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1
                         )
                     }
-                    IconButton(onClick = onToggleWatchLater) {
+                }
+                Surface(
+                    onClick = {
+                        statusBadgeText = null
+                        val nextMode = !useMobileWatchMode
+                        useMobileWatchMode = nextMode
+                        reloadNonce++
+                        webViewRef?.let { loadIntoWebView(it, nextMode, forceH264, reloadNonce) }
+                    },
+                    color = if (useMobileWatchMode) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(99.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .border(
+                            1.dp,
+                            if (useMobileWatchMode) ext.goldAccent else Color.White.copy(alpha = 0.25f),
+                            RoundedCornerShape(99.dp)
+                        )
+                        .testTag("yt_player_mode_toggle")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
                         Icon(
-                            if (isWatchLater) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            contentDescription = "Tonton nanti",
-                            tint = Color.White
+                            if (useMobileWatchMode) Icons.Default.OndemandVideo else Icons.Default.Language,
+                            contentDescription = null,
+                            tint = if (useMobileWatchMode) ext.goldAccent else Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            if (useMobileWatchMode) "Mode Embed" else "Mode Web",
+                            color = if (useMobileWatchMode) ext.goldAccent else Color.White,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1
                         )
                     }
-                    IconButton(onClick = {
-                        shareText(context, video.title, "${video.title}\n$watchUrl")
-                    }) {
-                        Icon(Icons.Default.Share, contentDescription = "Bagikan video", tint = Color.White)
-                    }
+                }
+                Button(
+                    onClick = { openExternal(watchUrl) },
+                    colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("yt_player_open_official")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("YouTube", color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+                IconButton(
+                    onClick = onOpenDownloadOptions,
+                    modifier = Modifier.testTag("yt_player_offline_options")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = "Opsi simpan luring resmi", tint = ext.goldAccent)
+                }
+                IconButton(
+                    onClick = {
+                        reloadNonce++
+                        webViewRef?.let { loadIntoWebView(it, useMobileWatchMode, forceH264, reloadNonce) }
+                    },
+                    modifier = Modifier.testTag("yt_player_refresh")
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Muat ulang video", tint = Color.White)
+                }
+                IconButton(
+                    onClick = {
+                        copyToClipboard(context, "Link YouTube", watchUrl)
+                    },
+                    modifier = Modifier.testTag("yt_player_copy_link")
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = "Salin link video", tint = ext.goldAccent)
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = "Favorit",
+                        tint = ext.goldAccent
+                    )
+                }
+                IconButton(onClick = onToggleWatchLater) {
+                    Icon(
+                        if (isWatchLater) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                        contentDescription = "Tonton nanti",
+                        tint = Color.White
+                    )
+                }
+                IconButton(onClick = {
+                    shareText(context, video.title, "${video.title}\n$watchUrl")
+                }) {
+                    Icon(Icons.Default.Share, contentDescription = "Bagikan video", tint = Color.White)
                 }
             }
         }
@@ -1107,6 +1096,14 @@ fun YouTubeCenterScreen(
         onPauseBackgroundMusic()
     }
 
+    BackHandler(enabled = useNativeFeed && (state.activeVideo != null || activeLibraryTab != "Feed")) {
+        if (state.activeVideo != null) {
+            onSelectVideo(null)
+        } else {
+            activeLibraryTab = "Feed"
+        }
+    }
+
     LaunchedEffect(useNativeFeed) {
         if (!useNativeFeed) return@LaunchedEffect
         if (state.trending.isEmpty() && state.results.isEmpty() && !state.isLoading) {
@@ -1192,7 +1189,7 @@ fun YouTubeCenterScreen(
                 onOpenExternal = { url ->
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 },
-                configureWebView = ::configureYouTubeWebView,
+                configureWebView = { configureSharedYouTubeWebView(it) },
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
         } else {
@@ -1373,6 +1370,7 @@ fun YouTubeCenterScreen(
                             color = if (active) ext.goldAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .border(
                                     1.dp,
                                     if (active) ext.goldAccent else Color.White.copy(alpha = 0.14f),
@@ -1407,7 +1405,9 @@ fun YouTubeCenterScreen(
                                 },
                                 color = if (isSel) YouTubeRed.copy(alpha = 0.25f) else Color.Transparent,
                                 shape = RoundedCornerShape(99.dp),
-                                modifier = Modifier.border(1.dp, if (isSel) YouTubeRed else Color.White.copy(alpha = 0.18f), RoundedCornerShape(99.dp))
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .border(1.dp, if (isSel) YouTubeRed else Color.White.copy(alpha = 0.18f), RoundedCornerShape(99.dp))
                             ) {
                                 Text(
                                     text = tLbl,
@@ -1454,7 +1454,8 @@ fun YouTubeCenterScreen(
                                 }
                             },
                             color = if (active) YouTubeRed else Color.White.copy(alpha = 0.1f),
-                            shape = RoundedCornerShape(99.dp)
+                            shape = RoundedCornerShape(99.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Text(
                                 text = label,
@@ -1477,37 +1478,39 @@ fun YouTubeCenterScreen(
                 }
 
                 state.activeVideo?.let { sel ->
-                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        OfficialYouTubePlayerCard(
-                            video = sel,
-                            isFavorite = sel.id in favIds,
-                            isWatchLater = sel.id in wlIds,
-                            onToggleFavorite = { onToggleFavorite(sel) },
-                            onToggleWatchLater = { onToggleWatchLater(sel) },
-                            onOpenDownloadOptions = { offlineDialogVideo = sel },
-                            onClose = { onSelectVideo(null) },
-                            onPrevVideo = if (activeIdx > 0) {
-                                {
-                                    val prevV = activeList.getOrNull(activeIdx - 1)
-                                    if (prevV != null && !prevV.isChannel) {
-                                        onPauseBackgroundMusic()
-                                        onSelectVideo(prevV)
+                    key(sel.id) {
+                        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            OfficialYouTubePlayerCard(
+                                video = sel,
+                                isFavorite = sel.id in favIds,
+                                isWatchLater = sel.id in wlIds,
+                                onToggleFavorite = { onToggleFavorite(sel) },
+                                onToggleWatchLater = { onToggleWatchLater(sel) },
+                                onOpenDownloadOptions = { offlineDialogVideo = sel },
+                                onClose = { onSelectVideo(null) },
+                                onPrevVideo = if (activeIdx > 0) {
+                                    {
+                                        val prevV = activeList.getOrNull(activeIdx - 1)
+                                        if (prevV != null && !prevV.isChannel) {
+                                            onPauseBackgroundMusic()
+                                            onSelectVideo(prevV)
+                                        }
                                     }
-                                }
-                            } else null,
-                            onNextVideo = if (activeIdx in 0 until activeList.lastIndex) {
-                                {
-                                    val nextV = activeList.getOrNull(activeIdx + 1)
-                                    if (nextV != null && !nextV.isChannel) {
-                                        onPauseBackgroundMusic()
-                                        onSelectVideo(nextV)
+                                } else null,
+                                onNextVideo = if (activeIdx in 0 until activeList.lastIndex) {
+                                    {
+                                        val nextV = activeList.getOrNull(activeIdx + 1)
+                                        if (nextV != null && !nextV.isChannel) {
+                                            onPauseBackgroundMusic()
+                                            onSelectVideo(nextV)
+                                        }
                                     }
-                                }
-                            } else null,
-                            nextVideoTitle = if (activeIdx in 0 until activeList.lastIndex) {
-                                activeList.getOrNull(activeIdx + 1)?.takeIf { !it.isChannel }?.title
-                            } else null
-                        )
+                                } else null,
+                                nextVideoTitle = if (activeIdx in 0 until activeList.lastIndex) {
+                                    activeList.getOrNull(activeIdx + 1)?.takeIf { !it.isChannel }?.title
+                                } else null
+                            )
+                        }
                     }
                 }
 

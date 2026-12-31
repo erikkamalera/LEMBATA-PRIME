@@ -964,7 +964,8 @@ object VocalHarmonyEngine {
             out[mergeIndex] = when {
                 sA != null && sB != null -> (sA + sB) * 0.5f
                 sA != null -> sA
-                else -> sB!!
+                sB != null -> sB
+                else -> 0f
             }
         }
         for ((id, shift) in shifts) {

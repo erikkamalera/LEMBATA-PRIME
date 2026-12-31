@@ -180,7 +180,7 @@ fun PitchBeatSyncPanel(
                     )
                     if (beatGrid != null) {
                         DawStatusPill(
-                            text = "${String.format("%.1f", beatGrid.bpm)} BPM • ${(beatGrid.confidence * 100).roundToInt()}%",
+                            text = "${String.format(java.util.Locale.US, "%.1f", beatGrid.bpm)} BPM • ${(beatGrid.confidence * 100).roundToInt()}%",
                             color = PtAccent
                         )
                         DawStatusPill(

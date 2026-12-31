@@ -233,7 +233,7 @@ internal fun StudioEditPanel(
 
         // Speed & Curve
         StudioLabeledSlider(
-            label = "Kecepatan (${String.format("%.2f", clip.speed)}x)",
+            label = "Kecepatan (${String.format(java.util.Locale.US, "%.2f", clip.speed)}x)",
             value = clip.speed,
             range = 0.25f..4f,
             onValueChange = { v -> onUpdateClip { it.copy(speed = v) } }
@@ -263,7 +263,7 @@ internal fun StudioEditPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f)) {
                 StudioLabeledSlider(
-                    label = "Crop / Zoom (${String.format("%.2f", clip.cropZoom)}×)",
+                    label = "Crop / Zoom (${String.format(java.util.Locale.US, "%.2f", clip.cropZoom)}×)",
                     value = clip.cropZoom,
                     range = 1f..2.5f,
                     onValueChange = { v -> onUpdateClip { it.copy(cropZoom = v) } }
@@ -370,12 +370,12 @@ internal fun StudioEditPanel(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.weight(1f)) {
-                            StudioLabeledSlider("Zoom Awal (${String.format("%.2f", clip.kfStartScale)}x)", clip.kfStartScale, 0.8f..1.8f) { v ->
+                            StudioLabeledSlider("Zoom Awal (${String.format(java.util.Locale.US, "%.2f", clip.kfStartScale)}x)", clip.kfStartScale, 0.8f..1.8f) { v ->
                                 onUpdateClip { it.copy(kfStartScale = v) }
                             }
                         }
                         Box(Modifier.weight(1f)) {
-                            StudioLabeledSlider("Zoom Akhir (${String.format("%.2f", clip.kfEndScale)}x)", clip.kfEndScale, 0.8f..1.8f) { v ->
+                            StudioLabeledSlider("Zoom Akhir (${String.format(java.util.Locale.US, "%.2f", clip.kfEndScale)}x)", clip.kfEndScale, 0.8f..1.8f) { v ->
                                 onUpdateClip { it.copy(kfEndScale = v) }
                             }
                         }
@@ -485,17 +485,17 @@ internal fun StudioAudioPanel(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f)) {
-                    StudioLabeledSlider("Fade In (${String.format("%.1f", audioTrack.fadeInSec)}d)", audioTrack.fadeInSec, 0f..5f) { v ->
+                    StudioLabeledSlider("Fade In (${String.format(java.util.Locale.US, "%.1f", audioTrack.fadeInSec)}d)", audioTrack.fadeInSec, 0f..5f) { v ->
                         onUpdateAudio { it.copy(fadeInSec = v) }
                     }
                 }
                 Box(Modifier.weight(1f)) {
-                    StudioLabeledSlider("Fade Out (${String.format("%.1f", audioTrack.fadeOutSec)}d)", audioTrack.fadeOutSec, 0f..5f) { v ->
+                    StudioLabeledSlider("Fade Out (${String.format(java.util.Locale.US, "%.1f", audioTrack.fadeOutSec)}d)", audioTrack.fadeOutSec, 0f..5f) { v ->
                         onUpdateAudio { it.copy(fadeOutSec = v) }
                     }
                 }
             }
-            StudioLabeledSlider("Crossfade Gabung Audio (${String.format("%.1f", audioTrack.crossfadeSec)}d)", audioTrack.crossfadeSec, 0f..5f) { v ->
+            StudioLabeledSlider("Crossfade Gabung Audio (${String.format(java.util.Locale.US, "%.1f", audioTrack.crossfadeSec)}d)", audioTrack.crossfadeSec, 0f..5f) { v ->
                 onUpdateAudio { it.copy(crossfadeSec = v) }
             }
             Text("Preset Karakter Suara", color = PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -753,7 +753,7 @@ internal fun StudioTextPanel(
                     }
                 }
                 Box(Modifier.weight(1f)) {
-                    StudioLabeledSlider("Spasi (${String.format("%.1f", selected.letterSpacingSp)})", selected.letterSpacingSp, 0f..6f) { v ->
+                    StudioLabeledSlider("Spasi (${String.format(java.util.Locale.US, "%.1f", selected.letterSpacingSp)})", selected.letterSpacingSp, 0f..6f) { v ->
                         onUpdateSelectedText { it.copy(letterSpacingSp = v) }
                     }
                 }
@@ -810,7 +810,7 @@ internal fun StudioStickerPanel(
                 Surface(
                     color = preset.badgeBgHex.toComposeColor(),
                     shape = RoundedCornerShape(99.dp),
-                    modifier = Modifier.clip(RoundedCornerShape(99.dp)).clickable { onAddSticker(preset) }
+                    modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(99.dp)).clickable { onAddSticker(preset) }
                 ) {
                     Text(
                         preset.content,
@@ -839,7 +839,7 @@ internal fun StudioStickerPanel(
         if (selected != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
-                    StudioLabeledSlider("Ukuran (${String.format("%.1f", selected.scale)}x)", selected.scale, 0.5f..2.6f) { v ->
+                    StudioLabeledSlider("Ukuran (${String.format(java.util.Locale.US, "%.1f", selected.scale)}x)", selected.scale, 0.5f..2.6f) { v ->
                         onUpdateSelectedSticker { it.copy(scale = v) }
                     }
                 }

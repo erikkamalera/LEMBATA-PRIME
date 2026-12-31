@@ -30,6 +30,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -200,11 +202,22 @@ fun GalleryScreen(
         }
 
         if (showSearch) {
+            val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
             OutlinedTextField(
                 value = searchText,
                 onValueChange = { searchText = it },
                 placeholder = { Text("Cari nama foto atau folder...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.goldAccent) },
+                trailingIcon = if (searchText.isNotBlank()) {
+                    {
+                        IconButton(onClick = { searchText = "" }, modifier = Modifier.testTag("gallery_search_clear")) {
+                            Icon(Icons.Default.Close, contentDescription = "Hapus pencarian")
+                        }
+                    }
+                } else null,
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -412,10 +425,10 @@ fun PhotoViewerScreen(
     val context = LocalContext.current
     val ext = LocalLembataColors.current
     if (photos.isEmpty()) {
-        onBack()
+        LaunchedEffect(Unit) { onBack() }
         return
     }
-    val pagerState = rememberPagerState(initialPage = initialIndex.coerceIn(0, photos.lastIndex)) { photos.size }
+    val pagerState = rememberPagerState(initialPage = initialIndex.coerceIn(0, (photos.size - 1).coerceAtLeast(0))) { photos.size }
     val current = photos.getOrNull(pagerState.currentPage) ?: photos.first()
     var showInfo by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
@@ -433,7 +446,7 @@ fun PhotoViewerScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-            val item = photos[page]
+            val item = photos.getOrNull(page) ?: return@HorizontalPager
             var scale by remember { mutableFloatStateOf(1f) }
             var offsetX by remember { mutableFloatStateOf(0f) }
             var offsetY by remember { mutableFloatStateOf(0f) }

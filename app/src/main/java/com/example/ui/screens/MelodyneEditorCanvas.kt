@@ -228,7 +228,7 @@ internal fun MelodyneNoteReadoutBar(
                             text = when {
                                 isHarmErased -> "$note (Bisu)"
                                 seg.isMuted -> "$note (Bisu)"
-                                else -> "$note  ${String.format("%.1f", hz)} Hz"
+                                else -> "$note  ${String.format(java.util.Locale.US, "%.1f", hz)} Hz"
                             },
                             color = if (isMutedNow) MelTraceRed else MelAmberBright,
                             fontSize = 11.sp,
@@ -305,7 +305,7 @@ internal fun MelodyneNoteReadoutBar(
                     }
                     Text(
                         text = if (editingHarmony != null) "Harmoni • Seret ↑↓ geser nada • Bisu Harm. = bisukan"
-                        else "Melodi • Getar ${(seg.vibratoScale * 100).roundToInt()}% • Vol ${String.format("%+.1f", ampDb)} dB • Karakter $fmtSign${String.format("%.1f", seg.formantShift)}",
+                        else "Melodi • Getar ${(seg.vibratoScale * 100).roundToInt()}% • Vol ${String.format(java.util.Locale.US, "%+.1f", ampDb)} dB • Karakter $fmtSign${String.format(java.util.Locale.US, "%.1f", seg.formantShift)}",
                         color = MelMuted.copy(alpha = 0.85f),
                         fontSize = 8.8.sp,
                         maxLines = 1
@@ -530,7 +530,7 @@ internal fun MelodyneMacroControls(
                     if (selectedSeg != null && editingHarmony == null) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Karakter Suara #${selectedSeg.id + 1} (Tebal ↔ Cerah)", color = MelTeal, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                            Text("${if (fmt >= 0) "+" else ""}${String.format("%.1f", fmt)} st", color = Color.White, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                            Text("${if (fmt >= 0) "+" else ""}${String.format(java.util.Locale.US, "%.1f", fmt)} st", color = Color.White, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
                         }
                         Slider(
                             value = fmt,
@@ -567,7 +567,7 @@ internal fun MelodyneMacroControls(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                if (muted) "MUTED" else "${if (db >= 0) "+" else ""}${String.format("%.1f", db)} dB",
+                                if (muted) "MUTED" else "${if (db >= 0) "+" else ""}${String.format(java.util.Locale.US, "%.1f", db)} dB",
                                 color = if (muted) MelTraceRed else Color.White,
                                 fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Monospace
@@ -1229,7 +1229,7 @@ internal fun MelodyneEditorView(
                     val x = (tMs.toFloat() / totalMs.toFloat()) * w
                     drawLine(Color.White.copy(alpha = 0.35f), Offset(x, timeBandH * 0.55f), Offset(x, timeBandH), strokeWidth = 1f)
                     val sec = tMs / 1000L
-                    val lbl = String.format("%d:%02d", sec / 60L, sec % 60L)
+                    val lbl = String.format(java.util.Locale.US, "%d:%02d", sec / 60L, sec % 60L)
                     drawContext.canvas.nativeCanvas.drawText(lbl, x + 3f, timeBandH * 0.52f, rulerPaint)
                     tMs += stepMs
                 }
@@ -2007,10 +2007,10 @@ internal fun MelodyneEditorView(
                             isDraggingBlob && activeTool == MelodyneTool.DRIFT && editingHarmony == null ->
                                 "Getar ${(sel.vibratoScale * 100f).roundToInt()}%"
                             isDraggingBlob && activeTool == MelodyneTool.FORMANT && editingHarmony == null ->
-                                "Fmt ${if (sel.formantShift >= 0f) "+" else ""}${String.format("%.1f", sel.formantShift)} st"
+                                "Fmt ${if (sel.formantShift >= 0f) "+" else ""}${String.format(java.util.Locale.US, "%.1f", sel.formantShift)} st"
                             isDraggingBlob && activeTool == MelodyneTool.AMP && editingHarmony == null -> {
                                 val dbVal = 20.0 * ln(sel.amplitudeGain.toDouble().coerceAtLeast(0.05)) / ln(10.0)
-                                "Vol ${if (dbVal >= 0) "+" else ""}${String.format("%.1f", dbVal)} dB"
+                                "Vol ${if (dbVal >= 0) "+" else ""}${String.format(java.util.Locale.US, "%.1f", dbVal)} dB"
                             }
                             isDraggingBlob && activeTool == MelodyneTool.TIMING ->
                                 "↔ Geser Ketukan"

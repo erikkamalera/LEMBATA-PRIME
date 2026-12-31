@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -126,6 +127,7 @@ fun UniversalSearchScreen(
         "YOUTUBE" to "YouTube"
     )
     var scope by remember { mutableStateOf("ALL") }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
 
     val mediaResults = remember(query, scope, allMedia) {
         if (query.isBlank() || scope in listOf("PLAYLIST", "DOWNLOAD", "YOUTUBE")) emptyList()
@@ -182,7 +184,7 @@ fun UniversalSearchScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Riwayat Pencarian", style = MaterialTheme.typography.titleSmall)
                         if (history.isNotEmpty()) {
-                            TextButton(onClick = onClearHistory) { Text("Hapus semua") }
+                            TextButton(onClick = { showClearHistoryConfirm = true }) { Text("Hapus semua") }
                         }
                     }
                 }
@@ -272,6 +274,21 @@ fun UniversalSearchScreen(
                 }
             }
         }
+    }
+    if (showClearHistoryConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirm = false },
+            title = { Text("Hapus riwayat pencarian?") },
+            text = { Text("Semua kata kunci yang pernah dicari akan dihapus.") },
+            confirmButton = {
+                TextButton(onClick = { showClearHistoryConfirm = false; onClearHistory() }) {
+                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryConfirm = false }) { Text("Batal") }
+            }
+        )
     }
 }
 
@@ -507,6 +524,10 @@ fun PlaylistManagerScreen(
     }
 
     val active = selectedPlaylist?.let { sp -> playlists.find { it.id == sp.id } }
+
+    BackHandler(enabled = active != null) {
+        selectedPlaylist = null
+    }
 
     if (active != null) {
         val entries = itemsForPlaylist(active.id)

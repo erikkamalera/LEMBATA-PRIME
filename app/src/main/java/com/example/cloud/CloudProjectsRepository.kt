@@ -68,11 +68,11 @@ class CloudProjectsRepository(private val db: FirebaseFirestore) {
 
     /** Ensures /users/{uid} exists with owner-only privacy rules without overwriting createdAt. */
     suspend fun syncCurrentUserProfile(): Result<Unit> {
-        val uid = auth.currentUser?.uid
+        val user = auth.currentUser
             ?: return Result.failure(IllegalStateException("Pengguna belum masuk."))
+        val uid = user.uid
         val path = "users/$uid"
         return try {
-            val user = auth.currentUser!!
             val docRef = db.collection("users").document(uid)
             val snap = docRef.get().await()
             val safeName = (user.displayName ?: user.email?.substringBefore('@') ?: "Creator")

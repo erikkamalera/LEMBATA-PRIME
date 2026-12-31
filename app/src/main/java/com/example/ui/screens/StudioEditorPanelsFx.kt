@@ -193,7 +193,7 @@ internal fun StudioAnimationPanel(
                 }
             }
         }
-        StudioLabeledSlider("Durasi Animasi (${String.format("%.1f", clip.animDurationMs / 1000f)}d)", clip.animDurationMs.toFloat(), 300f..2200f) { v ->
+        StudioLabeledSlider("Durasi Animasi (${String.format(java.util.Locale.US, "%.1f", clip.animDurationMs / 1000f)}d)", clip.animDurationMs.toFloat(), 300f..2200f) { v ->
             onUpdateClip { it.copy(animDurationMs = v.toLong()) }
         }
     }
@@ -249,7 +249,7 @@ internal fun StudioTransitionPanel(
                 }
             }
         }
-        StudioLabeledSlider("Durasi Transisi (${String.format("%.1f", clip.transitionDurationMs / 1000f)}d)", clip.transitionDurationMs.toFloat(), 200f..1500f) { v ->
+        StudioLabeledSlider("Durasi Transisi (${String.format(java.util.Locale.US, "%.1f", clip.transitionDurationMs / 1000f)}d)", clip.transitionDurationMs.toFloat(), 200f..1500f) { v ->
             onUpdateClip { it.copy(transitionDurationMs = v.toLong()) }
         }
     }
@@ -694,6 +694,7 @@ internal fun StudioDraftsDialog(
                 if (drafts.isEmpty()) {
                     Text("Belum ada draf tersimpan. Gunakan tombol Simpan Draf atau Cadangkan .json untuk mengamankan proyek Anda.")
                 } else {
+                    var pendingDeleteDraft by remember { mutableStateOf<StudioDraftSummary?>(null) }
                     LazyColumn(modifier = Modifier.height(240.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(drafts, key = { it.id }) { d ->
                             Surface(
@@ -706,12 +707,28 @@ internal fun StudioDraftsDialog(
                                         Text(d.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text("${d.clipCount} klip • ${formatStudioTimecode(d.durationMs)}", color = PanelMuted, fontSize = 11.sp)
                                     }
-                                    IconButton(onClick = { onDelete(d.id) }) {
+                                    IconButton(onClick = { pendingDeleteDraft = d }) {
                                         Icon(Icons.Default.Delete, contentDescription = "Hapus draft", tint = Color(0xFFFF595E))
                                     }
                                 }
                             }
                         }
+                    }
+                    val draftToDelete = pendingDeleteDraft
+                    if (draftToDelete != null) {
+                        AlertDialog(
+                            onDismissRequest = { pendingDeleteDraft = null },
+                            title = { Text("Hapus draf?") },
+                            text = { Text("Draf \"${draftToDelete.title}\" akan dihapus permanen.") },
+                            confirmButton = {
+                                TextButton(onClick = { pendingDeleteDraft = null; onDelete(draftToDelete.id) }) {
+                                    Text("Hapus", color = Color(0xFFFF595E), fontWeight = FontWeight.Bold)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { pendingDeleteDraft = null }) { Text("Batal") }
+                            }
+                        )
                     }
                 }
             }
@@ -817,7 +834,7 @@ internal fun StudioExportSettingsDialog(
                             fontSize = 10.sp
                         )
                         Text(
-                            "Estimasi Ukuran: ~${String.format("%.1f", estMb)} MB (${project.resolution.shortLabel} ${project.fps}fps)",
+                            "Estimasi Ukuran: ~${String.format(java.util.Locale.US, "%.1f", estMb)} MB (${project.resolution.shortLabel} ${project.fps}fps)",
                             color = PanelAccent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
@@ -1011,8 +1028,9 @@ internal fun StudioVoiceoverRecorderDialog(
                     color = if (isRecording) Color(0xFFFF595E) else Color.White
                 )
                 Text(formatStudioTimecode(elapsedMs), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = PanelAccent)
-                if (errorMsg != null) {
-                    Text(errorMsg!!, color = Color(0xFFFF6B6B), fontSize = 11.sp)
+                val errText = errorMsg
+                if (errText != null) {
+                    Text(errText, color = Color(0xFFFF6B6B), fontSize = 11.sp)
                 }
                 if (!hasPermission) {
                     Button(onClick = { permLauncher.launch(Manifest.permission.RECORD_AUDIO) }) {
@@ -1116,7 +1134,7 @@ internal fun StudioDevicePerformanceDialog(
                 DeviceSpecRow("Arsitektur ABI", "${report.primaryAbi}${if (report.isArm64) " (64-bit)" else " (32-bit)"}")
                 DeviceSpecRow("RAM Total / Bebas", "${report.ramGbLabel} / ${report.freeRamGbLabel}${if (report.isLowRamDevice) " • Go" else ""}")
                 DeviceSpecRow("CPU Core", "${report.cpuCores} core")
-                DeviceSpecRow("Baterai & Suhu", "${report.batteryPercent}% • ${String.format("%.1f", report.batteryTempC)}°C (${report.thermalLevel.label})")
+                DeviceSpecRow("Baterai & Suhu", "${report.batteryPercent}% • ${String.format(java.util.Locale.US, "%.1f", report.batteryTempC)}°C (${report.thermalLevel.label})")
                 DeviceSpecRow("Hemat Daya", if (report.isPowerSaveMode) "Aktif" else "Nonaktif")
                 DeviceSpecRow("Pratinjau Adaptif", "${report.maxPreviewLongEdge}px • FX Berat: ${if (report.enableHeavyRealtimeFx) "Aktif" else "Hemat"}")
                 DeviceSpecRow("Segmen Nada Audio", "${report.pitchAnalysisChunkSeconds} dtk/segmen • Maks ${report.recommendedAudioMaxSeconds} dtk")

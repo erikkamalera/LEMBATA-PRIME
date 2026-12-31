@@ -31,16 +31,24 @@ object FormatUtils {
         }
     }
 
+    private val idLocale: Locale = Locale.forLanguageTag("id-ID")
+
     fun formatDate(epochMillis: Long): String {
         if (epochMillis <= 0L) return "-"
-        val fmt = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+        val fmt = SimpleDateFormat("dd MMM yyyy", idLocale)
         return fmt.format(Date(epochMillis))
     }
 
     fun formatDateTime(epochMillis: Long): String {
         if (epochMillis <= 0L) return "-"
-        val fmt = SimpleDateFormat("dd MMM yyyy • HH:mm", Locale.getDefault())
+        val fmt = SimpleDateFormat("dd MMM yyyy • HH:mm", idLocale)
         return fmt.format(Date(epochMillis))
+    }
+
+    fun formatSpeed(speed: Float): String {
+        val rounded = (kotlin.math.round(speed * 20f) / 20f).coerceIn(0.25f, 4.0f)
+        val formatted = String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+        return "${formatted}x"
     }
 
     fun greetingForHour(isIndonesian: Boolean): String {

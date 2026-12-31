@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +55,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +105,8 @@ internal fun AiMusicLibraryHub(
 ) {
     BackHandler(onBack = onBack)
 
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("SEMUA") } // SEMUA, SETLIST, PROYEK
 
@@ -175,6 +180,7 @@ internal fun AiMusicLibraryHub(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -301,7 +307,7 @@ internal fun AiMusicLibraryHub(
                                         color = MoisesPalette.Bass
                                     )
                                     if (hasStems) {
-                                        SmallMetaChip(text = "4 Jalur Siap", color = MoisesPalette.Other)
+                                        SmallMetaChip(text = "Vokal & Musik Siap", color = MoisesPalette.Other)
                                     }
                                     if (activeDurationMs > 0L) {
                                         SmallMetaChip(text = formatStudioTimecode(activeDurationMs), color = MoisesPalette.Muted)
@@ -602,7 +608,7 @@ internal fun AiMusicLibraryHub(
                                         val ext = item.displayName.substringAfterLast('.', "AUDIO").uppercase().take(4)
                                         SmallMetaChip(ext, MoisesPalette.Muted)
                                         if (isActive) {
-                                            SmallMetaChip(if (hasStems) "4 Jalur" else "Aktif", MoisesPalette.Master)
+                                            SmallMetaChip(if (hasStems) "Vokal & Musik" else "Aktif", MoisesPalette.Master)
                                         }
                                     }
                                 }
@@ -636,7 +642,7 @@ internal fun AiMusicLibraryHub(
                 label = "Lagu",
                 selected = true,
                 accent = MoisesPalette.Master,
-                onClick = {}
+                onClick = { scope.launch { listState.animateScrollToItem(0) } }
             )
             LibraryBottomTab(
                 icon = Icons.Default.Tune,

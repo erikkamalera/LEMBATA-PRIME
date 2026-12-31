@@ -606,4 +606,232 @@ class UpgradedFeaturesVerificationTest {
         assertEquals(4000, sameF)
         assertEquals(pcm.size, same.size)
     }
+
+    @Test
+    fun `dual stem separator isolates centered vocal from wide music and locks sub bass`() {
+        val sr = STUDIO_SAMPLE_RATE
+        val frames = sr // 1 second
+        val stereo = ShortArray(frames * 2)
+        for (i in 0 until frames) {
+            val t = i.toDouble() / sr
+            // Centered vocal-band tone (1000 Hz, equal L and R)
+            val vocal = sin(2.0 * PI * 1000.0 * t) * 0.42
+            // Wide anti-phase stereo music tone (600 Hz, inverted R)
+            val music = sin(2.0 * PI * 600.0 * t) * 0.35
+            // Centered sub-bass kick/bass (80 Hz, equal L and R — must remain in Music!)
+            val subBass = sin(2.0 * PI * 80.0 * t) * 0.30
+            stereo[i * 2] = ((vocal + music + subBass) * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+            stereo[i * 2 + 1] = ((vocal - music + subBass) * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+        }
+
+        val out = com.example.media.VocalSeparatorEngine.separateDualStemPcm(
+            src = stereo,
+            requestedFrames = frames,
+            sampleRate = sr,
+            isStereoSource = true,
+            mode = com.example.media.SeparationMode.STUDIO_BALANCED,
+            isolationStrength = 0.90f,
+            percussionSuppress = 0.40f,
+            vocalCleaner = 0f,
+            vocalDeReverb = 0f,
+            vocalEnhance = 0f
+        )
+
+        assertEquals(frames * 2, out.vocalPcm.size)
+        assertEquals(frames * 2, out.musicPcm.size)
+        assertEquals(64, out.vocalWaveform.size)
+        assertEquals(64, out.musicWaveform.size)
+
+        // Check mid-segment energy via correlation with the 1000 Hz vocal, 600 Hz music, and 80 Hz sub-bass
+        val start = sr / 4
+        val end = (sr * 3) / 4
+        var vocInVoc = 0.0; var vocInMus = 0.0
+        var sideInVoc = 0.0; var sideInMus = 0.0
+        var bassInVoc = 0.0; var bassInMus = 0.0
+        var reconErrSq = 0.0; var origSq = 0.0
+        for (i in start until end) {
+            val t = i.toDouble() / sr
+            val refVoc = sin(2.0 * PI * 1000.0 * t)
+            val refMus = sin(2.0 * PI * 600.0 * t)
+            val refBass = sin(2.0 * PI * 80.0 * t)
+
+            val vL = out.vocalPcm[i * 2] / 32768.0
+            val vR = out.vocalPcm[i * 2 + 1] / 32768.0
+            val mL = out.musicPcm[i * 2] / 32768.0
+            val mR = out.musicPcm[i * 2 + 1] / 32768.0
+            val oL = stereo[i * 2] / 32768.0
+
+            val vMid = 0.5 * (vL + vR)
+            val vSide = 0.5 * (vL - vR)
+            val mMid = 0.5 * (mL + mR)
+            val mSide = 0.5 * (mL - mR)
+
+            vocInVoc += vMid * refVoc
+            vocInMus += mMid * refVoc
+            sideInVoc += vSide * refMus
+            sideInMus += mSide * refMus
+            bassInVoc += vMid * refBass
+            bassInMus += mMid * refBass
+
+            val diff = oL - (vL + mL)
+            reconErrSq += diff * diff
+            origSq += oL * oL
+        }
+
+        assertTrue("Centered 1 kHz vocal should dominate Vocal stem ($vocInVoc vs $vocInMus)", abs(vocInVoc) > abs(vocInMus) * 4.0)
+        assertTrue("Wide stereo 600 Hz music should stay in Music stem ($sideInMus vs $sideInVoc)", abs(sideInMus) > abs(sideInVoc) * 10.0)
+        assertTrue("Sub-bass 80 Hz must stay locked in Music stem ($bassInMus vs $bassInVoc)", abs(bassInMus) > abs(bassInVoc) * 10.0)
+        val relErr = reconErrSq / origSq.coerceAtLeast(1e-9)
+        assertTrue("Vocal + Music should reconstruct original closely, relErr=$relErr", relErr < 0.02)
+
+        // Edge case: zero frames and oversized requestedFrames never crash
+        val emptyOut = com.example.media.VocalSeparatorEngine.separateDualStemPcm(ShortArray(0), 100, sr, true)
+        assertEquals(0, emptyOut.vocalPcm.size)
+        val clampedOut = com.example.media.VocalSeparatorEngine.separateDualStemPcm(ShortArray(64), 9999, sr, false)
+        assertEquals(64, clampedOut.vocalPcm.size)
+    }
+
+    @Test
+    fun `dual separation result routes vocal and music stems cleanly`() {
+        val v = shortArrayOf(1, 2)
+        val m = shortArrayOf(3, 4)
+        val o = shortArrayOf(5, 6)
+        val res = com.example.media.SeparationResult(
+            sourceTitle = "Lagu Uji",
+            sourceUri = "content://test/uji.mp3",
+            durationMs = 1000L,
+            mode = com.example.media.SeparationMode.KARAOKE_PRO,
+            isStereoSource = true,
+            originalPcm = o,
+            vocalPcm = v,
+            instrumentalPcm = m,
+            totalFrames = 1,
+            vocalWaveform = floatArrayOf(0.5f),
+            instrumentalWaveform = floatArrayOf(0.5f)
+        )
+        assertEquals(v, res.pcmFor("vocals"))
+        assertEquals(v, res.pcmFor("Vokal"))
+        assertEquals(m, res.pcmFor("music"))
+        assertEquals(m, res.pcmFor("Musik"))
+        assertEquals(o, res.pcmFor("orig"))
+    }
+
+    @Test
+    fun `capcut motion math interpolates keyframes and applies per-seam transitions`() {
+        val kfs = listOf(
+            com.example.ui.screens.videoeditor.ClipKeyframe(timeFraction = 0f, zoom = 1.0f, rotationDeg = 0f, opacity = 1.0f),
+            com.example.ui.screens.videoeditor.ClipKeyframe(timeFraction = 1f, zoom = 2.0f, rotationDeg = 20f, opacity = 0.5f)
+        )
+        val mid = com.example.ui.screens.videoeditor.CapCutMotionMath.interpolateKeyframes(kfs, 0.5f)
+        assertNotNull(mid)
+        assertEquals(1.5f, mid!!.zoom, 0.01f)
+        assertEquals(10f, mid.rotationDeg, 0.1f)
+        assertEquals(0.75f, mid.opacity, 0.01f)
+
+        val (afterAdd, added) = com.example.ui.screens.videoeditor.CapCutMotionMath.toggleKeyframe(
+            kfs, 0.5f, zoom = 1.4f, rotationDeg = 5f, opacity = 0.9f, panX = 0.1f, panY = -0.1f
+        )
+        assertTrue(added)
+        assertEquals(3, afterAdd.size)
+
+        val (afterRemove, removedAdded) = com.example.ui.screens.videoeditor.CapCutMotionMath.toggleKeyframe(
+            afterAdd, 0.52f, zoom = 1.4f, rotationDeg = 5f, opacity = 0.9f, panX = 0f, panY = 0f
+        )
+        assertTrue(!removedAdded)
+        assertEquals(2, afterRemove.size)
+
+        val clips = listOf(
+            com.example.ui.screens.videoeditor.VideoStudioClip(id = "c1", uri = "content://1", name = "A"),
+            com.example.ui.screens.videoeditor.VideoStudioClip(id = "c2", uri = "content://2", name = "B"),
+            com.example.ui.screens.videoeditor.VideoStudioClip(id = "c3", uri = "content://3", name = "C")
+        )
+        val single = com.example.ui.screens.videoeditor.CapCutMotionMath.applyTransition(clips, 0, "Crossfade", 800L, applyAll = false)
+        assertEquals("Crossfade", single[0].transitionOut)
+        assertEquals(800L, single[0].transitionOutDurationMs)
+        assertEquals("Cut", single[1].transitionOut)
+
+        val all = com.example.ui.screens.videoeditor.CapCutMotionMath.applyTransition(clips, 0, "Flash White", 400L, applyAll = true)
+        assertEquals("Flash White", all[0].transitionOut)
+        assertEquals("Flash White", all[1].transitionOut)
+        assertEquals("Cut", all[2].transitionOut) // last clip has no outgoing seam
+
+        val curveMid = com.example.ui.screens.videoeditor.CapCutMotionMath.sampleSpeedCurve(
+            com.example.ui.screens.videoeditor.SpeedCurvePreset.HERO, 0.5f
+        )
+        assertEquals(0.35f, curveMid, 0.01f)
+    }
+
+    @Test
+    fun `studio project store renames and duplicates drafts cleanly`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val draft = com.example.media.StudioProjectState(id = "draft_test_capcut", title = "Awal")
+        assertTrue(com.example.media.StudioEditorProjectStore.saveDraft(context, draft))
+
+        assertTrue(com.example.media.StudioEditorProjectStore.renameDraft(context, draft.id, "Proyek CapCut"))
+        val renamed = com.example.media.StudioEditorProjectStore.loadDraft(context, draft.id)
+        assertNotNull(renamed)
+        assertEquals("Proyek CapCut", renamed!!.title)
+
+        val copy = com.example.media.StudioEditorProjectStore.duplicateDraft(context, draft.id)
+        assertNotNull(copy)
+        assertTrue(copy!!.title.contains("Salinan"))
+        assertTrue(copy.id != draft.id)
+
+        // Cleanup
+        com.example.media.StudioEditorProjectStore.deleteDraft(context, draft.id)
+        com.example.media.StudioEditorProjectStore.deleteDraft(context, copy.id)
+    }
+
+    @Test
+    fun `youtube webview support parses all link formats and builds direct embed url`() {
+        assertEquals("dQw4w9WgXcQ", com.example.ui.screens.sanitizeYouTubeVideoId("dQw4w9WgXcQ"))
+        assertEquals(
+            "dQw4w9WgXcQ",
+            com.example.ui.screens.sanitizeYouTubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            com.example.ui.screens.sanitizeYouTubeVideoId("https://youtu.be/dQw4w9WgXcQ?si=abc")
+        )
+        assertEquals(
+            "abc123XYZ09",
+            com.example.ui.screens.extractYouTubeVideoId("https://m.youtube.com/shorts/abc123XYZ09")
+        )
+        assertEquals(
+            "live999AAAA",
+            com.example.ui.screens.extractYouTubeVideoId("https://www.youtube.com/live/live999AAAA")
+        )
+
+        val embedUrl = com.example.ui.screens.buildYouTubeDirectEmbedUrl("https://youtu.be/dQw4w9WgXcQ")
+        assertTrue(embedUrl.startsWith("https://www.youtube.com/embed/dQw4w9WgXcQ?"))
+        assertTrue(embedUrl.contains("playsinline=1"))
+        assertTrue(embedUrl.contains("enablejsapi=1"))
+        assertTrue(!embedUrl.contains("youtube-nocookie.com"))
+    }
+
+    @Test
+    fun `youtube video fix script filters problematic codecs and installs blank video monitor`() {
+        val h264Script = com.example.ui.screens.buildYouTubeVideoFixScript(forceH264 = true, isEmbedPage = true)
+        assertTrue(h264Script.contains("av01"))
+        assertTrue(h264Script.contains("vp9"))
+        assertTrue(h264Script.contains("canPlayType"))
+        assertTrue(h264Script.contains("MediaSource.isTypeSupported"))
+        assertTrue(h264Script.contains("YT_VIDEO_BLANK"))
+        assertTrue(h264Script.contains("window.lpSeekBy"))
+        assertTrue(h264Script.contains("playsinline"))
+
+        val autoScript = com.example.ui.screens.buildYouTubeVideoFixScript(forceH264 = false, isEmbedPage = false)
+        assertTrue(autoScript.contains("/av01|av1/i"))
+        assertTrue(!autoScript.contains("vp09|vp9"))
+        assertTrue(autoScript.contains("YT_VIDEO_OK"))
+    }
+
+    @Test
+    fun `formatSpeed rounds raw slider floats cleanly with US decimal format`() {
+        assertEquals("1x", com.example.core.util.FormatUtils.formatSpeed(1.0f))
+        assertEquals("1.25x", com.example.core.util.FormatUtils.formatSpeed(1.234829f))
+        assertEquals("1.5x", com.example.core.util.FormatUtils.formatSpeed(1.49f))
+        assertEquals("0.25x", com.example.core.util.FormatUtils.formatSpeed(0.1f))
+        assertEquals("4x", com.example.core.util.FormatUtils.formatSpeed(5.0f))
+    }
 }

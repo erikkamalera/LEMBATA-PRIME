@@ -62,7 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.example.media.ChordEvent
 import com.example.media.LyricLine
 import com.example.media.MusicTheoryUtil
-import com.example.media.QuadStemChannelMix
+import com.example.media.DualStemChannelMix
 import com.example.media.SetlistItem
 import com.example.media.SongSection
 import com.example.media.formatStudioTimecode
@@ -79,16 +79,14 @@ fun AiMusicLiveModeScreen(
     semitoneShift: Int,
     speedPercent: Int,
     hasStems: Boolean,
-    vocalsMix: QuadStemChannelMix,
-    drumsMix: QuadStemChannelMix,
-    bassMix: QuadStemChannelMix,
-    otherMix: QuadStemChannelMix,
+    vocalMix: DualStemChannelMix,
+    musicMix: DualStemChannelMix,
     isPlaying: Boolean,
     metronomeRunning: Boolean,
     setlist: List<SetlistItem>,
     onTogglePlay: () -> Unit,
     onToggleMetronome: () -> Unit,
-    onUpdateStemMix: (QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix) -> Unit,
+    onUpdateStemMix: (DualStemChannelMix, DualStemChannelMix) -> Unit,
     onSelectSetlistItem: (SetlistItem) -> Unit,
     onBack: () -> Unit,
     beatsPerBar: Int = 4,
@@ -219,7 +217,7 @@ fun AiMusicLiveModeScreen(
                         LiveTransportPanel(bpm, keyLabel, semitoneShift, speedPercent, isPlaying, metronomeRunning, onTogglePlay, onToggleMetronome, onShiftSemitone)
                     }
                     Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        LiveStemMixerPanel(hasStems, vocalsMix, drumsMix, bassMix, otherMix, onUpdateStemMix)
+                        LiveStemMixerPanel(hasStems, vocalMix, musicMix, onUpdateStemMix)
                         LiveSetlistPanel(setlist, currentSetIdx) { idx, item ->
                             currentSetIdx = idx
                             onSelectSetlistItem(item)
@@ -230,7 +228,7 @@ fun AiMusicLiveModeScreen(
                 Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     LiveTeleprompterPanel(chords, lyrics, sections, semitoneShift, currentPosMs, onJumpSection)
                     LiveTransportPanel(bpm, keyLabel, semitoneShift, speedPercent, isPlaying, metronomeRunning, onTogglePlay, onToggleMetronome, onShiftSemitone)
-                    LiveStemMixerPanel(hasStems, vocalsMix, drumsMix, bassMix, otherMix, onUpdateStemMix)
+                    LiveStemMixerPanel(hasStems, vocalMix, musicMix, onUpdateStemMix)
                     LiveSetlistPanel(setlist, currentSetIdx) { idx, item ->
                         currentSetIdx = idx
                         onSelectSetlistItem(item)
@@ -428,11 +426,9 @@ private fun LiveTransportPanel(
 @Composable
 private fun LiveStemMixerPanel(
     hasStems: Boolean,
-    vocalsMix: QuadStemChannelMix,
-    drumsMix: QuadStemChannelMix,
-    bassMix: QuadStemChannelMix,
-    otherMix: QuadStemChannelMix,
-    onUpdateStemMix: (QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix) -> Unit
+    vocalMix: DualStemChannelMix,
+    musicMix: DualStemChannelMix,
+    onUpdateStemMix: (DualStemChannelMix, DualStemChannelMix) -> Unit
 ) {
     Surface(
         color = MoisesPalette.Surface,
@@ -440,44 +436,41 @@ private fun LiveStemMixerPanel(
         modifier = Modifier.fillMaxWidth().border(1.dp, MoisesPalette.Hairline, RoundedCornerShape(18.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StudioSectionHeader("Pengatur Jalur Panggung", subtitle = "Layar tetap menyala otomatis selama tampil", accent = MoisesPalette.Master)
+            StudioSectionHeader("Pengatur Vokal & Musik", subtitle = "Layar tetap menyala otomatis selama tampil", accent = MoisesPalette.Master)
             if (!hasStems) {
-                Text("Pisahkan jalur instrumen di tab Campur terlebih dahulu untuk mengatur volume secara langsung.", color = MoisesPalette.Muted, fontSize = 12.sp)
+                Text("Pisahkan Vokal & Musik di tab Campur terlebih dahulu untuk mengatur volume secara langsung.", color = MoisesPalette.Muted, fontSize = 12.sp)
             } else {
-                // Quick 1-Tap Stage Mix Presets
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StudioPillButton("Semua", false, MoisesPalette.Master) {
+                    StudioPillButton("Vokal + Musik", !vocalMix.muted && !musicMix.muted && !vocalMix.solo && !musicMix.solo, MoisesPalette.Master) {
                         onUpdateStemMix(
-                            vocalsMix.copy(gain = 1f, muted = false, solo = false),
-                            drumsMix.copy(gain = 1f, muted = false, solo = false),
-                            bassMix.copy(gain = 1f, muted = false, solo = false),
-                            otherMix.copy(gain = 1f, muted = false, solo = false)
+                            vocalMix.copy(gain = 1f, muted = false, solo = false),
+                            musicMix.copy(gain = 1f, muted = false, solo = false)
                         )
                     }
-                    StudioPillButton("Karaoke", vocalsMix.muted, MoisesPalette.Vocals) {
-                        onUpdateStemMix(vocalsMix.copy(muted = true, solo = false), drumsMix.copy(muted = false), bassMix.copy(muted = false), otherMix.copy(muted = false))
+                    StudioPillButton("Karaoke", vocalMix.muted && !musicMix.muted, MoisesPalette.Master) {
+                        onUpdateStemMix(
+                            vocalMix.copy(gain = 0f, muted = true, solo = false),
+                            musicMix.copy(gain = 1f, muted = false, solo = false)
+                        )
                     }
-                    StudioPillButton("Vokal Saja", vocalsMix.solo, MoisesPalette.Vocals) {
-                        onUpdateStemMix(vocalsMix.copy(muted = false, solo = true), drumsMix.copy(solo = false), bassMix.copy(solo = false), otherMix.copy(solo = false))
-                    }
-                    StudioPillButton("Tanpa Drum", drumsMix.muted, MoisesPalette.Drums) {
-                        onUpdateStemMix(vocalsMix.copy(muted = false), drumsMix.copy(muted = true, solo = false), bassMix.copy(muted = false), otherMix.copy(muted = false))
-                    }
-                    StudioPillButton("Tanpa Bass", bassMix.muted, MoisesPalette.Bass) {
-                        onUpdateStemMix(vocalsMix.copy(muted = false), drumsMix.copy(muted = false), bassMix.copy(muted = true, solo = false), otherMix.copy(muted = false))
+                    StudioPillButton("Vokal Saja", vocalMix.solo || (musicMix.muted && !vocalMix.muted), MoisesPalette.Vocals) {
+                        onUpdateStemMix(
+                            vocalMix.copy(gain = 1f, muted = false, solo = true),
+                            musicMix.copy(gain = 0f, muted = true, solo = false)
+                        )
                     }
                 }
-                StudioLabeledSlider("Vokal", "${(vocalsMix.gain * 100).toInt()}%", vocalsMix.gain, 0f..1.4f, MoisesPalette.Vocals,
-                    { onUpdateStemMix(vocalsMix.copy(gain = it), drumsMix, bassMix, otherMix) })
-                StudioLabeledSlider("Drum", "${(drumsMix.gain * 100).toInt()}%", drumsMix.gain, 0f..1.4f, MoisesPalette.Drums,
-                    { onUpdateStemMix(vocalsMix, drumsMix.copy(gain = it), bassMix, otherMix) })
-                StudioLabeledSlider("Bass", "${(bassMix.gain * 100).toInt()}%", bassMix.gain, 0f..1.4f, MoisesPalette.Bass,
-                    { onUpdateStemMix(vocalsMix, drumsMix, bassMix.copy(gain = it), otherMix) })
-                StudioLabeledSlider("Instrumen Lain", "${(otherMix.gain * 100).toInt()}%", otherMix.gain, 0f..1.4f, MoisesPalette.Other,
-                    { onUpdateStemMix(vocalsMix, drumsMix, bassMix, otherMix.copy(gain = it)) })
+                StudioLabeledSlider(
+                    "Vokal", "${(vocalMix.gain * 100).toInt()}%", vocalMix.gain, 0f..1.4f, MoisesPalette.Vocals,
+                    { onUpdateStemMix(vocalMix.copy(gain = it, muted = it <= 0.001f), musicMix) }
+                )
+                StudioLabeledSlider(
+                    "Musik", "${(musicMix.gain * 100).toInt()}%", musicMix.gain, 0f..1.4f, MoisesPalette.Master,
+                    { onUpdateStemMix(vocalMix, musicMix.copy(gain = it, muted = it <= 0.001f)) }
+                )
             }
         }
     }

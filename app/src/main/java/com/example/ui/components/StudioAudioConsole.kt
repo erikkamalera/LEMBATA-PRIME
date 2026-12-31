@@ -405,7 +405,7 @@ fun StudioAudioConsole(
 
         // Subtle Footer Readout
         Text(
-            text = "$title • $subtitle • SPD ${String.format("%.2f", speed)}x • PITCH ${String.format("%.2f", pitch)}",
+            text = "$title • $subtitle • SPD ${String.format(java.util.Locale.US, "%.2f", speed)}x • PITCH ${String.format(java.util.Locale.US, "%.2f", pitch)}",
             fontSize = 9.5.sp,
             color = Color(0xFFA79EB3),
             maxLines = 1,

@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -213,12 +216,23 @@ fun MusicLibraryScreen(
         )
 
         if (showSearch) {
+            val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
                 placeholder = { Text("Cari lagu, artis, atau album...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.goldAccent) },
+                trailingIcon = if (search.isNotBlank()) {
+                    {
+                        IconButton(onClick = { search = "" }, modifier = Modifier.testTag("music_search_clear")) {
+                            Icon(Icons.Default.Close, contentDescription = "Hapus pencarian")
+                        }
+                    }
+                } else null,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("music_search_input"),
                 shape = RoundedCornerShape(14.dp)
             )
         }
@@ -304,12 +318,24 @@ fun MusicLibraryScreen(
             }
             else -> {
                 if (activeTracks.isEmpty()) {
+                    val emptyTitle = when {
+                        search.isNotBlank() -> "Lagu tidak ditemukan"
+                        selectedTab == "Favorit" -> "Belum ada lagu favorit"
+                        selectedTab == "Terbaru" -> "Belum ada riwayat putar"
+                        selectedTab == "Populer" -> "Belum ada lagu populer"
+                        else -> "Belum ada musik lokal"
+                    }
+                    val emptyDesc = when {
+                        search.isNotBlank() -> "Tidak ada lagu yang cocok dengan \"$search\"."
+                        selectedTab == "Favorit" -> "Ketuk ikon hati pada lagu untuk menyimpannya di sini."
+                        else -> "Mendukung MP3, AAC, M4A, FLAC, WAV, OGG, OPUS, dan lainnya sesuai decoder perangkat."
+                    }
                     LuxuryEmptyState(
-                        Icons.Default.MusicNote,
-                        "Belum ada musik lokal",
-                        "Mendukung MP3, AAC, M4A, FLAC, WAV, OGG, OPUS, dan lainnya sesuai decoder perangkat.",
-                        "Pindai Musik",
-                        onScanNow
+                        if (search.isNotBlank()) Icons.Default.Search else Icons.Default.MusicNote,
+                        emptyTitle,
+                        emptyDesc,
+                        if (search.isNotBlank()) "Hapus Pencarian" else "Pindai Musik",
+                        if (search.isNotBlank()) ({ search = "" }) else onScanNow
                     )
                 } else {
                     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

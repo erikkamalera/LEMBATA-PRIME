@@ -129,7 +129,9 @@ object MediaEditorEngine {
             }
             val uri = context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("Gagal membuat file audio di MediaStore.")
-            val os = BufferedOutputStream(context.contentResolver.openOutputStream(uri)!!, 32 * 1024)
+            val rawOut = context.contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Gagal membuka stream output audio di MediaStore.")
+            val os = BufferedOutputStream(rawOut, 32 * 1024)
             return os to OutputTarget(File(""), uri)
         } else {
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "LEMBATA_EDIT")
@@ -349,18 +351,19 @@ object MediaEditorEngine {
                     val aMime = aFmt?.getString(MediaFormat.KEY_MIME)
 
                     if (clipIdx == 0) {
-                        muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                        val localMuxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                        muxer = localMuxer
                         val orient = readVideoOrientationHint(context, uri)
-                        if (orient != 0) muxer!!.setOrientationHint(orient)
-                        dstVideoTrack = muxer!!.addTrack(vFmt)
+                        if (orient != 0) localMuxer.setOrientationHint(orient)
+                        dstVideoTrack = localMuxer.addTrack(vFmt)
                         baseVideoMime = vMime
                         baseWidth = vW
                         baseHeight = vH
                         if (aFmt != null) {
-                            dstAudioTrack = muxer!!.addTrack(aFmt)
+                            dstAudioTrack = localMuxer.addTrack(aFmt)
                             baseAudioMime = aMime
                         }
-                        muxer!!.start()
+                        localMuxer.start()
                         muxerStarted = true
                     } else {
                         if (vMime != baseVideoMime || (baseWidth > 0 && vW > 0 && (vW != baseWidth || vH != baseHeight))) {
@@ -405,7 +408,8 @@ object MediaEditorEngine {
                         } else {
                             0
                         }
-                        muxer!!.writeSampleData(dst, buffer, info)
+                        val activeMuxer = muxer ?: throw IllegalStateException("Muxer video belum siap.")
+                        activeMuxer.writeSampleData(dst, buffer, info)
                         extractor.advance()
                     }
                     // Add 1 frame (~33ms) cushion to guarantee strictly monotonic timestamps
@@ -518,18 +522,19 @@ object MediaEditorEngine {
                     val aMime = aFmt?.getString(MediaFormat.KEY_MIME)
 
                     if (clipIdx == 0) {
-                        muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                        val localMuxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                        muxer = localMuxer
                         val orient = readVideoOrientationHint(context, uri)
-                        if (orient != 0) muxer!!.setOrientationHint(orient)
-                        dstVideoTrack = muxer!!.addTrack(vFmt)
+                        if (orient != 0) localMuxer.setOrientationHint(orient)
+                        dstVideoTrack = localMuxer.addTrack(vFmt)
                         baseVideoMime = vMime
                         baseWidth = vW
                         baseHeight = vH
                         if (!muteAllAudio && aFmt != null) {
-                            dstAudioTrack = muxer!!.addTrack(aFmt)
+                            dstAudioTrack = localMuxer.addTrack(aFmt)
                             baseAudioMime = aMime
                         }
-                        muxer!!.start()
+                        localMuxer.start()
                         muxerStarted = true
                     } else if (vMime != baseVideoMime || (baseWidth > 0 && vW > 0 && (vW != baseWidth || vH != baseHeight))) {
                         throw IllegalStateException(
@@ -578,7 +583,8 @@ object MediaEditorEngine {
                         } else {
                             0
                         }
-                        muxer!!.writeSampleData(dst, buffer, info)
+                        val activeMuxer = muxer ?: throw IllegalStateException("Muxer video belum siap.")
+                        activeMuxer.writeSampleData(dst, buffer, info)
                         extractor.advance()
                     }
                     globalPtsOffsetUs += clipMaxPtsUs + 33_333L
@@ -929,12 +935,13 @@ object MediaEditorEngine {
                     val vW = if (vFmt.containsKey(MediaFormat.KEY_WIDTH)) vFmt.getInteger(MediaFormat.KEY_WIDTH) else 0
                     val vH = if (vFmt.containsKey(MediaFormat.KEY_HEIGHT)) vFmt.getInteger(MediaFormat.KEY_HEIGHT) else 0
                     if (idx == 0) {
-                        muxer = MediaMuxer(destFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                        val localMuxer = MediaMuxer(destFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                        muxer = localMuxer
                         val orient = readVideoOrientationHint(context, uri)
-                        if (orient != 0) muxer!!.setOrientationHint(orient)
-                        dstVideoTrack = muxer!!.addTrack(vFmt)
+                        if (orient != 0) localMuxer.setOrientationHint(orient)
+                        dstVideoTrack = localMuxer.addTrack(vFmt)
                         baseMime = vMime; baseW = vW; baseH = vH
-                        muxer!!.start(); started = true
+                        localMuxer.start(); started = true
                     } else if (vMime != baseMime || (baseW > 0 && vW > 0 && (vW != baseW || vH != baseH))) {
                         throw IllegalStateException("Resolusi '${seg.name}' berbeda; samakan resolusi klip terlebih dahulu.")
                     }
@@ -953,7 +960,8 @@ object MediaEditorEngine {
                         val rel = (pts - firstPts).coerceAtLeast(0L)
                         if (rel > maxPts) maxPts = rel
                         info.set(0, sz, globalPtsOffsetUs + rel, if ((ext.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-                        muxer!!.writeSampleData(dstVideoTrack, buf, info)
+                        val activeMuxer = muxer ?: throw IllegalStateException("Muxer video belum siap.")
+                        activeMuxer.writeSampleData(dstVideoTrack, buf, info)
                         ext.advance()
                     }
                     globalPtsOffsetUs += maxPts + 33_333L

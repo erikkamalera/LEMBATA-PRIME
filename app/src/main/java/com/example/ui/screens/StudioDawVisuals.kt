@@ -221,7 +221,7 @@ fun SpectrumAndPhasePanel(
         ) {
             Text("SPEKTRUM KESEIMBANGAN 5-BAND", color = Color(0xFF00B4D8), fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
             Text(
-                "Korelasi ${String.format("%.2f", corrSafe)} • $corrStatus",
+                "Korelasi ${String.format(java.util.Locale.US, "%.2f", corrSafe)} • $corrStatus",
                 color = corrColor,
                 fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,

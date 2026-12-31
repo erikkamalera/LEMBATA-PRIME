@@ -87,6 +87,35 @@ object StudioEditorProjectStore {
         }.getOrDefault(false)
     }
 
+    suspend fun renameDraft(context: Context, id: String, newTitle: String): Boolean = withContext(Dispatchers.IO) {
+        val cleaned = newTitle.trim().take(48)
+        if (cleaned.isEmpty()) return@withContext false
+        runCatching {
+            val file = File(draftsDir(context), "$id.json")
+            if (!file.exists()) return@runCatching false
+            val state = StudioProjectState.fromJson(file.readText(Charsets.UTF_8)) ?: return@runCatching false
+            val updated = state.copy(title = cleaned, updatedAtMs = System.currentTimeMillis())
+            file.writeText(updated.toJson(), Charsets.UTF_8)
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun duplicateDraft(context: Context, id: String): StudioProjectState? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = File(draftsDir(context), "$id.json")
+            if (!file.exists()) return@runCatching null
+            val state = StudioProjectState.fromJson(file.readText(Charsets.UTF_8)) ?: return@runCatching null
+            val copy = state.copy(
+                id = java.util.UUID.randomUUID().toString(),
+                title = "${state.title.ifBlank { "Draf" }} (Salinan)".take(48),
+                updatedAtMs = System.currentTimeMillis()
+            )
+            val copyFile = File(draftsDir(context), "${copy.id}.json")
+            copyFile.writeText(copy.toJson(), Charsets.UTF_8)
+            copy
+        }.getOrNull()
+    }
+
     private fun recoveryFile(context: Context): File =
         File(context.filesDir, "studio_autosave_recovery.json")
 

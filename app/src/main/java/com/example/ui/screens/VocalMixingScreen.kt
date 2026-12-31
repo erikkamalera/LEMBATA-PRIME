@@ -329,13 +329,14 @@ fun VocalMixingScreen(
             }
             return@Column
         }
-        if (loadError != null) {
+        val errMsg = loadError
+        if (errMsg != null) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(loadError!!, color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                Text(errMsg, color = Color(0xFFFF6B6B), fontSize = 13.sp)
             }
             return@Column
         }
@@ -357,10 +358,10 @@ fun VocalMixingScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    MixMeterCell("VOKAL", "${String.format("%.1f", telemetry.vocalRmsDb)}", "dB", MxGreen, ((telemetry.vocalRmsDb + 48f) / 48f), Modifier.weight(1f))
-                    MixMeterCell("MUSIK", "${String.format("%.1f", telemetry.musicRmsDb)}", "dB", MxPurple, ((telemetry.musicRmsDb + 48f) / 48f), Modifier.weight(1f))
-                    MixMeterCell("KOMPR", "-${String.format("%.1f", telemetry.avgGrDb)}", "dB", MxGold, (telemetry.avgGrDb / 10f), Modifier.weight(1f))
-                    MixMeterCell("PUNCAK", "${String.format("%.1f", telemetry.outputPeakDb)}", "dB", if (telemetry.outputPeakDb > -0.5f) Color(0xFFFF595E) else MxCyan, ((telemetry.outputPeakDb + 36f) / 36f), Modifier.weight(1f))
+                    MixMeterCell("VOKAL", "${String.format(java.util.Locale.US, "%.1f", telemetry.vocalRmsDb)}", "dB", MxGreen, ((telemetry.vocalRmsDb + 48f) / 48f), Modifier.weight(1f))
+                    MixMeterCell("MUSIK", "${String.format(java.util.Locale.US, "%.1f", telemetry.musicRmsDb)}", "dB", MxPurple, ((telemetry.musicRmsDb + 48f) / 48f), Modifier.weight(1f))
+                    MixMeterCell("KOMPR", "-${String.format(java.util.Locale.US, "%.1f", telemetry.avgGrDb)}", "dB", MxGold, (telemetry.avgGrDb / 10f), Modifier.weight(1f))
+                    MixMeterCell("PUNCAK", "${String.format(java.util.Locale.US, "%.1f", telemetry.outputPeakDb)}", "dB", if (telemetry.outputPeakDb > -0.5f) Color(0xFFFF595E) else MxCyan, ((telemetry.outputPeakDb + 36f) / 36f), Modifier.weight(1f))
                 }
             }
 
@@ -574,10 +575,10 @@ fun VocalMixingScreen(
                         filters = eqFilters
                     )
                     StudioLabeledSlider("Potong Dengung Rendah (${fx.hpfHz.roundToInt()} Hz)", fx.hpfHz, 40f..220f) { fx = fx.copy(hpfHz = it) }
-                    StudioLabeledSlider("Isi / Kehangatan 165 Hz (${String.format("%.1f", fx.bodyGainDb)} dB)", fx.bodyGainDb, -4f..5f) { fx = fx.copy(bodyGainDb = it) }
-                    StudioLabeledSlider("Kurangi Keruh 300 Hz (${String.format("%.1f", fx.mudCutDb)} dB)", fx.mudCutDb, -8f..4f) { fx = fx.copy(mudCutDb = it) }
-                    StudioLabeledSlider("Kejelasan 3.2 kHz (${String.format("%.1f", fx.presenceDb)} dB)", fx.presenceDb, -6f..8f) { fx = fx.copy(presenceDb = it) }
-                    StudioLabeledSlider("Kilau Atas 10.5 kHz (${String.format("%.1f", fx.airShelfDb)} dB)", fx.airShelfDb, -4f..8f) { fx = fx.copy(airShelfDb = it) }
+                    StudioLabeledSlider("Isi / Kehangatan 165 Hz (${String.format(java.util.Locale.US, "%.1f", fx.bodyGainDb)} dB)", fx.bodyGainDb, -4f..5f) { fx = fx.copy(bodyGainDb = it) }
+                    StudioLabeledSlider("Kurangi Keruh 300 Hz (${String.format(java.util.Locale.US, "%.1f", fx.mudCutDb)} dB)", fx.mudCutDb, -8f..4f) { fx = fx.copy(mudCutDb = it) }
+                    StudioLabeledSlider("Kejelasan 3.2 kHz (${String.format(java.util.Locale.US, "%.1f", fx.presenceDb)} dB)", fx.presenceDb, -6f..8f) { fx = fx.copy(presenceDb = it) }
+                    StudioLabeledSlider("Kilau Atas 10.5 kHz (${String.format(java.util.Locale.US, "%.1f", fx.airShelfDb)} dB)", fx.airShelfDb, -4f..8f) { fx = fx.copy(airShelfDb = it) }
                     StudioLabeledSlider("Peredam Desis 'S' (${(fx.deEsser * 100).roundToInt()}%)", fx.deEsser, 0f..1f) { fx = fx.copy(deEsser = it) }
                 }
             }

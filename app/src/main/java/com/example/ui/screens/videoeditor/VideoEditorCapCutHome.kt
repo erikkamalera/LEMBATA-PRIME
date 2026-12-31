@@ -22,29 +22,45 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Title
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,9 +108,26 @@ internal fun VideoEditorProjectHubScreen(
     onOpenFullRenderEngine: () -> Unit,
     onLoadDraft: (String) -> Unit,
     onDeleteDraft: (String) -> Unit,
+    onRenameDraft: (id: String, newTitle: String) -> Unit = { _, _ -> },
+    onDuplicateDraft: (String) -> Unit = {},
     onApplyTemplate: (VideoTemplateItem) -> Unit
 ) {
     BackHandler(onBack = onResumeActiveEditor)
+    var draftQuery by remember { mutableStateOf("") }
+    var draftSort by remember { mutableStateOf("TERBARU") } // TERBARU, NAMA, DURASI
+    var renameTarget by remember { mutableStateOf<StudioDraftSummary?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<StudioDraftSummary?>(null) }
+    var menuDraftId by remember { mutableStateOf<String?>(null) }
+    val filteredDrafts = remember(drafts, draftQuery, draftSort) {
+        val q = draftQuery.trim()
+        val matched = if (q.isEmpty()) drafts else drafts.filter { it.title.contains(q, ignoreCase = true) }
+        when (draftSort) {
+            "NAMA" -> matched.sortedBy { it.title.lowercase(Locale.ROOT) }
+            "DURASI" -> matched.sortedByDescending { it.durationMs }
+            else -> matched.sortedByDescending { it.updatedAtMs }
+        }
+    }
 
     val quickTools = listOf(
         HomeQuickTool("Video AI", Icons.Default.AutoAwesome, Color(0xFFD83AFF), VideoStudioSection.AI_VIDEO),
@@ -395,7 +428,64 @@ internal fun VideoEditorProjectHubScreen(
                         }
                     }
                 } else {
-                    drafts.forEach { draft ->
+                    if (drafts.size >= 2) {
+                        val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+                        OutlinedTextField(
+                            value = draftQuery,
+                            onValueChange = { draftQuery = it },
+                            placeholder = { Text("Cari draf...", color = CapCutPalette.Muted, fontSize = 12.sp) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = CapCutPalette.Muted, modifier = Modifier.size(18.dp)) },
+                            trailingIcon = if (draftQuery.isNotBlank()) {
+                                {
+                                    IconButton(
+                                        onClick = { draftQuery = "" },
+                                        modifier = Modifier.testTag("ve_home_draft_search_clear")
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Hapus pencarian draf", tint = CapCutPalette.Muted)
+                                    }
+                                }
+                            } else null,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = CapCutPalette.Accent,
+                                focusedBorderColor = CapCutPalette.Accent,
+                                unfocusedBorderColor = CapCutPalette.Hairline,
+                                focusedContainerColor = CapCutPalette.Surface,
+                                unfocusedContainerColor = CapCutPalette.Surface
+                            ),
+                            modifier = Modifier.fillMaxWidth().testTag("ve_home_draft_search")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("TERBARU" to "Terbaru", "NAMA" to "Nama", "DURASI" to "Durasi").forEach { (key, label) ->
+                                val selected = draftSort == key
+                                Surface(
+                                    onClick = { draftSort = key },
+                                    color = if (selected) CapCutPalette.Accent.copy(alpha = 0.18f) else CapCutPalette.Surface,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .border(0.8.dp, if (selected) CapCutPalette.Accent else CapCutPalette.Hairline, RoundedCornerShape(8.dp))
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) CapCutPalette.Accent else CapCutPalette.Muted,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    filteredDrafts.forEach { draft ->
                         Surface(
                             onClick = { onLoadDraft(draft.id) },
                             color = CapCutPalette.Surface,
@@ -434,16 +524,57 @@ internal fun VideoEditorProjectHubScreen(
                                         fontFamily = FontFamily.Monospace
                                     )
                                 }
-                                IconButton(onClick = { onDeleteDraft(draft.id) }) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Hapus draf",
-                                        tint = Color(0xFFFF5E73),
-                                        modifier = Modifier.size(19.dp)
-                                    )
+                                Box {
+                                    IconButton(onClick = { menuDraftId = draft.id }) {
+                                        Icon(
+                                            Icons.Default.MoreVert,
+                                            contentDescription = "Opsi draf",
+                                            tint = CapCutPalette.Muted,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuDraftId == draft.id,
+                                        onDismissRequest = { menuDraftId = null },
+                                        containerColor = CapCutPalette.TrackBg
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Ubah Nama", color = Color.White) },
+                                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = CapCutPalette.Accent) },
+                                            onClick = {
+                                                menuDraftId = null
+                                                renameTarget = draft
+                                                renameInput = draft.title
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Salin Draf", color = Color.White) },
+                                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, tint = Color(0xFFF5B942)) },
+                                            onClick = {
+                                                menuDraftId = null
+                                                onDuplicateDraft(draft.id)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Hapus", color = CapCutPalette.Danger) },
+                                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = CapCutPalette.Danger) },
+                                            onClick = {
+                                                menuDraftId = null
+                                                deleteTarget = draft
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
+                    }
+                    if (filteredDrafts.isEmpty() && draftQuery.isNotBlank()) {
+                        Text(
+                            text = "Tidak ada draf yang cocok dengan '$draftQuery'.",
+                            color = CapCutPalette.Muted,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                        )
                     }
                 }
             }
@@ -568,6 +699,84 @@ internal fun VideoEditorProjectHubScreen(
                 onClick = onOpenFullRenderEngine
             )
         }
+    }
+
+    val target = renameTarget
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = CapCutPalette.Surface,
+            titleContentColor = Color.White,
+            title = { Text("Ubah Nama Draf", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it.take(40) },
+                    label = { Text("Nama draf", color = CapCutPalette.Muted) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = CapCutPalette.Accent,
+                        focusedBorderColor = CapCutPalette.Accent,
+                        unfocusedBorderColor = CapCutPalette.Hairline
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameInput.trim().isNotEmpty(),
+                    onClick = {
+                        val cleaned = renameInput.trim()
+                        if (cleaned.isNotEmpty()) onRenameDraft(target.id, cleaned)
+                        renameTarget = null
+                    }
+                ) {
+                    Text(
+                        "Simpan",
+                        color = if (renameInput.trim().isNotEmpty()) CapCutPalette.Accent else CapCutPalette.Muted,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) {
+                    Text("Batal", color = CapCutPalette.Muted)
+                }
+            }
+        )
+    }
+
+    val pendingDelete = deleteTarget
+    if (pendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = CapCutPalette.Surface,
+            titleContentColor = Color.White,
+            title = { Text("Hapus Draf?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Draf \"${pendingDelete.title}\" akan dihapus permanen.",
+                    color = CapCutPalette.Muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteTarget = null
+                        onDeleteDraft(pendingDelete.id)
+                    }
+                ) {
+                    Text("Hapus", color = CapCutPalette.Danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Batal", color = CapCutPalette.Muted)
+                }
+            }
+        )
     }
 }
 

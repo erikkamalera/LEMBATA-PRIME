@@ -30,6 +30,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,10 +50,13 @@ import kotlin.math.abs
 @Composable
 internal fun CapCutSpeedQuickPanel(
     clip: VideoStudioClip,
+    speedCurve: SpeedCurvePreset = SpeedCurvePreset.NORMAL,
     onChangeSpeed: (Float) -> Unit,
+    onSelectCurve: (SpeedCurvePreset) -> Unit = {},
     onOpenCurve: () -> Unit = {},
     onDone: () -> Unit
 ) {
+    var curveMode by remember { mutableStateOf(false) }
     val speedPresets = listOf(0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f)
     Column(
         modifier = Modifier
@@ -67,56 +74,80 @@ internal fun CapCutSpeedQuickPanel(
             QuickPanelHeader(
                 icon = Icons.Default.Speed,
                 title = "Kecepatan Klip",
-                badge = "${String.format(Locale.US, "%.2f", clip.speed)}× • ${String.format(Locale.US, "%.1f", clip.activeDurationMs / 1000f)}d",
+                badge = if (curveMode) speedCurve.label else "${String.format(Locale.US, "%.2f", clip.speed)}× • ${String.format(Locale.US, "%.1f", clip.activeDurationMs / 1000f)}d",
                 tint = CapCutPalette.Accent,
                 doneTag = "ve_quick_speed_done",
                 doneDescription = "Selesai atur kecepatan",
                 onDone = onDone
             )
-            Slider(
-                value = clip.speed.coerceIn(0.25f, 4f),
-                onValueChange = { raw ->
-                    val snapped = (raw * 20f).toInt() / 20f
-                    onChangeSpeed(snapped.coerceIn(0.25f, 4f))
-                },
-                valueRange = 0.25f..4.0f,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = CapCutPalette.Accent,
-                    inactiveTrackColor = CapCutPalette.TrackBg
-                )
-            )
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                speedPresets.forEach { preset ->
-                    val selected = abs(clip.speed - preset) < 0.04f
-                    val label = if (preset == preset.toInt().toFloat()) "${preset.toInt()}×" else "${preset}×"
-                    QuickChip(label = label, selected = selected, tint = CapCutPalette.Accent, monospace = true) {
-                        onChangeSpeed(preset)
+                QuickChip(label = "Normal", selected = !curveMode, tint = CapCutPalette.Accent) { curveMode = false }
+                QuickChip(label = "Kurva", selected = curveMode, tint = Color(0xFFF5B942)) { curveMode = true }
+            }
+            if (!curveMode) {
+                Slider(
+                    value = clip.speed.coerceIn(0.25f, 4f),
+                    onValueChange = { raw ->
+                        val snapped = (raw * 20f).toInt() / 20f
+                        onChangeSpeed(snapped.coerceIn(0.25f, 4f))
+                    },
+                    valueRange = 0.25f..4.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = CapCutPalette.Accent,
+                        inactiveTrackColor = CapCutPalette.TrackBg
+                    )
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    speedPresets.forEach { preset ->
+                        val selected = abs(clip.speed - preset) < 0.04f
+                        val label = if (preset == preset.toInt().toFloat()) "${preset.toInt()}×" else "${preset}×"
+                        QuickChip(label = label, selected = selected, tint = CapCutPalette.Accent, monospace = true) {
+                            onChangeSpeed(preset)
+                        }
+                    }
+                    Surface(
+                        color = CapCutPalette.TrackBg,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(0.8.dp, Color(0xFFF5B942).copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenCurve)
+                            .testTag("ve_quick_speed_curve_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Default.ShowChart, contentDescription = null, tint = Color(0xFFF5B942), modifier = Modifier.size(14.dp))
+                            Text("Detail", color = Color(0xFFF5B942), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
-                Surface(
-                    color = CapCutPalette.TrackBg,
-                    shape = RoundedCornerShape(8.dp),
+            } else {
+                CapCutSpeedCurveMiniGraph(curve = speedCurve)
+                Row(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(0.8.dp, Color(0xFFF5B942).copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenCurve)
-                        .testTag("ve_quick_speed_curve_btn")
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(Icons.Default.ShowChart, contentDescription = null, tint = Color(0xFFF5B942), modifier = Modifier.size(14.dp))
-                        Text("Kurva", color = Color(0xFFF5B942), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    SpeedCurvePreset.entries.forEach { preset ->
+                        QuickChip(label = preset.label, selected = speedCurve == preset, tint = Color(0xFFF5B942)) {
+                            onSelectCurve(preset)
+                        }
                     }
                 }
             }
@@ -128,10 +159,11 @@ internal fun CapCutSpeedQuickPanel(
 internal fun CapCutVolumeQuickPanel(
     clip: VideoStudioClip,
     onChangeVolume: (Float) -> Unit,
+    onChangeFade: (fadeInMs: Long, fadeOutMs: Long) -> Unit = { _, _ -> },
     onDone: () -> Unit
 ) {
     val isMuted = clip.volume <= 0.02f
-    val presets = listOf(0f to "Bisu", 0.5f to "50%", 1.0f to "100%")
+    val presets = listOf(0f to "Bisu", 0.5f to "50%", 1.0f to "100%", 1.5f to "150%")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -147,7 +179,7 @@ internal fun CapCutVolumeQuickPanel(
         ) {
             QuickPanelHeader(
                 icon = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                title = "Volume Klip",
+                title = "Volume & Fade",
                 badge = if (isMuted) "Bisu" else "${(clip.volume * 100).toInt()}%",
                 tint = if (isMuted) CapCutPalette.Danger else CapCutPalette.Accent,
                 doneTag = "ve_quick_volume_done",
@@ -155,9 +187,9 @@ internal fun CapCutVolumeQuickPanel(
                 onDone = onDone
             )
             Slider(
-                value = clip.volume.coerceIn(0f, 1f),
-                onValueChange = { onChangeVolume(it.coerceIn(0f, 1f)) },
-                valueRange = 0f..1f,
+                value = clip.volume.coerceIn(0f, 1.5f),
+                onValueChange = { onChangeVolume(it.coerceIn(0f, 1.5f)) },
+                valueRange = 0f..1.5f,
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
                     activeTrackColor = if (isMuted) CapCutPalette.Danger else CapCutPalette.Accent,
@@ -165,15 +197,49 @@ internal fun CapCutVolumeQuickPanel(
                 )
             )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 presets.forEach { (vol, label) ->
-                    val selected = abs(clip.volume - vol) < 0.04f
+                    val selected = abs(clip.volume - vol) < 0.05f
                     val tint = if (vol == 0f) CapCutPalette.Danger else CapCutPalette.Accent
                     QuickChip(label = label, selected = selected, tint = tint) {
                         onChangeVolume(vol)
                     }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Fade In", color = CapCutPalette.Muted, fontSize = 10.sp)
+                        Text("${String.format(Locale.US, "%.1f", clip.audioFadeInMs / 1000f)}d", color = CapCutPalette.Accent, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    }
+                    Slider(
+                        value = clip.audioFadeInMs.toFloat().coerceIn(0f, 3000f),
+                        onValueChange = { onChangeFade(((it / 100f).toInt() * 100L).coerceIn(0L, 3000L), clip.audioFadeOutMs) },
+                        valueRange = 0f..3000f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = CapCutPalette.AudioTrack,
+                            inactiveTrackColor = CapCutPalette.TrackBg
+                        )
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Fade Out", color = CapCutPalette.Muted, fontSize = 10.sp)
+                        Text("${String.format(Locale.US, "%.1f", clip.audioFadeOutMs / 1000f)}d", color = CapCutPalette.Accent, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    }
+                    Slider(
+                        value = clip.audioFadeOutMs.toFloat().coerceIn(0f, 3000f),
+                        onValueChange = { onChangeFade(clip.audioFadeInMs, ((it / 100f).toInt() * 100L).coerceIn(0L, 3000L)) },
+                        valueRange = 0f..3000f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = CapCutPalette.AudioTrack,
+                            inactiveTrackColor = CapCutPalette.TrackBg
+                        )
+                    )
                 }
             }
         }

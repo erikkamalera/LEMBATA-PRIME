@@ -41,6 +41,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -235,12 +238,23 @@ fun VideoLibraryScreen(
             }
         )
         if (showSearch) {
+            val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
                 placeholder = { Text("Cari video...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.goldAccent) },
+                trailingIcon = if (search.isNotBlank()) {
+                    {
+                        IconButton(onClick = { search = "" }, modifier = Modifier.testTag("video_search_clear")) {
+                            Icon(Icons.Default.Close, contentDescription = "Hapus pencarian")
+                        }
+                    }
+                } else null,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("video_search_input"),
                 shape = RoundedCornerShape(14.dp)
             )
         }
@@ -254,12 +268,24 @@ fun VideoLibraryScreen(
         }
 
         if (filtered.isEmpty()) {
+            val emptyTitle = when {
+                search.isNotBlank() -> "Video tidak ditemukan"
+                filter == "LANJUTKAN" -> "Belum ada video dilanjutkan"
+                filter == "FAVORIT" -> "Belum ada video favorit"
+                else -> "Belum ada video lokal"
+            }
+            val emptyDesc = when {
+                search.isNotBlank() -> "Tidak ada video yang cocok dengan \"$search\"."
+                filter == "LANJUTKAN" -> "Tonton video terlebih dahulu agar progresnya tersimpan otomatis."
+                filter == "FAVORIT" -> "Ketuk ikon hati pada video untuk menyimpannya di sini."
+                else -> "Berikan izin media atau pindai perangkat untuk memutar MP4, MKV, WEBM, AVI, MOV, dan lainnya."
+            }
             LuxuryEmptyState(
-                icon = Icons.Default.VideoLibrary,
-                title = "Belum ada video lokal",
-                description = "Berikan izin media atau pindai perangkat untuk memutar MP4, MKV, WEBM, AVI, MOV, dan lainnya.",
-                actionLabel = "Pindai Video",
-                onAction = onScanNow
+                icon = if (search.isNotBlank()) Icons.Default.Search else Icons.Default.VideoLibrary,
+                title = emptyTitle,
+                description = emptyDesc,
+                actionLabel = if (search.isNotBlank()) "Hapus Pencarian" else "Pindai Video",
+                onAction = if (search.isNotBlank()) ({ search = "" }) else onScanNow
             )
         } else if (isGridView) {
             LazyVerticalGrid(
@@ -880,7 +906,8 @@ fun VideoPlayerScreen(
         )
 
         LaunchedEffect(gestureHudText) {
-            if (gestureHudText != null && (gestureHudText!!.startsWith("+") || gestureHudText!!.startsWith("-"))) {
+            val hud = gestureHudText
+            if (hud != null && (hud.startsWith("+") || hud.startsWith("-"))) {
                 delay(700L)
                 gestureHudText = null
             }
@@ -1148,8 +1175,9 @@ fun VideoPlayerScreen(
                             // A-B Loop toggle
                             when {
                                 loopStartMs == null -> {
-                                    loopStartMs = exoPlayer.currentPosition
-                                    gestureHudText = "Loop A: ${FormatUtils.formatDuration(loopStartMs!!)}"
+                                    val startPos = exoPlayer.currentPosition
+                                    loopStartMs = startPos
+                                    gestureHudText = "Loop A: ${FormatUtils.formatDuration(startPos)}"
                                 }
                                 loopEndMs == null -> {
                                     loopEndMs = exoPlayer.currentPosition

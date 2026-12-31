@@ -533,5 +533,5 @@ internal fun formatKaraokeTime(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val min = totalSec / 60L
     val sec = totalSec % 60L
-    return String.format("%02d:%02d", min, sec)
+    return String.format(java.util.Locale.US, "%02d:%02d", min, sec)
 }

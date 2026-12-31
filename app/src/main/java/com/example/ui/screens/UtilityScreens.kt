@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -311,6 +313,7 @@ fun NotificationsScreen(
     onClearAll: () -> Unit
 ) {
     val ext = LocalLembataColors.current
+    var showClearConfirm by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
             title = "Notifikasi",
@@ -319,7 +322,7 @@ fun NotificationsScreen(
             actions = {
                 if (notifications.isNotEmpty()) {
                     IconButton(onClick = onMarkAllRead) { Icon(Icons.Default.DoneAll, contentDescription = "Tandai semua dibaca", tint = ext.goldAccent) }
-                    IconButton(onClick = onClearAll) { Icon(Icons.Default.Delete, contentDescription = "Hapus semua") }
+                    IconButton(onClick = { showClearConfirm = true }) { Icon(Icons.Default.Delete, contentDescription = "Hapus semua") }
                 }
             }
         )
@@ -344,6 +347,21 @@ fun NotificationsScreen(
                 }
             }
         }
+    }
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Hapus semua notifikasi?") },
+            text = { Text("Seluruh riwayat notifikasi di aplikasi akan dibersihkan.") },
+            confirmButton = {
+                TextButton(onClick = { showClearConfirm = false; onClearAll() }) {
+                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) { Text("Batal") }
+            }
+        )
     }
 }
 

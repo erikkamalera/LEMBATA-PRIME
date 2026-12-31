@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,8 +26,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -98,6 +102,7 @@ fun SupportUsScreen(
     onRecordOfflineDownload: (YouTubeVideoUi, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val ext = LocalLembataColors.current
     var downloadDialogVideo by remember { mutableStateOf<YouTubeVideoUi?>(null) }
 
@@ -107,6 +112,10 @@ fun SupportUsScreen(
 
     LaunchedEffect(Unit) {
         onInitialLoad()
+    }
+
+    BackHandler(enabled = state.activeVideo != null) {
+        onSelectVideo(null)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -180,9 +189,10 @@ fun SupportUsScreen(
                                         Brush.linearGradient(listOf(ObsidianBlack, DeepNavy, ObsidianBlack))
                                     )
                             ) {
-                                if (!ch?.bannerUrl.isNullOrBlank()) {
+                                val bannerUrl = ch?.bannerUrl
+                                if (!bannerUrl.isNullOrBlank()) {
                                     AsyncImage(
-                                        model = ch!!.bannerUrl,
+                                        model = bannerUrl,
                                         contentDescription = "Banner kanal YouTube",
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop
@@ -211,9 +221,10 @@ fun SupportUsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     // Official channel avatar (API) or LEMBATA PRIME whale logo
-                                    if (!ch?.avatarUrl.isNullOrBlank()) {
+                                    val avatarUrl = ch?.avatarUrl
+                                    if (!avatarUrl.isNullOrBlank()) {
                                         AsyncImage(
-                                            model = ch!!.avatarUrl,
+                                            model = avatarUrl,
                                             contentDescription = "Foto profil kanal",
                                             modifier = Modifier
                                                 .size(60.dp)
@@ -262,9 +273,10 @@ fun SupportUsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
 
-                                if (!ch?.description.isNullOrBlank()) {
+                                val chDesc = ch?.description
+                                if (!chDesc.isNullOrBlank()) {
                                     Text(
-                                        text = ch!!.description,
+                                        text = chDesc,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 4,
@@ -273,28 +285,30 @@ fun SupportUsScreen(
                                 }
 
                                 // Real API statistics only (never fabricated)
-                                if (!ch?.subscriberCountLabel.isNullOrBlank() || !ch?.videoCountLabel.isNullOrBlank()) {
+                                val subLabel = ch?.subscriberCountLabel
+                                val vidLabel = ch?.videoCountLabel
+                                if (!subLabel.isNullOrBlank() || !vidLabel.isNullOrBlank()) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        if (!ch?.subscriberCountLabel.isNullOrBlank()) {
+                                        if (!subLabel.isNullOrBlank()) {
                                             Surface(
                                                 color = MaterialTheme.colorScheme.primaryContainer,
                                                 shape = RoundedCornerShape(12.dp)
                                             ) {
                                                 Text(
-                                                    text = "${ch!!.subscriberCountLabel} Subscriber",
+                                                    text = "$subLabel Subscriber",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = ext.goldAccent,
                                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                                 )
                                             }
                                         }
-                                        if (!ch?.videoCountLabel.isNullOrBlank()) {
+                                        if (!vidLabel.isNullOrBlank()) {
                                             Surface(
                                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 shape = RoundedCornerShape(12.dp)
                                             ) {
                                                 Text(
-                                                    text = "${ch!!.videoCountLabel} Video",
+                                                    text = "$vidLabel Video",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -360,12 +374,24 @@ fun SupportUsScreen(
                                     onValueChange = onQueryChange,
                                     placeholder = { Text("Cari video di kanal ini...") },
                                     singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = {
+                                        keyboardController?.hide()
+                                        onSearch()
+                                    }),
+                                    trailingIcon = if (state.query.isNotEmpty()) {
+                                        {
+                                            IconButton(onClick = { onQueryChange(""); onSearch() }) {
+                                                Icon(Icons.Default.Close, contentDescription = "Hapus pencarian")
+                                            }
+                                        }
+                                    } else null,
                                     modifier = Modifier.weight(1f).testTag("support_search_input"),
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Button(
-                                    onClick = onSearch,
+                                    onClick = { keyboardController?.hide(); onSearch() },
                                     colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                                     modifier = Modifier.height(52.dp).testTag("support_search_button")
                                 ) {

@@ -1490,7 +1490,7 @@ fun HarmonyTracksPanel(
                                         hs - s.shiftSemitones
                                     }
                                     val avgInt = if (voicedIntervals.isNotEmpty()) voicedIntervals.average() else track.voiceType.chromaticFallback.toDouble()
-                                    val avgStr = String.format("%+.1f st", avgInt)
+                                    val avgStr = String.format(java.util.Locale.US, "%+.1f st", avgInt)
                                     Text(
                                         "Kunci ${track.detectedKeyName} • $avgStr$editedLbl",
                                         color = col,
@@ -1893,7 +1893,7 @@ fun HarmonyTracksPanel(
                                         onValueChange = { v -> onPanChange(track.id, v) }
                                     )
                                     StudioLabeledSlider(
-                                        label = "Karakter ${String.format("%+.1f", track.formantShift)} st (Tebal ↔ Cerah)",
+                                        label = "Karakter ${String.format(java.util.Locale.US, "%+.1f", track.formantShift)} st (Tebal ↔ Cerah)",
                                         value = track.formantShift,
                                         range = -4f..4f,
                                         onValueChange = { v -> onUpdateTrack(track.id) { it.copy(formantShift = v) } }

@@ -74,26 +74,26 @@ import com.example.media.AiStudioProject
 import com.example.media.AudioEditState
 import com.example.media.AudioEnhanceParams
 import com.example.media.AudioPcmDecoder
-import com.example.media.BackingTrackPreset
 import com.example.media.CustomBackingPreset
 import com.example.media.DecodedAudioTrack
 import com.example.media.DevicePerformanceEngine
+import com.example.media.DualStemAuditionPlayer
+import com.example.media.DualStemChannelMix
 import com.example.media.LyricLine
 import com.example.media.MetronomeSound
 import com.example.media.PracticeLogEntry
-import com.example.media.QuadSeparationResult
-import com.example.media.QuadStemAuditionPlayer
-import com.example.media.QuadStemChannelMix
 import com.example.media.STUDIO_SAMPLE_RATE
+import com.example.media.SeparationMode
+import com.example.media.SeparationResult
 import com.example.media.SetlistItem
 import com.example.media.SongSection
 import com.example.media.StudioPerfTier
 import com.example.media.TempoBatchExportHelper
+import com.example.media.VocalSeparatorEngine
 import com.example.media.VocalTakeRecord
 import com.example.media.VocalTakeSessionStore
-import com.example.media.exportSingleStemWav
+import com.example.media.exportDualStemWav
 import com.example.media.formatStudioTimecode
-import com.example.media.separate4StemOnDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -137,28 +137,29 @@ fun AiMusicStudioScreen(
 
     // Players
     val auditionPlayer = remember { AiMusicAuditionPlayer() }
-    val stemPlayer = remember { QuadStemAuditionPlayer() }
+    val stemPlayer = remember { DualStemAuditionPlayer() }
     val metronomePlayer = remember { AiMusicAuditionPlayer() }
 
-    // Separator state
+    // Focused 2-Stem Separator state (Vokal & Musik)
     var isSeparating by remember { mutableStateOf(false) }
+    var separateJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var sepProgress by remember { mutableFloatStateOf(0f) }
     var sepMessage by remember { mutableStateOf("") }
     var sepError by remember { mutableStateOf<String?>(null) }
-    var quadResult by remember { mutableStateOf<QuadSeparationResult?>(null) }
-    var vocalsMix by remember { mutableStateOf(QuadStemChannelMix()) }
-    var drumsMix by remember { mutableStateOf(QuadStemChannelMix()) }
-    var bassMix by remember { mutableStateOf(QuadStemChannelMix()) }
-    var otherMix by remember { mutableStateOf(QuadStemChannelMix()) }
+    var separationResult by remember { mutableStateOf<SeparationResult?>(null) }
+    var separationMode by remember { mutableStateOf(SeparationMode.STUDIO_BALANCED) }
+    var vocalMix by remember { mutableStateOf(DualStemChannelMix()) }
+    var musicMix by remember { mutableStateOf(DualStemChannelMix()) }
     var masterGain by remember { mutableFloatStateOf(1f) }
     var stereoWidth by remember { mutableFloatStateOf(1f) }
     var auditionMode by remember { mutableStateOf("MIX") }
     var isStemPlaying by remember { mutableStateOf(false) }
     var stemPlayhead by remember { mutableFloatStateOf(0f) }
-    var isolationStrength by remember { mutableFloatStateOf(0.84f) }
-    var vocalCleaner by remember { mutableFloatStateOf(0.15f) }
-    var vocalDeReverb by remember { mutableFloatStateOf(0.1f) }
-    var vocalEnhance by remember { mutableFloatStateOf(0.2f) }
+    var isolationStrength by remember { mutableFloatStateOf(0.85f) }
+    var percussionSuppress by remember { mutableFloatStateOf(0.45f) }
+    var vocalCleaner by remember { mutableFloatStateOf(0.12f) }
+    var vocalDeReverb by remember { mutableFloatStateOf(0.10f) }
+    var vocalEnhance by remember { mutableFloatStateOf(0.18f) }
     var customPresets by remember { mutableStateOf(AiMusicStudioStore.loadBackingPresets(context)) }
     var lastExportedAudioUri by remember { mutableStateOf<String?>(null) }
     var isSendingToPitch by remember { mutableStateOf(false) }
@@ -225,8 +226,8 @@ fun AiMusicStudioScreen(
     var setlist by remember { mutableStateOf(AiMusicStudioStore.loadSetlist(context)) }
 
     var lastDurationMs by remember { mutableLongStateOf(initialTrack?.durationMs ?: 0L) }
-    val activeDurationMs = decodedTrack?.durationMs ?: analysisResult?.durationMs ?: quadResult?.durationMs ?: lastDurationMs
-    val effectivePlayheadFrac = if (quadResult != null && (isStemPlaying || stemPlayhead > 0f)) stemPlayhead else playheadFrac
+    val activeDurationMs = decodedTrack?.durationMs ?: analysisResult?.durationMs ?: separationResult?.durationMs ?: lastDurationMs
+    val effectivePlayheadFrac = if (separationResult != null && (isStemPlaying || stemPlayhead > 0f)) stemPlayhead else playheadFrac
     val currentPosMs = (effectivePlayheadFrac * activeDurationMs).toLong()
     val detectedBpm = analysisResult?.tempoResult?.bpm ?: metronomeBpm
     val detectedKey = analysisResult?.keyLabel ?: "-"
@@ -282,7 +283,7 @@ fun AiMusicStudioScreen(
         val useOrig = compareOriginalAB || processedPcm == null
         val audFrames = if (useOrig) decodedTrack?.totalFrames ?: 0 else processedFrames
         if (audFrames > 0) auditionPlayer.seekToFraction(clamped, audFrames)
-        quadResult?.let { stemPlayer.seekToFraction(clamped, it.totalFrames) }
+        separationResult?.let { stemPlayer.seekToFraction(clamped, it.totalFrames) }
     }
 
     fun exportClickTrackWav() {
@@ -298,7 +299,11 @@ fun AiMusicStudioScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { stopAllAudio() }
+        onDispose {
+            separateJob?.cancel()
+            separateJob = null
+            stopAllAudio()
+        }
     }
 
     suspend fun ensureDecoded(): DecodedAudioTrack? {
@@ -312,6 +317,7 @@ fun AiMusicStudioScreen(
     }
 
     fun selectTrack(uri: String, title: String, durMs: Long = 0L) {
+        separateJob?.cancel(); separateJob = null; isSeparating = false
         stopAllAudio()
         activeUri = uri
         activeTitle = title
@@ -319,7 +325,12 @@ fun AiMusicStudioScreen(
         decodedTrack = null
         processedPcm = null
         processedFrames = 0
-        quadResult = null
+        separationResult = null
+        vocalMix = DualStemChannelMix()
+        musicMix = DualStemChannelMix()
+        masterGain = 1f
+        stereoWidth = 1f
+        auditionMode = "MIX"
         analysisResult = null
         sections = emptyList()
         playheadFrac = 0f
@@ -348,8 +359,9 @@ fun AiMusicStudioScreen(
                 onShowMessage("Gagal mendekode file audio.")
                 return@launch
             }
-            val useOrig = compareOriginalAB || processedPcm == null
-            val pcm = if (useOrig) dec.pcm else processedPcm!!
+            val proc = processedPcm
+            val useOrig = compareOriginalAB || proc == null
+            val pcm = if (useOrig) dec.pcm else proc
             val frames = if (useOrig) dec.totalFrames else processedFrames
             auditionPlayer.setLoop(loopEnabled, loopStartFrac, loopEndFrac, loopRepeats)
             auditionPlayer.start(scope, pcm, frames, dec.sampleRate) { frac, playing ->
@@ -439,31 +451,30 @@ fun AiMusicStudioScreen(
             keyLabel = detectedKey,
             semitoneShift = semitoneShift,
             speedPercent = speedPercent,
-            hasStems = quadResult != null,
-            vocalsMix = vocalsMix,
-            drumsMix = drumsMix,
-            bassMix = bassMix,
-            otherMix = otherMix,
-            isPlaying = if (quadResult != null) isStemPlaying else isTransportPlaying,
+            hasStems = separationResult != null,
+            vocalMix = vocalMix,
+            musicMix = musicMix,
+            isPlaying = if (separationResult != null) isStemPlaying else isTransportPlaying,
             metronomeRunning = metronomeRunning,
             setlist = setlist,
             onTogglePlay = {
-                val qr = quadResult
-                if (qr != null) {
+                val sr = separationResult
+                if (sr != null) {
                     if (isStemPlaying) {
                         stemPlayer.stop(); isStemPlaying = false
                     } else {
                         onPauseMainPlayer()
-                        stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, "MIX")
-                        stemPlayer.start(scope, qr) { f, p -> stemPlayhead = f; isStemPlaying = p }
+                        stemPlayer.setLoop(loopEnabled, loopStartFrac, loopEndFrac)
+                        stemPlayer.updateMix(vocalMix, musicMix, masterGain, stereoWidth, "MIX")
+                        stemPlayer.start(scope, sr) { f, p -> stemPlayhead = f; isStemPlaying = p }
                         isStemPlaying = true
                     }
                 } else toggleMainTransport()
             },
             onToggleMetronome = { toggleMetronome() },
-            onUpdateStemMix = { v, d, b, o ->
-                vocalsMix = v; drumsMix = d; bassMix = b; otherMix = o
-                stemPlayer.updateMix(v, d, b, o, masterGain, "MIX")
+            onUpdateStemMix = { v, m ->
+                vocalMix = v; musicMix = m
+                stemPlayer.updateMix(v, m, masterGain, stereoWidth, "MIX")
             },
             onSelectSetlistItem = { item ->
                 selectTrack(item.uri, item.title)
@@ -503,9 +514,9 @@ fun AiMusicStudioScreen(
             activeTitle = activeTitle,
             activeDurationMs = activeDurationMs,
             activeKeyLabel = detectedKey,
-            activeBpm = if (analysisResult != null) analysisResult!!.tempoResult.bpm else metronomeBpm,
+            activeBpm = analysisResult?.tempoResult?.bpm ?: metronomeBpm,
             semitoneShift = semitoneShift,
-            hasStems = quadResult != null,
+            hasStems = separationResult != null,
             projects = projects,
             setlist = setlist,
             onBack = {
@@ -561,10 +572,10 @@ fun AiMusicStudioScreen(
         onBack()
     })
 
-    val activeWave = remember(quadResult, decodedTrack, analysisResult) {
+    val activeWave = remember(separationResult, decodedTrack, analysisResult) {
         decodedTrack?.waveform
             ?: analysisResult?.waveform
-            ?: quadResult?.otherWave
+            ?: separationResult?.instrumentalWaveform
             ?: FloatArray(0)
     }
 
@@ -579,7 +590,7 @@ fun AiMusicStudioScreen(
             activeTitle = activeTitle,
             keyLabel = detectedKey,
             semitoneShift = semitoneShift,
-            bpm = if (analysisResult != null) analysisResult!!.tempoResult.bpm else metronomeBpm,
+            bpm = analysisResult?.tempoResult?.bpm ?: metronomeBpm,
             speedPercent = speedPercent,
             onBack = {
                 stopAllAudio()
@@ -601,7 +612,7 @@ fun AiMusicStudioScreen(
             metronomeRunning = metronomeRunning,
             beatsPerBar = beatsPerBar,
             currentBeatIndex = currentBeatIndex,
-            hasStems = quadResult != null,
+            hasStems = separationResult != null,
             loopEnabled = loopEnabled,
             loopStartFrac = loopStartFrac,
             loopEndFrac = loopEndFrac,
@@ -722,44 +733,59 @@ fun AiMusicStudioScreen(
                     progress = sepProgress,
                     progressMessage = sepMessage,
                     errorMessage = sepError,
-                    quadResult = quadResult,
-                    vocalsMix = vocalsMix,
-                    drumsMix = drumsMix,
-                    bassMix = bassMix,
-                    otherMix = otherMix,
+                    separationResult = separationResult,
+                    separationMode = separationMode,
+                    vocalMix = vocalMix,
+                    musicMix = musicMix,
                     masterGain = masterGain,
                     stereoWidth = stereoWidth,
                     auditionMode = auditionMode,
                     isPlaying = isStemPlaying,
                     playheadFraction = stemPlayhead,
                     isolationStrength = isolationStrength,
+                    percussionSuppress = percussionSuppress,
                     vocalCleaner = vocalCleaner,
                     vocalDeReverb = vocalDeReverb,
                     vocalEnhance = vocalEnhance,
                     customPresets = customPresets,
+                    onModeChange = { separationMode = it },
                     onIsolationChange = { isolationStrength = it },
+                    onPercussionSuppressChange = { percussionSuppress = it },
                     onCleanerChange = { vocalCleaner = it },
                     onDeReverbChange = { vocalDeReverb = it },
                     onEnhanceChange = { vocalEnhance = it },
                     onStartSeparate = {
                         onPauseMainPlayer()
                         stopAllAudio()
-                        isSeparating = true; sepError = null; sepProgress = 0.02f; sepMessage = "Memulai pemisahan 4-stem..."
-                        scope.launch {
-                            val res = separate4StemOnDevice(
+                        separateJob?.cancel()
+                        isSeparating = true
+                        sepError = null
+                        sepProgress = 0.02f
+                        sepMessage = "Memulai pemisahan Vokal & Musik..."
+                        separateJob = scope.launch {
+                            val res = VocalSeparatorEngine.separateToMemory(
                                 context = context,
                                 uriString = activeUri,
                                 title = activeTitle.ifBlank { "TRACK" },
+                                mode = separationMode,
                                 isolationStrength = isolationStrength,
+                                percussionSuppress = percussionSuppress,
                                 vocalCleaner = vocalCleaner,
                                 vocalDeReverb = vocalDeReverb,
                                 vocalEnhance = vocalEnhance,
+                                maxSeconds = perfTier.maxDecodeSeconds.coerceAtLeast(180),
                                 onProgress = { p, m -> sepProgress = p; sepMessage = m }
                             )
                             isSeparating = false
-                            res.onSuccess {
-                                quadResult = it
-                                onShowMessage("4 stem siap (${it.processingTimeMs / 1000.0}d)! Menganalisis BPM, Key & Akor...")
+                            separateJob = null
+                            res.onSuccess { sep ->
+                                separationResult = sep
+                                vocalMix = DualStemChannelMix()
+                                musicMix = DualStemChannelMix()
+                                auditionMode = "MIX"
+                                stemPlayhead = 0f
+                                stemPlayer.updateMix(vocalMix, musicMix, masterGain, stereoWidth, "MIX")
+                                onShowMessage("Vokal & Musik siap (${String.format(java.util.Locale.US, "%.1f", sep.processingTimeMs / 1000.0)}d)!")
                                 if (analysisResult == null && !isAnalyzing) {
                                     isAnalyzing = true; analyzeProgress = 0.08f; analyzeMsg = "Mendeteksi BPM, Key & Akor..."
                                     scope.launch {
@@ -771,41 +797,51 @@ fun AiMusicStudioScreen(
                                             analysisResult = a
                                             sections = a.sections
                                             metronomeBpm = a.tempoResult.bpm.coerceIn(40f, 240f)
-                                            onShowMessage("Auto-analisis selesai: ${a.keyLabel} • ${String.format("%.1f", a.tempoResult.bpm)} BPM")
+                                            onShowMessage("Auto-analisis selesai: ${a.keyLabel} • ${String.format(java.util.Locale.US, "%.1f", a.tempoResult.bpm)} BPM")
                                         }
                                     }
                                 }
-                            }.onFailure {
-                                sepError = it.message ?: "Gagal memisahkan audio"
+                            }.onFailure { err ->
+                                if (err !is kotlinx.coroutines.CancellationException && err.message?.contains("dibatalkan", ignoreCase = true) != true) {
+                                    sepError = err.message ?: "Gagal memisahkan audio"
+                                } else {
+                                    onShowMessage("Pemisahan dibatalkan.")
+                                }
                             }
                         }
                     },
-                    onUpdateMix = { v, d, b, o, m, w, mode ->
-                        vocalsMix = v; drumsMix = d; bassMix = b; otherMix = o
-                        masterGain = m; stereoWidth = w; auditionMode = mode
-                        stemPlayer.updateMix(v, d, b, o, m, mode)
+                    onCancelSeparate = {
+                        separateJob?.cancel()
+                        separateJob = null
+                        isSeparating = false
+                        sepProgress = 0f
+                        sepMessage = ""
+                        onShowMessage("Pemisahan dibatalkan.")
                     },
-                    onApplyPreset = { preset ->
-                        vocalsMix = vocalsMix.copy(gain = preset.vocalsGain, muted = preset.vocalsGain == 0f, solo = false)
-                        drumsMix = drumsMix.copy(gain = preset.drumsGain, muted = preset.drumsGain == 0f, solo = false)
-                        bassMix = bassMix.copy(gain = preset.bassGain, muted = preset.bassGain == 0f, solo = false)
-                        otherMix = otherMix.copy(gain = preset.otherGain, muted = preset.otherGain == 0f, solo = false)
-                        auditionMode = "MIX"
-                        stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, "MIX")
-                        onShowMessage("Preset backing track diterapkan: ${preset.label}")
+                    onUpdateMix = { v, m, master, width, mode ->
+                        vocalMix = v; musicMix = m
+                        masterGain = master; stereoWidth = width; auditionMode = mode
+                        stemPlayer.updateMix(v, m, master, width, mode)
                     },
                     onApplyCustomPreset = { cp ->
-                        vocalsMix = vocalsMix.copy(gain = cp.vocalsGain, muted = cp.vocalsGain == 0f, solo = false)
-                        drumsMix = drumsMix.copy(gain = cp.drumsGain, muted = cp.drumsGain == 0f, solo = false)
-                        bassMix = bassMix.copy(gain = cp.bassGain, muted = cp.bassGain == 0f, solo = false)
-                        otherMix = otherMix.copy(gain = cp.otherGain, muted = cp.otherGain == 0f, solo = false)
+                        val mGain = ((cp.drumsGain + cp.bassGain + cp.otherGain) / 3f).coerceIn(0f, 1.4f)
+                        vocalMix = vocalMix.copy(gain = cp.vocalsGain.coerceIn(0f, 1.4f), muted = cp.vocalsGain <= 0.001f, solo = false)
+                        musicMix = musicMix.copy(gain = mGain, muted = mGain <= 0.001f, solo = false)
                         auditionMode = "MIX"
-                        stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, "MIX")
+                        stemPlayer.updateMix(vocalMix, musicMix, masterGain, stereoWidth, "MIX")
+                        onShowMessage("Preset '${cp.name}' diterapkan.")
                     },
                     onSaveCustomPreset = { name ->
-                        val p = CustomBackingPreset(UUID.randomUUID().toString(), name, vocalsMix.gain, drumsMix.gain, bassMix.gain, otherMix.gain)
+                        val p = CustomBackingPreset(
+                            UUID.randomUUID().toString(),
+                            name,
+                            vocalMix.gain,
+                            musicMix.gain,
+                            musicMix.gain,
+                            musicMix.gain
+                        )
                         customPresets = AiMusicStudioStore.saveBackingPreset(context, p)
-                        onShowMessage("Preset backing '$name' tersimpan.")
+                        onShowMessage("Preset '$name' tersimpan.")
                     },
                     onTogglePlay = {
                         if (countInDisplayBeat > 0) {
@@ -813,7 +849,7 @@ fun AiMusicStudioScreen(
                             if (!metronomeRunning) metronomePlayer.stop()
                             return@AiMusicSeparatorTab
                         }
-                        val qr = quadResult ?: return@AiMusicSeparatorTab
+                        val sr = separationResult ?: return@AiMusicSeparatorTab
                         if (isStemPlaying) {
                             stemPlayer.stop(); isStemPlaying = false
                         } else {
@@ -821,68 +857,77 @@ fun AiMusicStudioScreen(
                                 auditionPlayer.stop(); isTransportPlaying = false
                                 onPauseMainPlayer()
                                 stemPlayer.setLoop(loopEnabled, loopStartFrac, loopEndFrac)
-                                stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, auditionMode)
-                                stemPlayer.start(scope, qr) { f, p -> stemPlayhead = f; isStemPlaying = p }
+                                stemPlayer.updateMix(vocalMix, musicMix, masterGain, stereoWidth, auditionMode)
+                                stemPlayer.start(scope, sr) { f, p -> stemPlayhead = f; isStemPlaying = p }
                                 isStemPlaying = true
                             }
                         }
                     },
                     onExportStem = { stemId, label ->
-                        val qr = quadResult ?: return@AiMusicSeparatorTab
+                        val sr = separationResult ?: return@AiMusicSeparatorTab
                         scope.launch {
-                            val r = exportSingleStemWav(context, qr, stemId, label)
+                            val r = exportDualStemWav(context, sr, stemId, label)
                             r.onSuccess { (uri, fileName) ->
                                 lastExportedAudioUri = uri
                                 lastExportedAudioName = fileName
                                 onMediaLibraryUpdated()
-                                app?.studioHistoryRepository?.saveStemExport(qr.sourceUri, qr.sourceTitle, "4-Stem DSP", label, uri, fileName, qr.durationMs, qr.processingTimeMs)
+                                app?.studioHistoryRepository?.saveStemExport(
+                                    sr.sourceUri, sr.sourceTitle, "2-Stem (${sr.mode.label})", label, uri, fileName, sr.durationMs, sr.processingTimeMs
+                                )
                                 onShowMessage("Tersimpan: $fileName")
                             }.onFailure { onShowMessage("Gagal ekspor: ${it.message}") }
                         }
                     },
                     onExportAllStems = {
-                        val qr = quadResult ?: return@AiMusicSeparatorTab
+                        val sr = separationResult ?: return@AiMusicSeparatorTab
                         scope.launch {
                             var ok = 0
-                            listOf("vocals" to "Vocal", "drums" to "Drums", "bass" to "Bass", "other" to "Other").forEach { (id, lbl) ->
-                                exportSingleStemWav(context, qr, id, lbl).onSuccess { ok++ }
+                            listOf("vocals" to "Vokal", "music" to "Musik").forEach { (id, lbl) ->
+                                exportDualStemWav(context, sr, id, lbl).onSuccess { (uri, fileName) ->
+                                    ok++
+                                    lastExportedAudioUri = uri
+                                    lastExportedAudioName = fileName
+                                    app?.studioHistoryRepository?.saveStemExport(
+                                        sr.sourceUri, sr.sourceTitle, "2-Stem (${sr.mode.label})", lbl, uri, fileName, sr.durationMs, sr.processingTimeMs
+                                    )
+                                }
                             }
                             onMediaLibraryUpdated()
-                            onShowMessage("$ok dari 4 stem tersimpan di Music/LEMBATA_STEMS/")
+                            onShowMessage("$ok dari 2 file (Vokal & Musik) tersimpan di Music/LEMBATA_STEMS/")
                         }
                     },
                     onExportCustomMix = {
-                        val qr = quadResult ?: return@AiMusicSeparatorTab
+                        val sr = separationResult ?: return@AiMusicSeparatorTab
                         scope.launch(Dispatchers.Default) {
-                            val frames = qr.totalFrames
+                            val frames = sr.totalFrames
                             val mix = ShortArray(frames * 2)
-                            val anySolo = vocalsMix.solo || drumsMix.solo || bassMix.solo || otherMix.solo
-                            val vOn = !vocalsMix.muted && (!anySolo || vocalsMix.solo)
-                            val dOn = !drumsMix.muted && (!anySolo || drumsMix.solo)
-                            val bOn = !bassMix.muted && (!anySolo || bassMix.solo)
-                            val oOn = !otherMix.muted && (!anySolo || otherMix.solo)
+                            val anySolo = vocalMix.solo || musicMix.solo
+                            val vOn = !vocalMix.muted && (!anySolo || vocalMix.solo)
+                            val mOn = !musicMix.muted && (!anySolo || musicMix.solo)
+                            val vPanL = kotlin.math.cos(((vocalMix.pan.coerceIn(-1f, 1f) + 1f) * 0.25f * kotlin.math.PI.toFloat()).toDouble()) * 1.4142
+                            val vPanR = kotlin.math.sin(((vocalMix.pan.coerceIn(-1f, 1f) + 1f) * 0.25f * kotlin.math.PI.toFloat()).toDouble()) * 1.4142
+                            val mPanL = kotlin.math.cos(((musicMix.pan.coerceIn(-1f, 1f) + 1f) * 0.25f * kotlin.math.PI.toFloat()).toDouble()) * 1.4142
+                            val mPanR = kotlin.math.sin(((musicMix.pan.coerceIn(-1f, 1f) + 1f) * 0.25f * kotlin.math.PI.toFloat()).toDouble()) * 1.4142
                             val w = stereoWidth.toDouble()
                             for (i in 0 until frames) {
                                 val idx = i * 2
                                 var l = 0.0; var r = 0.0
-                                if (vOn) { l += qr.vocalsPcm[idx] * vocalsMix.gain; r += qr.vocalsPcm[idx + 1] * vocalsMix.gain }
-                                if (dOn) { l += qr.drumsPcm[idx] * drumsMix.gain; r += qr.drumsPcm[idx + 1] * drumsMix.gain }
-                                if (bOn) { l += qr.bassPcm[idx] * bassMix.gain; r += qr.bassPcm[idx + 1] * bassMix.gain }
-                                if (oOn) { l += qr.otherPcm[idx] * otherMix.gain; r += qr.otherPcm[idx + 1] * otherMix.gain }
+                                if (vOn) { l += sr.vocalPcm[idx] * vocalMix.gain * vPanL; r += sr.vocalPcm[idx + 1] * vocalMix.gain * vPanR }
+                                if (mOn) { l += sr.instrumentalPcm[idx] * musicMix.gain * mPanL; r += sr.instrumentalPcm[idx + 1] * musicMix.gain * mPanR }
                                 val mid = (l + r) * 0.5 / 32768.0 * masterGain
                                 val side = (l - r) * 0.5 / 32768.0 * masterGain * w
                                 mix[idx] = AudioPcmDecoder.softLimit(mid + side)
                                 mix[idx + 1] = AudioPcmDecoder.softLimit(mid - side)
                             }
-                            val name = "${activeTitle.substringBeforeLast('.').take(20)}_CUSTOM_MIX_${System.currentTimeMillis() % 10000}.wav"
-                            val saved = AiMusicExportHelper.exportCustomWav(context, mix, frames, qr.sampleRate, name, exportConfig)
+                            val name = "${activeTitle.substringBeforeLast('.').take(22)}_CAMPURAN_${System.currentTimeMillis() % 10000}.wav"
+                            val saved = AiMusicExportHelper.exportCustomWav(context, mix, frames, sr.sampleRate, name, exportConfig)
                             withContext(Dispatchers.Main) {
                                 saved.onSuccess { (uri, fn) ->
                                     lastExportedAudioUri = uri
                                     lastExportedAudioName = fn
                                     onMediaLibraryUpdated()
-                                    onShowMessage("Custom mix tersimpan: $fn")
-                                }.onFailure { onShowMessage("Gagal ekspor mix: ${it.message}") }
+                                    onShowMessage("Campuran tersimpan: $fn")
+                                }.onFailure { onShowMessage("Gagal ekspor campuran: ${it.message}") }
                             }
                         }
                     },
@@ -912,15 +957,13 @@ fun AiMusicStudioScreen(
                     onMetronomeVolumeChange = { metronomeVolume = it },
                     onExportClickTrack = { exportClickTrackWav() },
                     onResetMixer = {
-                        vocalsMix = QuadStemChannelMix()
-                        drumsMix = QuadStemChannelMix()
-                        bassMix = QuadStemChannelMix()
-                        otherMix = QuadStemChannelMix()
+                        vocalMix = DualStemChannelMix()
+                        musicMix = DualStemChannelMix()
                         masterGain = 1f
                         stereoWidth = 1f
                         auditionMode = "MIX"
-                        stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, "MIX")
-                        onShowMessage("Mixer direset ke 100%.")
+                        stemPlayer.updateMix(vocalMix, musicMix, masterGain, stereoWidth, "MIX")
+                        onShowMessage("Vokal & Musik direset ke 100%.")
                     },
                     hasExportedAudio = !lastExportedAudioUri.isNullOrBlank(),
                     exportedAudioLabel = lastExportedAudioName,
@@ -930,7 +973,7 @@ fun AiMusicStudioScreen(
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "audio/wav"
                             putExtra(Intent.EXTRA_STREAM, parsed)
-                            putExtra(Intent.EXTRA_TITLE, lastExportedAudioName ?: "LEMBATA Mix")
+                            putExtra(Intent.EXTRA_TITLE, lastExportedAudioName ?: "LEMBATA Vokal & Musik")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         runCatching {
@@ -941,19 +984,19 @@ fun AiMusicStudioScreen(
                     },
                     isSendingToPitch = isSendingToPitch,
                     onSendVocalToPitchCorrection = {
-                        val qr = quadResult ?: return@AiMusicSeparatorTab
+                        val sr = separationResult ?: return@AiMusicSeparatorTab
                         if (isSendingToPitch) return@AiMusicSeparatorTab
                         isSendingToPitch = true
                         stopAllAudio()
                         scope.launch {
-                            val r = exportSingleStemWav(context, qr, "vocals", "Vocal")
+                            val r = exportDualStemWav(context, sr, "vocals", "Vokal")
                             r.onSuccess { (uri, fileName) ->
                                 val record = VocalTakeRecord(
                                     id = "stem_${System.currentTimeMillis()}",
                                     vocalUri = uri,
                                     vocalFileName = fileName,
-                                    durationMs = qr.durationMs,
-                                    modeLabel = "Stem Vokal AI Studio"
+                                    durationMs = sr.durationMs,
+                                    modeLabel = "Vokal AI Studio"
                                 )
                                 VocalTakeSessionStore.upsert(context, record)
                                 onMediaLibraryUpdated()
@@ -1001,7 +1044,7 @@ fun AiMusicStudioScreen(
                                     durationMs = it.durationMs,
                                     beatOffsetShift = 0f
                                 )
-                                onShowMessage("Analisis selesai: ${it.keyLabel} • ${String.format("%.1f", it.tempoResult.bpm)} BPM")
+                                onShowMessage("Analisis selesai: ${it.keyLabel} • ${String.format(java.util.Locale.US, "%.1f", it.tempoResult.bpm)} BPM")
                             }.onFailure { onShowMessage("Analisis gagal: ${it.message}") }
                         }
                     },
@@ -1351,7 +1394,7 @@ fun AiMusicStudioScreen(
         // Sticky Bottom Transport & Tool Deck
         MoisesBottomDeck(
             activeTab = activeTab,
-            isPlaying = if (quadResult != null) isStemPlaying else isTransportPlaying,
+            isPlaying = if (separationResult != null) isStemPlaying else isTransportPlaying,
             metronomeBpm = metronomeBpm,
             metronomeRunning = metronomeRunning,
             countInEnabled = countInEnabled,
@@ -1365,8 +1408,8 @@ fun AiMusicStudioScreen(
                     if (!metronomeRunning) metronomePlayer.stop()
                     return@MoisesBottomDeck
                 }
-                val qr = quadResult
-                if (qr != null) {
+                val sr = separationResult
+                if (sr != null) {
                     if (isStemPlaying) {
                         stemPlayer.stop(); isStemPlaying = false
                     } else {
@@ -1374,8 +1417,8 @@ fun AiMusicStudioScreen(
                             auditionPlayer.stop(); isTransportPlaying = false
                             onPauseMainPlayer()
                             stemPlayer.setLoop(loopEnabled, loopStartFrac, loopEndFrac)
-                            stemPlayer.updateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, auditionMode)
-                            stemPlayer.start(scope, qr) { f, p -> stemPlayhead = f; isStemPlaying = p }
+                            stemPlayer.updateMix(vocalMix, musicMix, masterGain, stereoWidth, auditionMode)
+                            stemPlayer.start(scope, sr) { f, p -> stemPlayhead = f; isStemPlaying = p }
                             isStemPlaying = true
                         }
                     }

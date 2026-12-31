@@ -220,7 +220,7 @@ fun AudioMasteringScreen(
                     appliedMasterPreset = activePreset.name,
                     masterParamsJson = masterJson
                 )
-                onShowMessage("Master final (${activePreset.name}) tersimpan: $fileName (${String.format("%.1f", res.telemetry.lufs)} LUFS)")
+                onShowMessage("Master final (${activePreset.name}) tersimpan: $fileName (${String.format(java.util.Locale.US, "%.1f", res.telemetry.lufs)} LUFS)")
                 onSaved(updated)
             }.onFailure { err ->
                 onShowMessage(err.message ?: "Gagal mengekspor master final.")
@@ -285,9 +285,10 @@ fun AudioMasteringScreen(
             }
             return@Column
         }
-        if (loadError != null) {
+        val errMsg = loadError
+        if (errMsg != null) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(loadError!!, color = MsRed, fontSize = 13.sp)
+                Text(errMsg, color = MsRed, fontSize = 13.sp)
             }
             return@Column
         }
@@ -327,8 +328,8 @@ fun AudioMasteringScreen(
 
                     val spotifyDelta = -14.0f - telemetry.lufs
                     val penaltyText = when {
-                        spotifyDelta < -0.5f -> "Spotify akan turunkan ${String.format("%.1f", -spotifyDelta)} dB"
-                        spotifyDelta > 0.5f -> "Spotify akan naikkan +${String.format("%.1f", spotifyDelta)} dB"
+                        spotifyDelta < -0.5f -> "Spotify akan turunkan ${String.format(java.util.Locale.US, "%.1f", -spotifyDelta)} dB"
+                        spotifyDelta > 0.5f -> "Spotify akan naikkan +${String.format(java.util.Locale.US, "%.1f", spotifyDelta)} dB"
                         else -> "Pas dengan target Spotify/YouTube!"
                     }
                     Text(penaltyText, color = MsMuted, fontSize = 9.5.sp)
@@ -336,8 +337,8 @@ fun AudioMasteringScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MasterMeterTile(
                             label = "KENYARINGAN",
-                            value = "${String.format("%.1f", telemetry.lufs)}",
-                            sub = "Asli ${String.format("%.1f", baselineTelemetry.lufs)}",
+                            value = String.format(java.util.Locale.US, "%.1f", telemetry.lufs),
+                            sub = "Asli ${String.format(java.util.Locale.US, "%.1f", baselineTelemetry.lufs)}",
                             unit = "LUFS",
                             color = MsGold,
                             barLevel = ((telemetry.lufs + 30f) / 24f),
@@ -345,8 +346,8 @@ fun AudioMasteringScreen(
                         )
                         MasterMeterTile(
                             label = "PUNCAK",
-                            value = "${String.format("%.1f", telemetry.peakDb)}",
-                            sub = "Asli ${String.format("%.1f", baselineTelemetry.peakDb)}",
+                            value = String.format(java.util.Locale.US, "%.1f", telemetry.peakDb),
+                            sub = "Asli ${String.format(java.util.Locale.US, "%.1f", baselineTelemetry.peakDb)}",
                             unit = "dBTP",
                             color = if (telemetry.peakDb > -0.2f) MsRed else MsGreen,
                             barLevel = ((telemetry.peakDb + 24f) / 24f),
@@ -354,8 +355,8 @@ fun AudioMasteringScreen(
                         )
                         MasterMeterTile(
                             label = "DINAMIKA",
-                            value = "${String.format("%.1f", telemetry.dynamicRangeDb)}",
-                            sub = "Asli ${String.format("%.1f", baselineTelemetry.dynamicRangeDb)}",
+                            value = String.format(java.util.Locale.US, "%.1f", telemetry.dynamicRangeDb),
+                            sub = "Asli ${String.format(java.util.Locale.US, "%.1f", baselineTelemetry.dynamicRangeDb)}",
                             unit = "DR dB",
                             color = MsCyan,
                             barLevel = (telemetry.dynamicRangeDb / 18f),
@@ -363,7 +364,7 @@ fun AudioMasteringScreen(
                         )
                         MasterMeterTile(
                             label = "BATAS",
-                            value = "-${String.format("%.1f", telemetry.limiterGrDb)}",
+                            value = "-${String.format(java.util.Locale.US, "%.1f", telemetry.limiterGrDb)}",
                             sub = "Reduksi Maks",
                             unit = "dB",
                             color = if (telemetry.limiterGrDb > 6.5f) MsRed else MsPurple,
@@ -495,9 +496,9 @@ fun AudioMasteringScreen(
                         maxDb = 8f
                     )
                     StudioLabeledSlider("Potong Sub-Rendah (${params.subCutHz.roundToInt()} Hz)", params.subCutHz, 20f..60f) { params = params.copy(subCutHz = it) }
-                    StudioLabeledSlider("Dentum Rendah 85 Hz (${String.format("%.1f", params.lowPunchDb)} dB)", params.lowPunchDb, -4f..6f) { params = params.copy(lowPunchDb = it) }
-                    StudioLabeledSlider("Kejelasan Tengah 1.6 kHz (${String.format("%.1f", params.midClarityDb)} dB)", params.midClarityDb, -3f..4f) { params = params.copy(midClarityDb = it) }
-                    StudioLabeledSlider("Kilau Atas 11 kHz (${String.format("%.1f", params.airShineDb)} dB)", params.airShineDb, -3f..6f) { params = params.copy(airShineDb = it) }
+                    StudioLabeledSlider("Dentum Rendah 85 Hz (${String.format(java.util.Locale.US, "%.1f", params.lowPunchDb)} dB)", params.lowPunchDb, -4f..6f) { params = params.copy(lowPunchDb = it) }
+                    StudioLabeledSlider("Kejelasan Tengah 1.6 kHz (${String.format(java.util.Locale.US, "%.1f", params.midClarityDb)} dB)", params.midClarityDb, -3f..4f) { params = params.copy(midClarityDb = it) }
+                    StudioLabeledSlider("Kilau Atas 11 kHz (${String.format(java.util.Locale.US, "%.1f", params.airShineDb)} dB)", params.airShineDb, -3f..6f) { params = params.copy(airShineDb = it) }
                 }
             }
 
@@ -507,7 +508,7 @@ fun AudioMasteringScreen(
                     Text("KOMPRESI 3-JALUR, KILAU & STEREO", color = MsPurple, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                     StudioLabeledSlider("Penyatuan 3-Jalur (${(params.multibandGlue * 100).roundToInt()}%)", params.multibandGlue, 0f..1f) { params = params.copy(multibandGlue = it) }
                     StudioLabeledSlider("Pencerah Analog (${(params.tapeExciter * 100).roundToInt()}%)", params.tapeExciter, 0f..1f) { params = params.copy(tapeExciter = it) }
-                    StudioLabeledSlider("Lebar Stereo (${String.format("%.2f", params.stereoWidth)}x • Bas Mono <200Hz)", params.stereoWidth, 0.6f..1.5f) { params = params.copy(stereoWidth = it) }
+                    StudioLabeledSlider("Lebar Stereo (${String.format(java.util.Locale.US, "%.2f", params.stereoWidth)}x • Bas Mono <200Hz)", params.stereoWidth, 0.6f..1.5f) { params = params.copy(stereoWidth = it) }
                 }
             }
 
@@ -534,10 +535,10 @@ fun AudioMasteringScreen(
                             )
                         }
                     }
-                    StudioLabeledSlider("Target Kenyaringan (${String.format("%.1f", params.targetLufs)} LUFS)", params.targetLufs, -18f..-8f) { params = params.copy(targetLufs = it) }
-                    StudioLabeledSlider("Batas Puncak (${String.format("%.1f", params.ceilingDb)} dBTP)", params.ceilingDb, -2.0f..-0.2f) { params = params.copy(ceilingDb = it) }
-                    StudioLabeledSlider("Pudar Masuk Awal (${String.format("%.1f", params.fadeInMs / 1000f)} dtk)", params.fadeInMs.toFloat(), 0f..3000f) { params = params.copy(fadeInMs = it.roundToInt()) }
-                    StudioLabeledSlider("Pudar Keluar Akhir (${String.format("%.1f", params.fadeOutMs / 1000f)} dtk)", params.fadeOutMs.toFloat(), 0f..5000f) { params = params.copy(fadeOutMs = it.roundToInt()) }
+                    StudioLabeledSlider("Target Kenyaringan (${String.format(java.util.Locale.US, "%.1f", params.targetLufs)} LUFS)", params.targetLufs, -18f..-8f) { params = params.copy(targetLufs = it) }
+                    StudioLabeledSlider("Batas Puncak (${String.format(java.util.Locale.US, "%.1f", params.ceilingDb)} dBTP)", params.ceilingDb, -2.0f..-0.2f) { params = params.copy(ceilingDb = it) }
+                    StudioLabeledSlider("Pudar Masuk Awal (${String.format(java.util.Locale.US, "%.1f", params.fadeInMs / 1000f)} dtk)", params.fadeInMs.toFloat(), 0f..3000f) { params = params.copy(fadeInMs = it.roundToInt()) }
+                    StudioLabeledSlider("Pudar Keluar Akhir (${String.format(java.util.Locale.US, "%.1f", params.fadeOutMs / 1000f)} dtk)", params.fadeOutMs.toFloat(), 0f..5000f) { params = params.copy(fadeOutMs = it.roundToInt()) }
                 }
             }
 

@@ -1138,13 +1138,16 @@ private fun DraggablePipOverlay(
                     contentScale = ContentScale.Crop
                 )
             } else if (keyedImage != null) {
-                androidx.compose.foundation.Image(
-                    bitmap = keyedImage!!,
-                    contentDescription = "PiP Chroma Key ${pip.name}",
-                    colorFilter = blendFilter,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit
-                )
+                val safeKeyed = keyedImage
+                if (safeKeyed != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = safeKeyed,
+                        contentDescription = "PiP Chroma Key ${pip.name}",
+                        colorFilter = blendFilter,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit
+                    )
+                }
             } else {
                 AsyncImage(
                     model = Uri.parse(pip.uri),

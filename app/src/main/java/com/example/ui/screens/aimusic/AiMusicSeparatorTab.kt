@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -32,12 +34,9 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -52,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -60,16 +60,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.graphics.Brush
-import com.example.media.BackingTrackPreset
 import com.example.media.CustomBackingPreset
-import com.example.media.QuadSeparationResult
-import com.example.media.QuadStemChannelMix
+import com.example.media.DualStemChannelMix
+import com.example.media.SeparationMode
+import com.example.media.SeparationResult
 import com.example.ui.components.PremiumButton
 import com.example.ui.components.PremiumButtonTier
-import com.example.ui.components.premiumGlassSurface
 import com.example.ui.components.premiumPressFx
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.log10
+
+private data class DualQuickPreset(
+    val id: String,
+    val label: String,
+    val vocalGain: Float,
+    val musicGain: Float
+)
+
+private val DUAL_QUICK_PRESETS = listOf(
+    DualQuickPreset("karaoke", "Karaoke", 0f, 1f),
+    DualQuickPreset("acapella", "Vokal Saja", 1f, 0f),
+    DualQuickPreset("vocal_boost", "Fokus Vokal", 1.15f, 0.45f),
+    DualQuickPreset("full_mix", "Vokal + Musik", 1f, 1f)
+)
 
 @Composable
 fun AiMusicSeparatorTab(
@@ -79,28 +93,30 @@ fun AiMusicSeparatorTab(
     progress: Float,
     progressMessage: String,
     errorMessage: String?,
-    quadResult: QuadSeparationResult?,
-    vocalsMix: QuadStemChannelMix,
-    drumsMix: QuadStemChannelMix,
-    bassMix: QuadStemChannelMix,
-    otherMix: QuadStemChannelMix,
+    separationResult: SeparationResult?,
+    separationMode: SeparationMode,
+    vocalMix: DualStemChannelMix,
+    musicMix: DualStemChannelMix,
     masterGain: Float,
     stereoWidth: Float,
     auditionMode: String,
     isPlaying: Boolean,
     playheadFraction: Float,
     isolationStrength: Float,
+    percussionSuppress: Float,
     vocalCleaner: Float,
     vocalDeReverb: Float,
     vocalEnhance: Float,
     customPresets: List<CustomBackingPreset>,
+    onModeChange: (SeparationMode) -> Unit,
     onIsolationChange: (Float) -> Unit,
+    onPercussionSuppressChange: (Float) -> Unit,
     onCleanerChange: (Float) -> Unit,
     onDeReverbChange: (Float) -> Unit,
     onEnhanceChange: (Float) -> Unit,
     onStartSeparate: () -> Unit,
-    onUpdateMix: (QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix, QuadStemChannelMix, Float, Float, String) -> Unit,
-    onApplyPreset: (BackingTrackPreset) -> Unit,
+    onCancelSeparate: () -> Unit = {},
+    onUpdateMix: (DualStemChannelMix, DualStemChannelMix, Float, Float, String) -> Unit,
     onApplyCustomPreset: (CustomBackingPreset) -> Unit,
     onSaveCustomPreset: (String) -> Unit,
     onTogglePlay: () -> Unit,
@@ -127,12 +143,13 @@ fun AiMusicSeparatorTab(
     onSendVocalToPitchCorrection: () -> Unit = {}
 ) {
     var presetName by remember { mutableStateOf("") }
-    var showIsolationSettings by remember { mutableStateOf(quadResult == null) }
+    var showIsolationSettings by remember(separationResult == null) { mutableStateOf(separationResult == null) }
     var showMasterCard by remember { mutableStateOf(false) }
+    var showPresetsCard by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Moises-style Stacked 4-Stem Mixer Console (front & center once separated!)
-        if (quadResult != null) {
+        // Focused 2-Stem Mixer Console (Vokal & Musik)
+        if (separationResult != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -148,16 +165,18 @@ fun AiMusicSeparatorTab(
                         "MIX" to "Campur",
                         "ORIG" to "Asli",
                         "vocals" to "Vokal",
-                        "drums" to "Drum",
-                        "bass" to "Bass",
-                        "other" to "Musik Lain"
+                        "music" to "Musik"
                     ).forEach { (id, lbl) ->
                         StudioPillButton(
                             text = lbl,
                             selected = auditionMode == id,
-                            accent = MoisesPalette.Master,
+                            accent = when (id) {
+                                "vocals" -> MoisesPalette.Vocals
+                                "music" -> MoisesPalette.Master
+                                else -> MoisesPalette.Master
+                            },
                             testTag = "ai_stem_mode_$id",
-                            onClick = { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, stereoWidth, id) }
+                            onClick = { onUpdateMix(vocalMix, musicMix, masterGain, stereoWidth, id) }
                         )
                     }
                 }
@@ -182,7 +201,7 @@ fun AiMusicSeparatorTab(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Berhenti stem" else "Putar stem",
+                            contentDescription = if (isPlaying) "Berhenti" else "Putar Vokal & Musik",
                             tint = Color(0xFF041510),
                             modifier = Modifier.size(22.dp)
                         )
@@ -190,7 +209,7 @@ fun AiMusicSeparatorTab(
                 }
             }
 
-            // Signature Moises 1-Tap Quick Practice Presets directly above the stem mixer
+            // 1-Tap Quick Mix Presets strictly for Vokal & Musik
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -198,29 +217,33 @@ fun AiMusicSeparatorTab(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf(
-                    BackingTrackPreset.KARAOKE to "Karaoke",
-                    BackingTrackPreset.ACAPELLA to "Vokal Saja",
-                    BackingTrackPreset.NO_DRUMS to "Tanpa Drum",
-                    BackingTrackPreset.NO_BASS to "Tanpa Bass",
-                    BackingTrackPreset.FULL_MIX to "Semua Suara"
-                ).forEach { (preset, shortName) ->
-                    val isMatched = kotlin.math.abs(vocalsMix.gain - preset.vocalsGain) < 0.05f &&
-                        kotlin.math.abs(drumsMix.gain - preset.drumsGain) < 0.05f &&
-                        kotlin.math.abs(bassMix.gain - preset.bassGain) < 0.05f &&
-                        kotlin.math.abs(otherMix.gain - preset.otherGain) < 0.05f &&
+                DUAL_QUICK_PRESETS.forEach { preset ->
+                    val isMatched = abs(vocalMix.gain - preset.vocalGain) < 0.05f &&
+                        abs(musicMix.gain - preset.musicGain) < 0.05f &&
+                        vocalMix.muted == (preset.vocalGain <= 0.001f) &&
+                        musicMix.muted == (preset.musicGain <= 0.001f) &&
+                        !vocalMix.solo && !musicMix.solo &&
                         auditionMode == "MIX"
                     StudioPillButton(
-                        text = shortName,
+                        text = preset.label,
                         selected = isMatched,
                         accent = MoisesPalette.Gold,
-                        testTag = "ai_quick_preset_${preset.name.lowercase()}",
-                        onClick = { onApplyPreset(preset) }
+                        testTag = "ai_quick_preset_${preset.id}",
+                        onClick = {
+                            onUpdateMix(
+                                vocalMix.copy(gain = preset.vocalGain, muted = preset.vocalGain <= 0.001f, solo = false),
+                                musicMix.copy(gain = preset.musicGain, muted = preset.musicGain <= 0.001f, solo = false),
+                                masterGain,
+                                stereoWidth,
+                                "MIX"
+                            )
+                        }
                     )
                 }
-                val isMixerModified = listOf(vocalsMix, drumsMix, bassMix, otherMix).any {
-                    it.muted || it.solo || kotlin.math.abs(it.gain - 1f) > 0.03f
-                } || auditionMode != "MIX"
+                val isMixerModified = vocalMix.muted || musicMix.muted || vocalMix.solo || musicMix.solo ||
+                    abs(vocalMix.gain - 1f) > 0.03f || abs(musicMix.gain - 1f) > 0.03f ||
+                    abs(vocalMix.pan) > 0.05f || abs(musicMix.pan) > 0.05f ||
+                    auditionMode != "MIX"
                 if (isMixerModified) {
                     StudioPillButton(
                         text = "Reset Mix",
@@ -232,25 +255,31 @@ fun AiMusicSeparatorTab(
                 }
             }
 
-            // Live Moises Console Status Strip (Active / Mute / Solo readout + 1-tap Reset M/S)
-            val stemsList = listOf(vocalsMix, drumsMix, bassMix, otherMix)
+            // Status & DSP Balance Readout Strip
+            val stemsList = listOf(vocalMix, musicMix)
             val soloCount = stemsList.count { it.solo }
             val mutedCount = stemsList.count { it.muted }
             val activeStemCount = if (soloCount > 0) soloCount else stemsList.count { !it.muted }
-            val masterShaped = kotlin.math.abs(masterGain - 1f) > 0.03f || kotlin.math.abs(stereoWidth - 1f) > 0.03f
+            val masterShaped = abs(masterGain - 1f) > 0.03f || abs(stereoWidth - 1f) > 0.03f
+            val timeSec = String.format(Locale.US, "%.1f", separationResult.processingTimeMs / 1000.0)
+            val sourceBadge = if (separationResult.isStereoSource) "Stereo" else "Mono"
+            val vocPct = (separationResult.vocalEnergyRatio * 100).toInt().coerceIn(0, 100)
+            val musPct = (100 - vocPct).coerceIn(0, 100)
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(MoisesPalette.Surface)
                     .border(0.75.dp, MoisesPalette.Hairline, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
@@ -260,23 +289,23 @@ fun AiMusicSeparatorTab(
                     )
                     Text(
                         text = when {
-                            soloCount > 0 -> "$soloCount Jalur Solo Aktif"
-                            mutedCount > 0 -> "$activeStemCount/4 Aktif • $mutedCount Bisu"
-                            else -> "4/4 Jalur Aktif"
+                            soloCount > 0 -> "Mode Solo Aktif"
+                            mutedCount > 0 -> "$activeStemCount/2 Aktif • $mutedCount Bisu"
+                            else -> "2/2 Siap • $sourceBadge • ${timeSec}d"
                         },
-                        color = Color.White.copy(alpha = 0.88f),
+                        color = Color.White.copy(alpha = 0.9f),
                         fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (soloCount > 0 || mutedCount > 0) {
                     Surface(
                         onClick = {
                             onUpdateMix(
-                                vocalsMix.copy(muted = false, solo = false),
-                                drumsMix.copy(muted = false, solo = false),
-                                bassMix.copy(muted = false, solo = false),
-                                otherMix.copy(muted = false, solo = false),
+                                vocalMix.copy(muted = false, solo = false),
+                                musicMix.copy(muted = false, solo = false),
                                 masterGain,
                                 stereoWidth,
                                 "MIX"
@@ -299,62 +328,43 @@ fun AiMusicSeparatorTab(
                     }
                 } else {
                     Text(
-                        text = "Geser volume atau ketuk jalur untuk kiri/kanan",
+                        text = "V $vocPct% • M $musPct%",
                         color = MoisesPalette.Muted,
                         fontSize = 9.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }
 
-            // Stacked dark instrument track strips (iconic Moises Android layout)
-            MoisesStemTrackRow(
+            // Stacked 2-Track Console: VOKAL & MUSIK ONLY
+            MoisesDualStemRow(
                 name = "Vokal",
+                subtitleTag = "Suara Utama",
                 stemId = "vokal",
                 icon = Icons.Default.Mic,
                 accent = MoisesPalette.Vocals,
-                mix = vocalsMix,
-                wave = quadResult.vocalsWave,
+                mix = vocalMix,
+                wave = separationResult.vocalWaveform,
                 playheadFraction = playheadFraction,
-                onChange = { onUpdateMix(it, drumsMix, bassMix, otherMix, masterGain, stereoWidth, auditionMode) },
+                onChange = { onUpdateMix(it, musicMix, masterGain, stereoWidth, auditionMode) },
                 onExport = { onExportStem("vocals", "Vokal") }
             )
-            MoisesStemTrackRow(
-                name = "Drum",
-                stemId = "drum",
+            MoisesDualStemRow(
+                name = "Musik",
+                subtitleTag = "Instrumental Stereo",
+                stemId = "musik",
                 icon = Icons.Default.MusicNote,
-                accent = MoisesPalette.Drums,
-                mix = drumsMix,
-                wave = quadResult.drumsWave,
+                accent = MoisesPalette.Master,
+                mix = musicMix,
+                wave = separationResult.instrumentalWaveform,
                 playheadFraction = playheadFraction,
-                onChange = { onUpdateMix(vocalsMix, it, bassMix, otherMix, masterGain, stereoWidth, auditionMode) },
-                onExport = { onExportStem("drums", "Drum") }
-            )
-            MoisesStemTrackRow(
-                name = "Bass",
-                stemId = "bass",
-                icon = Icons.Default.GraphicEq,
-                accent = MoisesPalette.Bass,
-                mix = bassMix,
-                wave = quadResult.bassWave,
-                playheadFraction = playheadFraction,
-                onChange = { onUpdateMix(vocalsMix, drumsMix, it, otherMix, masterGain, stereoWidth, auditionMode) },
-                onExport = { onExportStem("bass", "Bass") }
-            )
-            MoisesStemTrackRow(
-                name = "Lainnya",
-                stemId = "lainnya",
-                icon = Icons.Default.Tune,
-                accent = MoisesPalette.Other,
-                mix = otherMix,
-                wave = quadResult.otherWave,
-                playheadFraction = playheadFraction,
-                onChange = { onUpdateMix(vocalsMix, drumsMix, bassMix, it, masterGain, stereoWidth, auditionMode) },
-                onExport = { onExportStem("other", "Lainnya") }
+                onChange = { onUpdateMix(vocalMix, it, masterGain, stereoWidth, auditionMode) },
+                onExport = { onExportStem("music", "Musik") }
             )
 
-            // Direct Studio Bridge: Send separated vocal stem straight to Melodyne Pitch Correction & Auto Harmony
+            // Direct Studio Bridge: Send isolated vocal stem straight to Pitch Correction & Auto Harmony
             PremiumButton(
                 text = if (isSendingToPitch) "Menyiapkan Vokal..." else "Kirim Vokal ke Koreksi Nada & Harmoni",
                 onClick = onSendVocalToPitchCorrection,
@@ -370,23 +380,7 @@ fun AiMusicSeparatorTab(
                 testTag = "ai_send_vocal_to_pitch_btn"
             )
 
-            // Signature 5th channel strip: Smart Metronome Click Track
-            SmartMetronomeMixerRow(
-                bpm = metronomeBpm,
-                beatsPerBar = beatsPerBar,
-                isRunning = metronomeRunning,
-                countInEnabled = countInEnabled,
-                volume = metronomeVolume,
-                currentBeatIndex = currentBeatIndex,
-                onToggle = onToggleMetronome,
-                onToggleCountIn = onToggleCountIn,
-                onHalveBpm = onHalveBpm,
-                onDoubleBpm = onDoubleBpm,
-                onVolumeChange = onMetronomeVolumeChange,
-                onExportClick = onExportClickTrack
-            )
-
-            // Quick Master / Reset / Export row
+            // Quick Export / Reset / Master Controls
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PremiumButton(
                     text = "Simpan Campuran",
@@ -401,7 +395,7 @@ fun AiMusicSeparatorTab(
                     testTag = "ai_export_custom_mix_btn"
                 )
                 PremiumButton(
-                    text = "Simpan 4 Jalur",
+                    text = "Simpan 2 Jalur",
                     onClick = onExportAllStems,
                     tier = PremiumButtonTier.SECONDARY,
                     contentColor = Color.White,
@@ -424,7 +418,7 @@ fun AiMusicSeparatorTab(
                         .testTag("ai_reset_mixer_btn")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.RestartAlt, contentDescription = "Ulang semua jalur ke 100%", tint = Color.White)
+                        Icon(Icons.Default.RestartAlt, contentDescription = "Reset Vokal & Musik ke 100%", tint = Color.White)
                     }
                 }
                 val masterInteraction = remember { MutableInteractionSource() }
@@ -509,93 +503,129 @@ fun AiMusicSeparatorTab(
                 StudioCard(accent = MoisesPalette.Master) {
                     StudioLabeledSlider(
                         "Volume Utama", "${(masterGain * 100).toInt()}%", masterGain, 0f..1.5f, MoisesPalette.Master,
-                        { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, it, stereoWidth, auditionMode) }
+                        { onUpdateMix(vocalMix, musicMix, it, stereoWidth, auditionMode) }
                     )
                     StudioLabeledSlider(
                         "Lebar Stereo", "${(stereoWidth * 100).toInt()}%", stereoWidth, 0f..1.5f, MoisesPalette.Gold,
-                        { onUpdateMix(vocalsMix, drumsMix, bassMix, otherMix, masterGain, it, auditionMode) }
+                        { onUpdateMix(vocalMix, musicMix, masterGain, it, auditionMode) }
                     )
                 }
             }
 
-            // Backing Track Preset Chips
-            StudioCard(accent = MoisesPalette.Gold) {
-                StudioSectionHeader(
-                    title = "Preset Musik Pengiring",
-                    subtitle = "1 ketuk untuk karaoke, vokal saja, tanpa drum atau bass",
-                    accent = MoisesPalette.Gold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    BackingTrackPreset.entries.forEach { preset ->
-                        val matched = kotlin.math.abs(vocalsMix.gain - preset.vocalsGain) < 0.05f &&
-                            kotlin.math.abs(drumsMix.gain - preset.drumsGain) < 0.05f &&
-                            kotlin.math.abs(bassMix.gain - preset.bassGain) < 0.05f &&
-                            kotlin.math.abs(otherMix.gain - preset.otherGain) < 0.05f &&
-                            auditionMode == "MIX"
-                        StudioPillButton(
-                            text = preset.label,
-                            selected = matched,
-                            accent = MoisesPalette.Gold,
-                            onClick = { onApplyPreset(preset) }
-                        )
-                    }
-                }
-                if (customPresets.isNotEmpty()) {
+            // Smart Metronome Row
+            SmartMetronomeMixerRow(
+                bpm = metronomeBpm,
+                beatsPerBar = beatsPerBar,
+                isRunning = metronomeRunning,
+                countInEnabled = countInEnabled,
+                volume = metronomeVolume,
+                currentBeatIndex = currentBeatIndex,
+                onToggle = onToggleMetronome,
+                onToggleCountIn = onToggleCountIn,
+                onHalveBpm = onHalveBpm,
+                onDoubleBpm = onDoubleBpm,
+                onVolumeChange = onMetronomeVolumeChange,
+                onExportClick = onExportClickTrack
+            )
+
+            // Collapsible Custom Preset Saver (Vokal & Musik balance)
+            Surface(
+                color = MoisesPalette.Surface,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(0.8.dp, MoisesPalette.Hairline, RoundedCornerShape(14.dp))
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clickable { showPresetsCard = !showPresetsCard },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        customPresets.forEach { cp ->
-                            StudioPillButton(
-                                text = cp.name,
-                                selected = false,
-                                accent = MoisesPalette.Other,
-                                onClick = { onApplyCustomPreset(cp) }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Preset Keseimbangan Vokal & Musik",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (customPresets.isEmpty()) "Simpan setelan favorit Anda" else "${customPresets.size} preset tersimpan",
+                                color = MoisesPalette.Muted,
+                                fontSize = 10.5.sp
                             )
                         }
+                        Icon(
+                            if (showPresetsCard) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (showPresetsCard) "Tutup preset" else "Buka preset",
+                            tint = MoisesPalette.Muted
+                        )
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = presetName,
-                        onValueChange = { presetName = it },
-                        label = { Text("Simpan preset baru", fontSize = 12.sp) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    PremiumButton(
-                        text = "Simpan",
-                        onClick = {
-                            if (presetName.isNotBlank()) {
-                                onSaveCustomPreset(presetName.trim())
-                                presetName = ""
+                    AnimatedVisibility(visible = showPresetsCard) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (customPresets.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    customPresets.forEach { cp ->
+                                        StudioPillButton(
+                                            text = cp.name,
+                                            selected = false,
+                                            accent = MoisesPalette.Gold,
+                                            onClick = { onApplyCustomPreset(cp) }
+                                        )
+                                    }
+                                }
                             }
-                        },
-                        tier = PremiumButtonTier.PRIMARY,
-                        leadingIcon = Icons.Default.Save,
-                        accentColor = MoisesPalette.Gold,
-                        contentColor = Color(0xFF1A1202),
-                        fontSize = 11.5.sp,
-                        cornerRadius = 12.dp
-                    )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = presetName,
+                                    onValueChange = { presetName = it },
+                                    label = { Text("Nama preset baru", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PremiumButton(
+                                    text = "Simpan",
+                                    onClick = {
+                                        if (presetName.isNotBlank()) {
+                                            onSaveCustomPreset(presetName.trim())
+                                            presetName = ""
+                                        }
+                                    },
+                                    tier = PremiumButtonTier.PRIMARY,
+                                    leadingIcon = Icons.Default.Save,
+                                    accentColor = MoisesPalette.Gold,
+                                    contentColor = Color(0xFF1A1202),
+                                    fontSize = 11.5.sp,
+                                    cornerRadius = 12.dp
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Clean Separation Launcher / Collapsible DSP Settings Card
+        // Focused 2-Stem Separation Launcher & Mode Selector
         Surface(
             color = MoisesPalette.Surface,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, if (quadResult == null) MoisesPalette.Vocals.copy(alpha = 0.5f) else MoisesPalette.Hairline, RoundedCornerShape(16.dp))
+                .border(
+                    1.dp,
+                    if (separationResult == null) MoisesPalette.Vocals.copy(alpha = 0.55f) else MoisesPalette.Hairline,
+                    RoundedCornerShape(16.dp)
+                )
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -604,13 +634,14 @@ fun AiMusicSeparatorTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clickable { showIsolationSettings = !showIsolationSettings },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (quadResult == null) "Pisahkan Vokal & Instrumen" else "Pengaturan Isolasi 4-Stem",
+                            text = if (separationResult == null) "Pisahkan Vokal & Musik" else "Atur Ulang Pemisahan (${separationMode.label})",
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
@@ -625,67 +656,148 @@ fun AiMusicSeparatorTab(
                     }
                     Icon(
                         if (showIsolationSettings) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = "Tampilkan pengaturan",
+                        contentDescription = if (showIsolationSettings) "Tutup pengaturan" else "Buka pengaturan",
                         tint = MoisesPalette.Muted
                     )
                 }
 
-                AnimatedVisibility(visible = showIsolationSettings || quadResult == null) {
+                // Clear 3-mode selector for 2-part Vocal / Music separation
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SeparationMode.entries.forEach { mode ->
+                        val accent = when (mode) {
+                            SeparationMode.STUDIO_BALANCED -> MoisesPalette.Master
+                            SeparationMode.VOCAL_FOCUS -> MoisesPalette.Vocals
+                            SeparationMode.KARAOKE_PRO -> MoisesPalette.Gold
+                        }
+                        StudioPillButton(
+                            text = mode.label,
+                            selected = separationMode == mode,
+                            accent = accent,
+                            testTag = "ai_sep_mode_${mode.name.lowercase()}",
+                            onClick = { onModeChange(mode) }
+                        )
+                    }
+                }
+                Text(
+                    text = separationMode.desc,
+                    color = MoisesPalette.Muted,
+                    fontSize = 10.5.sp
+                )
+
+                AnimatedVisibility(visible = showIsolationSettings || separationResult == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        StudioLabeledSlider("Kekuatan Isolasi Vokal", "${(isolationStrength * 100).toInt()}%", isolationStrength, 0.4f..1f, MoisesPalette.Vocals, onIsolationChange)
-                        StudioLabeledSlider("Pembersih Vokal / Gate", "${(vocalCleaner * 100).toInt()}%", vocalCleaner, 0f..1f, MoisesPalette.Bass, onCleanerChange)
-                        StudioLabeledSlider("Kurangi Gema Vokal", "${(vocalDeReverb * 100).toInt()}%", vocalDeReverb, 0f..1f, MoisesPalette.Master, onDeReverbChange)
-                        StudioLabeledSlider("Kejernihan Vokal", "${(vocalEnhance * 100).toInt()}%", vocalEnhance, 0f..1f, MoisesPalette.Other, onEnhanceChange)
+                        StudioLabeledSlider(
+                            "Kekuatan Isolasi Vokal", "${(isolationStrength * 100).toInt()}%",
+                            isolationStrength, 0.4f..1f, MoisesPalette.Vocals, onIsolationChange
+                        )
+                        StudioLabeledSlider(
+                            "Redam Bocor Drum / Perkusi", "${(percussionSuppress * 100).toInt()}%",
+                            percussionSuppress, 0f..1f, MoisesPalette.Drums, onPercussionSuppressChange
+                        )
+                        StudioLabeledSlider(
+                            "Pembersih Sela Vokal (Gate)", "${(vocalCleaner * 100).toInt()}%",
+                            vocalCleaner, 0f..1f, MoisesPalette.Bass, onCleanerChange
+                        )
+                        StudioLabeledSlider(
+                            "Kurangi Gema Vokal", "${(vocalDeReverb * 100).toInt()}%",
+                            vocalDeReverb, 0f..1f, MoisesPalette.Master, onDeReverbChange
+                        )
+                        StudioLabeledSlider(
+                            "Kejernihan Vokal (Air)", "${(vocalEnhance * 100).toInt()}%",
+                            vocalEnhance, 0f..1f, MoisesPalette.Other, onEnhanceChange
+                        )
                         StudioInfoBanner(
-                            text = "Pemrosesan perangkat memisahkan Vokal, Drum, Bass & Instrumen Lain. Pemisahan jalur lanjutan membutuhkan layanan awan.",
-                            accent = MoisesPalette.Bass
+                            text = "Fokus memisahkan 2 bagian saja: Vokal dan Musik (Instrumental Stereo). Lebih cepat, jernih, dan hemat memori perangkat.",
+                            accent = MoisesPalette.Master
                         )
                     }
                 }
 
                 if (isSeparating) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = progressMessage.ifBlank { "Memisahkan Vokal & Musik..." },
+                            color = MoisesPalette.Master,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "${(progress.coerceIn(0f, 1f) * 100).toInt()}%",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     LinearProgressIndicator(
                         progress = { progress.coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
                         color = MoisesPalette.Master,
                         trackColor = Color.White.copy(alpha = 0.1f)
                     )
-                    Text(progressMessage, color = MoisesPalette.Master, fontSize = 11.5.sp)
                 }
 
                 if (!errorMessage.isNullOrBlank()) {
                     StudioInfoBanner(text = "Pemrosesan gagal: $errorMessage", accent = AiStudioColors.Red)
                 }
 
-                PremiumButton(
-                    text = if (quadResult == null) "Pisahkan 4 Stem Sekarang" else "Proses Ulang 4 Stem",
-                    onClick = onStartSeparate,
-                    enabled = hasActiveTrack && !isSeparating,
-                    isLoading = isSeparating,
-                    tier = if (quadResult == null) PremiumButtonTier.PRIMARY else PremiumButtonTier.ACTION,
-                    leadingIcon = Icons.Default.GraphicEq,
-                    accentColor = if (quadResult == null) MoisesPalette.Vocals else MoisesPalette.RowBg,
-                    contentColor = if (quadResult == null) Color(0xFF140624) else Color.White,
-                    fontSize = 13.sp,
-                    cornerRadius = 12.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                    testTag = "ai_studio_separate_btn"
-                )
+                if (isSeparating) {
+                    PremiumButton(
+                        text = "Batal Pemisahan",
+                        onClick = onCancelSeparate,
+                        tier = PremiumButtonTier.DANGER,
+                        leadingIcon = Icons.Default.Close,
+                        accentColor = AiStudioColors.Red,
+                        contentColor = Color.White,
+                        fontSize = 12.5.sp,
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "ai_studio_separate_cancel_btn"
+                    )
+                } else {
+                    PremiumButton(
+                        text = if (separationResult == null) "Pisahkan Vokal & Musik" else "Proses Ulang Vokal & Musik",
+                        onClick = onStartSeparate,
+                        enabled = hasActiveTrack,
+                        tier = if (separationResult == null) PremiumButtonTier.PRIMARY else PremiumButtonTier.ACTION,
+                        leadingIcon = Icons.Default.GraphicEq,
+                        accentColor = if (separationResult == null) MoisesPalette.Vocals else MoisesPalette.RowBg,
+                        contentColor = if (separationResult == null) Color(0xFF140624) else Color.White,
+                        fontSize = 13.sp,
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "ai_studio_separate_btn"
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun MoisesStemTrackRow(
+private fun MoisesDualStemRow(
     name: String,
-    stemId: String = name.lowercase(),
+    subtitleTag: String,
+    stemId: String,
     icon: ImageVector,
     accent: Color,
-    mix: QuadStemChannelMix,
+    mix: DualStemChannelMix,
     wave: FloatArray,
     playheadFraction: Float,
-    onChange: (QuadStemChannelMix) -> Unit,
+    onChange: (DualStemChannelMix) -> Unit,
     onExport: () -> Unit
 ) {
     var showPan by remember { mutableStateOf(false) }
@@ -697,23 +809,22 @@ private fun MoisesStemTrackRow(
             .fillMaxWidth()
             .border(
                 width = 1.dp,
-                color = if (mix.solo) accent.copy(alpha = 0.85f) else if (mix.muted) MoisesPalette.Hairline else accent.copy(alpha = 0.25f),
+                color = if (mix.solo) accent.copy(alpha = 0.88f) else if (mix.muted) MoisesPalette.Hairline else accent.copy(alpha = 0.30f),
                 shape = RoundedCornerShape(14.dp)
             )
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            // Signature colored left instrument edge
             Box(
                 modifier = Modifier
-                    .width(4.dp)
-                    .height(if (showPan) 128.dp else 88.dp)
+                    .width(5.dp)
+                    .height(if (showPan) 136.dp else 94.dp)
                     .background(if (mix.muted) Color.White.copy(alpha = 0.14f) else accent)
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -722,16 +833,16 @@ private fun MoisesStemTrackRow(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(accent.copy(alpha = if (mix.muted) 0.08f else 0.18f)),
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(accent.copy(alpha = if (mix.muted) 0.08f else 0.20f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             icon,
                             contentDescription = name,
                             tint = if (mix.muted) MoisesPalette.Muted else accent,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     Spacer(Modifier.width(4.dp))
@@ -744,39 +855,46 @@ private fun MoisesStemTrackRow(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = name,
                                 color = if (mix.muted) MoisesPalette.Muted else Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 maxLines = 1
+                            )
+                            Text(
+                                text = "• $subtitleTag",
+                                color = MoisesPalette.Muted,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Icon(
                                 if (showPan) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = if (showPan) "Sembunyikan geser stereo $name" else "Atur geser stereo $name",
+                                contentDescription = if (showPan) "Tutup geser kiri/kanan $name" else "Atur kiri/kanan $name",
                                 tint = MoisesPalette.Muted.copy(alpha = 0.85f),
                                 modifier = Modifier.size(14.dp)
                             )
                         }
                         val dbText = if (mix.gain <= 0.01f) "-∞ dB" else {
-                            val db = 20.0 * kotlin.math.log10(mix.gain.toDouble())
-                            String.format(java.util.Locale.US, "%+.1f dB", db)
+                            val db = 20.0 * log10(mix.gain.toDouble())
+                            String.format(Locale.US, "%+.1f dB", db)
                         }
-                        val isGainChanged = kotlin.math.abs(mix.gain - 1f) > 0.03f || kotlin.math.abs(mix.pan) > 0.05f
+                        val isGainChanged = abs(mix.gain - 1f) > 0.03f || abs(mix.pan) > 0.05f
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
                                 text = "${(mix.gain * 100).toInt()}% • $dbText" + when {
-                                    mix.pan < -0.1f -> " • L${(-mix.pan * 100).toInt()}"
-                                    mix.pan > 0.1f -> " • R${(mix.pan * 100).toInt()}"
+                                    mix.pan < -0.1f -> " • Kiri ${(-mix.pan * 100).toInt()}"
+                                    mix.pan > 0.1f -> " • Kanan ${(mix.pan * 100).toInt()}"
                                     else -> ""
                                 },
-                                color = accent.copy(alpha = if (mix.muted) 0.45f else 0.9f),
-                                fontSize = 9.sp,
+                                color = accent.copy(alpha = if (mix.muted) 0.45f else 0.92f),
+                                fontSize = 9.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -786,7 +904,7 @@ private fun MoisesStemTrackRow(
                                 Text(
                                     text = "0dB",
                                     color = accent,
-                                    fontSize = 8.sp,
+                                    fontSize = 8.5.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Black,
                                     modifier = Modifier
@@ -800,13 +918,13 @@ private fun MoisesStemTrackRow(
                             }
                         }
                     }
-                    // M (Mute) circular button with 48.dp touch target
+
                     val stemKey = stemId.lowercase().replace(Regex("[^a-z0-9]+"), "_")
                     val muteInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(30.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .premiumPressFx(muteInteraction, CircleShape, accentGlow = if (mix.muted) AiStudioColors.Red else null, isDark = true)
                             .background(if (mix.muted) AiStudioColors.Red else Color.White.copy(alpha = 0.08f))
@@ -822,12 +940,11 @@ private fun MoisesStemTrackRow(
                             fontWeight = FontWeight.Black
                         )
                     }
-                    // S (Solo) circular button with 48.dp touch target
                     val soloInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(30.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .premiumPressFx(soloInteraction, CircleShape, accentGlow = if (mix.solo) MoisesPalette.Drums else null, isDark = true)
                             .background(if (mix.solo) MoisesPalette.Drums else Color.White.copy(alpha = 0.08f))
@@ -849,25 +966,24 @@ private fun MoisesStemTrackRow(
                     ) {
                         Icon(
                             Icons.Default.Download,
-                            contentDescription = "Unduh jalur $name",
-                            tint = accent.copy(alpha = 0.9f),
-                            modifier = Modifier.size(18.dp)
+                            contentDescription = "Simpan jalur $name",
+                            tint = accent.copy(alpha = 0.92f),
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
 
-                // Integrated waveform backdrop + smooth horizontal volume fader
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(34.dp),
+                        .height(36.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     StudioWaveformCanvas(
                         waveform = wave,
                         playheadFraction = playheadFraction,
-                        accent = if (mix.muted) Color.White.copy(alpha = 0.16f) else accent.copy(alpha = 0.45f),
-                        modifier = Modifier.fillMaxWidth().height(28.dp)
+                        accent = if (mix.muted) Color.White.copy(alpha = 0.16f) else accent.copy(alpha = 0.48f),
+                        modifier = Modifier.fillMaxWidth().height(30.dp)
                     )
                     Slider(
                         value = mix.gain.coerceIn(0f, 1.4f),
@@ -884,12 +1000,12 @@ private fun MoisesStemTrackRow(
 
                 AnimatedVisibility(visible = showPan) {
                     val panLabel = when {
-                        mix.pan < -0.1f -> "L${(-mix.pan * 100).toInt()}"
-                        mix.pan > 0.1f -> "R${(mix.pan * 100).toInt()}"
-                        else -> "Tengah (C)"
+                        mix.pan < -0.1f -> "Kiri ${(-mix.pan * 100).toInt()}"
+                        mix.pan > 0.1f -> "Kanan ${(mix.pan * 100).toInt()}"
+                        else -> "Tengah"
                     }
                     StudioLabeledSlider(
-                        "Pan Stereo", panLabel, mix.pan, -1f..1f, Color.White.copy(alpha = 0.82f),
+                        "Geser Stereo (Kiri / Kanan)", panLabel, mix.pan, -1f..1f, Color.White.copy(alpha = 0.85f),
                         { onChange(mix.copy(pan = it)) }
                     )
                 }

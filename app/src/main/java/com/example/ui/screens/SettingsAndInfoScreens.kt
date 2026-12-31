@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -39,6 +40,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.core.data.UserPreferences
+import com.example.core.util.FormatUtils
 import com.example.ui.Routes
 import com.example.ui.components.LuxuryTopBar
 import com.example.ui.components.shareText
@@ -90,6 +94,7 @@ fun SettingsCenterScreen(
 ) {
     val context = LocalContext.current
     val ext = LocalLembataColors.current
+    var pendingConfirm by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(title = "Pengaturan", subtitle = "Tampilan, bahasa, pemutaran & privasi", onBack = onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -132,11 +137,15 @@ fun SettingsCenterScreen(
             }
             item {
                 SettingsCard("Pemutaran") {
-                    Text("Kecepatan Awal: ${prefs.defaultPlaybackSpeed}x", style = MaterialTheme.typography.labelLarge)
+                    Text("Kecepatan Awal: ${FormatUtils.formatSpeed(prefs.defaultPlaybackSpeed)}", style = MaterialTheme.typography.labelLarge)
                     Slider(
-                        value = prefs.defaultPlaybackSpeed,
-                        onValueChange = onSetPlaybackSpeed,
-                        valueRange = 0.5f..2.5f
+                        value = prefs.defaultPlaybackSpeed.coerceIn(0.5f, 2.5f),
+                        onValueChange = { raw ->
+                            val snapped = (kotlin.math.round(raw * 20f) / 20f).coerceIn(0.5f, 2.5f)
+                            onSetPlaybackSpeed(snapped)
+                        },
+                        valueRange = 0.5f..2.5f,
+                        steps = 39
                     )
                     Text("Ukuran Subtitle: ${prefs.subtitleSizeSp.toInt()} sp", style = MaterialTheme.typography.labelLarge)
                     Slider(value = prefs.subtitleSizeSp, onValueChange = onSetSubtitleSize, valueRange = 12f..28f)
@@ -163,9 +172,36 @@ fun SettingsCenterScreen(
             item {
                 SettingsCard("Penyimpanan & Privasi") {
                     OutlinedButton(onClick = onClearCache, modifier = Modifier.fillMaxWidth()) { Text("Bersihkan Cache Aplikasi") }
-                    OutlinedButton(onClick = onClearSearchHistory, modifier = Modifier.fillMaxWidth()) { Text("Hapus Riwayat Pencarian") }
-                    OutlinedButton(onClick = onClearWatchHistory, modifier = Modifier.fillMaxWidth()) { Text("Hapus Riwayat Tontonan YouTube") }
-                    OutlinedButton(onClick = onClearPlaybackHistory, modifier = Modifier.fillMaxWidth()) { Text("Hapus Riwayat Pemutaran") }
+                    OutlinedButton(
+                        onClick = {
+                            pendingConfirm = Triple(
+                                "Hapus Riwayat Pencarian?",
+                                "Semua kata kunci pencarian lokal akan dihapus.",
+                                onClearSearchHistory
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Hapus Riwayat Pencarian") }
+                    OutlinedButton(
+                        onClick = {
+                            pendingConfirm = Triple(
+                                "Hapus Riwayat YouTube?",
+                                "Riwayat tontonan YouTube yang tersimpan di perangkat akan dihapus.",
+                                onClearWatchHistory
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Hapus Riwayat Tontonan YouTube") }
+                    OutlinedButton(
+                        onClick = {
+                            pendingConfirm = Triple(
+                                "Hapus Riwayat Pemutaran?",
+                                "Catatan pemutaran musik dan video lokal akan direset.",
+                                onClearPlaybackHistory
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Hapus Riwayat Pemutaran") }
                     OutlinedButton(
                         onClick = {
                             runCatching {
@@ -186,13 +222,42 @@ fun SettingsCenterScreen(
                         OutlinedButton(onClick = { onNavigate(Routes.ABOUT) }, modifier = Modifier.weight(1f)) { Text("Tentang") }
                     }
                     Button(
-                        onClick = onResetSettings,
+                        onClick = {
+                            pendingConfirm = Triple(
+                                "Ulang Pengaturan?",
+                                "Tema, bahasa, kecepatan awal, dan preferensi lainnya akan kembali ke nilai awal.",
+                                onResetSettings
+                            )
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Ulang Pengaturan ke Awal", color = ext.onAccent) }
                 }
             }
         }
+    }
+
+    pendingConfirm?.let { (title, body, action) ->
+        AlertDialog(
+            onDismissRequest = { pendingConfirm = null },
+            title = { Text(title) },
+            text = { Text(body) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingConfirm = null
+                        action()
+                    }
+                ) {
+                    Text("Ya, Lanjutkan", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConfirm = null }) {
+                    Text("Batal")
+                }
+            }
+        )
     }
 }
 
@@ -339,17 +404,33 @@ fun FeedbackCenterScreen(onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Subjek") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("Pesan / Detail Masalah") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = subject,
+                        onValueChange = { subject = it },
+                        label = { Text("Subjek") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("feedback_subject_input")
+                    )
+                    OutlinedTextField(
+                        value = message,
+                        onValueChange = { message = it },
+                        label = { Text("Pesan / Detail Masalah") },
+                        supportingText = if (message.isBlank()) {
+                            { Text("Tulis minimal satu kalimat agar masukan dapat dibagikan.") }
+                        } else null,
+                        minLines = 4,
+                        modifier = Modifier.fillMaxWidth().testTag("feedback_message_input")
+                    )
                     Button(
                         onClick = {
                             if (message.isNotBlank()) {
                                 shareText(context, subject, "$message\n\n— LEMBATA PRIME v${BuildConfig.VERSION_NAME} (Kode ${BuildConfig.VERSION_CODE})")
                             }
                         },
+                        enabled = message.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Bagikan Masukan", color = ext.onAccent) }
+                        modifier = Modifier.fillMaxWidth().testTag("feedback_share_button")
+                    ) { Text("Bagikan Masukan", color = if (message.isNotBlank()) ext.onAccent else MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         }

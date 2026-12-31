@@ -53,6 +53,8 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Diamond
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FilterBAndW
 import androidx.compose.material.icons.filled.Flip
@@ -135,6 +137,7 @@ internal enum class CapCutClipAction(val label: String, val icon: ImageVector) {
     SPLIT("Bagi", Icons.Default.ContentCut),
     SPEED("Kecepatan", Icons.Default.Speed),
     VOLUME("Volume", Icons.Default.VolumeUp),
+    EXTRACT_AUDIO("Ekstrak", Icons.Default.GraphicEq),
     OPACITY("Opasitas", Icons.Default.Opacity),
     ANIMATION("Animasi", Icons.Default.Animation),
     DELETE("Hapus", Icons.Default.Delete),
@@ -142,15 +145,16 @@ internal enum class CapCutClipAction(val label: String, val icon: ImageVector) {
     REPLACE("Ganti", Icons.Default.SwapHoriz),
     MOVE_LEFT("Kiri", Icons.AutoMirrored.Filled.ArrowBack),
     MOVE_RIGHT("Kanan", Icons.AutoMirrored.Filled.ArrowForward),
+    CROP("Ubah", Icons.Default.Crop),
     ROTATE("Putar", Icons.Default.RotateRight),
     FLIP("Balik", Icons.Default.Flip),
-    CROP("Potong", Icons.Default.Crop),
     MASK("Bentuk", Icons.Default.FilterBAndW),
-    CHROMA("Hapus Latar", Icons.Default.AutoFixHigh),
+    CHROMA("Kroma", Icons.Default.AutoFixHigh),
     FREEZE("Bekukan", Icons.Default.AcUnit),
     REVERSE("Mundur", Icons.Default.SlowMotionVideo),
     STABILIZE("Stabil", Icons.Default.Tune),
-    BLEND("Campur", Icons.Default.BlurOn)
+    BLEND("Campur", Icons.Default.BlurOn),
+    APPLY_ALL("Semua", Icons.Default.DoneAll)
 }
 
 @Composable
@@ -332,7 +336,7 @@ internal fun CapCutTransportRow(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "${formatTimelineSec(playheadMs)}",
+                text = formatTimelineTenths(playheadMs),
                 color = if (isPlaying) CapCutPalette.Accent else Color.White,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
@@ -340,9 +344,9 @@ internal fun CapCutTransportRow(
                 maxLines = 1
             )
             Text(
-                text = "/ ${formatTimelineSec(totalDurationMs)}",
+                text = "/ ${formatTimelineTenths(totalDurationMs)}",
                 color = CapCutPalette.Muted,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 1
             )
@@ -461,6 +465,8 @@ internal fun CapCutMultiTrackTimeline(
     onJumpToAudio: () -> Unit,
     onJumpToText: () -> Unit,
     onSelectTextMs: (Long) -> Unit = { onJumpToText() },
+    onSelectTextItem: (id: String, startMs: Long) -> Unit = { _, startMs -> onSelectTextMs(startMs) },
+    onOpenStickers: () -> Unit = {},
     onToggleEnding: () -> Unit = {}
 ) {
     val activeClip = state.activeClip
@@ -768,6 +774,25 @@ internal fun CapCutMultiTrackTimeline(
                                             if (clip.stabilized) {
                                                 MicroBadge("STABIL", Color(0xFF28E09B))
                                             }
+                                            if (clip.chromaKeyEnabled) {
+                                                MicroBadge("KROMA", Color(0xFF28E09B))
+                                            }
+                                        }
+
+                                        // Real per-clip keyframe diamonds rendered directly along clip strip
+                                        if (clip.keyframes.isNotEmpty()) {
+                                            clip.keyframes.forEach { kf ->
+                                                val kfOffsetDp = (clipWidthDp.value * kf.timeFraction.coerceIn(0.06f, 0.94f) - 4f).coerceAtLeast(8f).dp
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopStart)
+                                                        .padding(start = kfOffsetDp, top = 19.dp)
+                                                        .size(8.dp)
+                                                        .rotate(45f)
+                                                        .background(CapCutPalette.Accent)
+                                                        .border(0.8.dp, Color.Black)
+                                                )
+                                            }
                                         }
 
                                         // Draggable Signature White Trim Grip Handles on selected clip edges
@@ -789,10 +814,13 @@ internal fun CapCutMultiTrackTimeline(
                                 }
                             }
 
-                            // Zero-drift transition connector badges floating cleanly over clip seams
+                            // Per-seam transition connector badges floating cleanly over clip seams
                             var seamOffsetDp = 0f
                             for (idx in 0 until state.clips.lastIndex) {
-                                seamOffsetDp += ((state.clips[idx].activeDurationMs / 1000f) * dpPerSec).coerceIn(52f, 2400f)
+                                val seamClip = state.clips[idx]
+                                val seamTr = seamClip.transitionOut.ifBlank { state.activeTransition }
+                                val hasTr = seamTr != "Cut"
+                                seamOffsetDp += ((seamClip.activeDurationMs / 1000f) * dpPerSec).coerceIn(52f, 2400f)
                                 Box(
                                     modifier = Modifier
                                         .padding(start = (seamOffsetDp - 24f).coerceAtLeast(0f).dp)
@@ -804,16 +832,16 @@ internal fun CapCutMultiTrackTimeline(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .height(17.dp)
+                                            .height(18.dp)
                                             .clip(RoundedCornerShape(4.dp))
-                                            .background(if (state.activeTransition != "Cut") CapCutPalette.Accent else Color.White)
+                                            .background(if (hasTr) CapCutPalette.Accent else Color.White)
                                             .border(1.dp, CapCutPalette.Bg, RoundedCornerShape(4.dp))
-                                            .padding(horizontal = if (state.activeTransition != "Cut") 3.dp else 4.dp),
+                                            .padding(horizontal = if (hasTr) 4.dp else 4.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (state.activeTransition != "Cut") {
+                                        if (hasTr) {
                                             Text(
-                                                text = state.activeTransition.take(3).uppercase(Locale.US),
+                                                text = seamTr.take(3).uppercase(Locale.US),
                                                 color = CapCutPalette.AccentInk,
                                                 fontSize = 6.5.sp,
                                                 fontWeight = FontWeight.Black,
@@ -979,18 +1007,23 @@ internal fun CapCutMultiTrackTimeline(
                     } else {
                         state.texts.take(10).forEach { txt ->
                             val textWidthDp = (((txt.endMs - txt.startMs).coerceAtLeast(1500L) / 1000f) * dpPerSec).coerceIn(64f, 480f).dp
+                            val isSelectedTxt = txt.id == state.selectedTextId
                             val txtInt = remember(txt.id) { MutableInteractionSource() }
                             Surface(
-                                onClick = { onSelectTextMs(txt.startMs) },
+                                onClick = { onSelectTextItem(txt.id, txt.startMs) },
                                 interactionSource = txtInt,
-                                color = CapCutPalette.TextTrack.copy(alpha = 0.92f),
+                                color = if (isSelectedTxt) Color(0xFFFFC857) else CapCutPalette.TextTrack.copy(alpha = 0.9f),
                                 shape = RoundedCornerShape(5.dp),
                                 modifier = Modifier
                                     .height(22.dp)
                                     .width(textWidthDp)
                                     .clip(RoundedCornerShape(5.dp))
                                     .premiumPressFx(txtInt, RoundedCornerShape(5.dp), accentGlow = CapCutPalette.TextTrack, isDark = true)
-                                    .border(0.75.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
+                                    .border(
+                                        if (isSelectedTxt) 1.4.dp else 0.75.dp,
+                                        if (isSelectedTxt) Color.White else Color.White.copy(alpha = 0.45f),
+                                        RoundedCornerShape(5.dp)
+                                    )
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1005,6 +1038,33 @@ internal fun CapCutMultiTrackTimeline(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Sticker / Label Track (shows active stickers or compact add pill)
+                if (state.stickers.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        state.stickers.take(8).forEach { st ->
+                            Surface(
+                                onClick = onOpenStickers,
+                                color = Color(0xFFFF6B8A).copy(alpha = 0.25f),
+                                shape = RoundedCornerShape(5.dp),
+                                modifier = Modifier
+                                    .height(20.dp)
+                                    .border(0.75.dp, Color(0xFFFF6B8A).copy(alpha = 0.75f), RoundedCornerShape(5.dp))
+                            ) {
+                                Text(
+                                    text = st.content,
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
                             }
                         }
                     }
@@ -1035,10 +1095,15 @@ internal fun CapCutMultiTrackTimeline(
                                 val bars = (size.width / 8f).toInt().coerceIn(24, 160)
                                 val step = size.width / bars
                                 val mid = size.height / 2f
+                                val fadeInBars = if (state.audioFadeInMs > 0L) (bars * 0.16f).toInt().coerceAtLeast(3) else 0
+                                val fadeOutBars = if (state.audioFadeOutMs > 0L) (bars * 0.16f).toInt().coerceAtLeast(3) else 0
                                 for (i in 0 until bars) {
-                                    val h = (0.25f + 0.65f * abs(sin(i * 0.72).toFloat())) * size.height * 0.42f
+                                    var env = 1f
+                                    if (fadeInBars > 0 && i < fadeInBars) env = (i + 1f) / fadeInBars
+                                    if (fadeOutBars > 0 && i >= bars - fadeOutBars) env = minOf(env, (bars - i).toFloat() / fadeOutBars)
+                                    val h = (0.25f + 0.65f * abs(sin(i * 0.72).toFloat())) * size.height * 0.42f * env
                                     drawLine(
-                                        color = CapCutPalette.AudioTrack.copy(alpha = 0.48f),
+                                        color = CapCutPalette.AudioTrack.copy(alpha = 0.5f),
                                         start = Offset(i * step + 2f, mid - h),
                                         end = Offset(i * step + 2f, mid + h),
                                         strokeWidth = 2f,
@@ -1165,6 +1230,8 @@ internal fun CapCutBottomToolbar(
     ratioLabel: String = "",
     onSelectSection: (VideoStudioSection) -> Unit,
     onQuickOverlay: () -> Unit = {},
+    onQuickStickers: () -> Unit = {},
+    onQuickAdjust: () -> Unit = {},
     onCycleRatio: () -> Unit = {},
     onExitClipMode: () -> Unit,
     onClipAction: (CapCutClipAction) -> Unit
@@ -1222,11 +1289,11 @@ internal fun CapCutBottomToolbar(
                             val isDanger = action == CapCutClipAction.DELETE
                             val isActive = when (action) {
                                 CapCutClipAction.SPEED -> (activeClip?.speed ?: 1f) != 1f
-                                CapCutClipAction.VOLUME -> (activeClip?.volume ?: 1f) <= 0.05f
+                                CapCutClipAction.VOLUME -> (activeClip?.volume ?: 1f) <= 0.05f || (activeClip?.audioFadeInMs ?: 0L) > 0L || (activeClip?.audioFadeOutMs ?: 0L) > 0L
                                 CapCutClipAction.OPACITY -> (activeClip?.opacity ?: 1f) < 0.99f
                                 CapCutClipAction.ROTATE -> (activeClip?.rotationDeg ?: 0) != 0
-                                CapCutClipAction.FLIP -> activeClip?.flipH == true
-                                CapCutClipAction.CROP -> (activeClip?.cropZoom ?: 1f) > 1.02f
+                                CapCutClipAction.FLIP -> activeClip?.flipH == true || activeClip?.flipV == true
+                                CapCutClipAction.CROP -> (activeClip?.cropZoom ?: 1f) > 1.02f || (activeClip?.panX ?: 0f) != 0f || (activeClip?.panY ?: 0f) != 0f
                                 CapCutClipAction.MASK -> (activeClip?.maskShape ?: MaskShape.NONE) != MaskShape.NONE
                                 CapCutClipAction.CHROMA -> activeClip?.chromaKeyEnabled == true
                                 CapCutClipAction.REVERSE -> activeClip?.reversed == true
@@ -1235,8 +1302,9 @@ internal fun CapCutBottomToolbar(
                                 else -> false
                             }
                             if (action == CapCutClipAction.DUPLICATE ||
-                                action == CapCutClipAction.ROTATE ||
-                                action == CapCutClipAction.FREEZE
+                                action == CapCutClipAction.CROP ||
+                                action == CapCutClipAction.FREEZE ||
+                                action == CapCutClipAction.APPLY_ALL
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -1401,6 +1469,82 @@ internal fun CapCutBottomToolbar(
                                 )
                                 Box(modifier = Modifier.width(16.dp).height(2.dp))
                             }
+                            val stkInteraction = remember { MutableInteractionSource() }
+                            Column(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .widthIn(min = 58.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .premiumPressFx(
+                                        interactionSource = stkInteraction,
+                                        shape = RoundedCornerShape(10.dp),
+                                        accentGlow = null,
+                                        isDark = true
+                                    )
+                                    .clickable(
+                                        interactionSource = stkInteraction,
+                                        indication = androidx.compose.material3.ripple(color = Color.White.copy(alpha = 0.22f)),
+                                        onClick = onQuickStickers
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .testTag("ve_tab_stickers"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEmotions,
+                                    contentDescription = "Tambah Stiker & Label",
+                                    tint = Color.White.copy(alpha = 0.82f),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                                Text(
+                                    text = "Stiker",
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                                Box(modifier = Modifier.width(16.dp).height(2.dp))
+                            }
+                        }
+                        if (sec == VideoStudioSection.EFFECTS) {
+                            val adjInteraction = remember { MutableInteractionSource() }
+                            Column(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .widthIn(min = 58.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .premiumPressFx(
+                                        interactionSource = adjInteraction,
+                                        shape = RoundedCornerShape(10.dp),
+                                        accentGlow = null,
+                                        isDark = true
+                                    )
+                                    .clickable(
+                                        interactionSource = adjInteraction,
+                                        indication = androidx.compose.material3.ripple(color = Color.White.copy(alpha = 0.22f)),
+                                        onClick = onQuickAdjust
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .testTag("ve_tab_adjust"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = "Sesuaikan Warna",
+                                    tint = Color.White.copy(alpha = 0.82f),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                                Text(
+                                    text = "Sesuai",
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                                Box(modifier = Modifier.width(16.dp).height(2.dp))
+                            }
                         }
                         if (sec == VideoStudioSection.ANIMATION) {
                             val ratioInteraction = remember { MutableInteractionSource() }
@@ -1427,7 +1571,7 @@ internal fun CapCutBottomToolbar(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AspectRatio,
-                                    contentDescription = "Ganti rasio kanvas",
+                                    contentDescription = "Rasio & Latar Kanvas",
                                     tint = Color.White.copy(alpha = 0.82f),
                                     modifier = Modifier.size(21.dp)
                                 )
@@ -1475,4 +1619,11 @@ private fun sectionBottomLabel(sec: VideoStudioSection): String = when (sec) {
 private fun formatTimelineSec(ms: Long): String {
     val sec = (ms / 1000L).coerceAtLeast(0L)
     return String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
+}
+
+private fun formatTimelineTenths(ms: Long): String {
+    val safe = ms.coerceAtLeast(0L)
+    val sec = safe / 1000L
+    val tenths = (safe % 1000L) / 100L
+    return String.format(Locale.US, "%02d:%02d.%d", sec / 60L, sec % 60L, tenths)
 }

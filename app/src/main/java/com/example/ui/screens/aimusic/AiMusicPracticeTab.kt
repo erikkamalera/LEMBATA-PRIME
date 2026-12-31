@@ -179,7 +179,7 @@ fun AiMusicPracticeTab(
                         1.dp,
                         when {
                             reading == null -> MoisesPalette.Hairline
-                            reading!!.isInTune -> MoisesPalette.Master
+                            reading?.isInTune == true -> MoisesPalette.Master
                             else -> MoisesPalette.Gold
                         },
                         RoundedCornerShape(14.dp)
@@ -232,7 +232,8 @@ fun AiMusicPracticeTab(
                                 .height(10.dp)
                                 .background(MoisesPalette.Master.copy(alpha = 0.7f))
                         )
-                        if (reading != null) {
+                        val needleReading = reading
+                        if (needleReading != null) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 val bias = ((centsFrac + 1f) * 0.5f).coerceIn(0.03f, 0.97f)
                                 Spacer(Modifier.weight(bias))
@@ -241,7 +242,7 @@ fun AiMusicPracticeTab(
                                         .width(8.dp)
                                         .height(10.dp)
                                         .background(
-                                            if (reading!!.isInTune) MoisesPalette.Master else MoisesPalette.Gold,
+                                            if (needleReading.isInTune) MoisesPalette.Master else MoisesPalette.Gold,
                                             RoundedCornerShape(4.dp)
                                         )
                                 )

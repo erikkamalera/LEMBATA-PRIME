@@ -1394,7 +1394,7 @@ internal fun VocalRecorderPanel(
                 ) {
                     Text("Penguatan Mic (Gain)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "${String.format("%.1f", inputGain)}×",
+                        "${String.format(java.util.Locale.US, "%.1f", inputGain)}×",
                         color = if (inputGain > 1.8f) VrGold else VrCyan,
                         fontSize = 11.5.sp,
                         fontFamily = FontFamily.Monospace,
@@ -1521,7 +1521,8 @@ internal fun VocalRecorderPanel(
                             modifier = Modifier.weight(1f),
                             testTag = "vocal_calibrate_room_btn"
                         )
-                        if (calibratedFloorDb != null) {
+                        val floorDb = calibratedFloorDb
+                        if (floorDb != null) {
                             Surface(
                                 onClick = {
                                     calibratedFloorDb = null
@@ -1539,7 +1540,7 @@ internal fun VocalRecorderPanel(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        "${calibratedFloorDb!!.roundToInt()} dBFS ×",
+                                        "${floorDb.roundToInt()} dBFS ×",
                                         color = VrGreen,
                                         fontSize = 10.5.sp,
                                         fontFamily = FontFamily.Monospace,
@@ -2209,9 +2210,10 @@ private fun VocalTakeRecordCard(
                         onPlay(record.mixPreviewUri, record.mixPreviewFileName ?: "Mix_Karaoke.wav")
                     }
                 }
-                if (record.isVocalPitchCorrected) {
+                val pitchUri = record.pitchCorrectedUri
+                if (!pitchUri.isNullOrBlank()) {
                     PipelineBadge("NADA ✓", VrCyan, true) {
-                        onPlay(record.pitchCorrectedUri!!, record.pitchCorrectedFileName ?: "Pitch.wav")
+                        onPlay(pitchUri, record.pitchCorrectedFileName ?: "Pitch.wav")
                     }
                 }
                 if (!record.proMixedUri.isNullOrBlank()) {
@@ -2337,7 +2339,7 @@ private fun formatRecordDuration(ms: Long): String {
     val min = totalSec / 60L
     val sec = totalSec % 60L
     val tenths = (ms % 1000L) / 100L
-    return String.format("%02d:%02d.%d", min, sec, tenths)
+    return String.format(java.util.Locale.US, "%02d:%02d.%d", min, sec, tenths)
 }
 
 internal fun shareStudioAudioUri(

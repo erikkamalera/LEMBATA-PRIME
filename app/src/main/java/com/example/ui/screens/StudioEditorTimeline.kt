@@ -242,7 +242,7 @@ internal fun StudioEditorTimeline(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        "${String.format("%.1f", zoomFactor)}× • ${project.clips.size} klip • ${formatStudioTimecode(totalMs)}",
+                        "${String.format(java.util.Locale.US, "%.1f", zoomFactor)}× • ${project.clips.size} klip • ${formatStudioTimecode(totalMs)}",
                         color = TimelineGold,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -591,7 +591,7 @@ private fun VideoClipTrackCard(
             if (clip.speed != 1f) {
                 Surface(color = TimelineAccent.copy(alpha = 0.9f), shape = RoundedCornerShape(4.dp)) {
                     Text(
-                        "${String.format("%.1f", clip.speed)}x",
+                        "${String.format(java.util.Locale.US, "%.1f", clip.speed)}x",
                         color = Color.Black,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold,

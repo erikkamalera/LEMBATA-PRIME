@@ -5,9 +5,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
@@ -18,7 +20,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.net.http.SslError
-import android.widget.FrameLayout
 import android.widget.Toast
 import kotlinx.coroutines.delay
 import androidx.activity.compose.BackHandler
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -70,6 +72,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +80,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,22 +105,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.components.shareText
 import com.example.ui.theme.LocalLembataColors
 
-private fun extractYtVideoId(url: String): String? {
-    val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return null
-    val host = parsed.host?.lowercase().orEmpty()
-    if (host.contains("youtu.be")) {
-        return parsed.lastPathSegment?.takeIf { it.length >= 6 }
-    }
-    if (host.contains("youtube.com")) {
-        parsed.getQueryParameter("v")?.takeIf { it.length >= 6 }?.let { return it }
-        val segs = parsed.pathSegments
-        val idx = segs.indexOfFirst { it == "shorts" || it == "embed" || it == "live" }
-        if (idx >= 0 && idx + 1 < segs.size) {
-            return segs[idx + 1].takeIf { it.length >= 6 }
-        }
-    }
-    return null
-}
 
 private fun cleanYtTitle(rawTitle: String?): String {
     val t = rawTitle?.replace(Regex("\\s*-\\s*YouTube\\s*$", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
@@ -171,13 +159,20 @@ internal fun YouTubeCleanWebBrowser(
 
     var isImmersive by remember { mutableStateOf(false) }
     var isDesktopMode by remember { mutableStateOf(false) }
+    // Default ON: forces H.264 (avc1) over AV1/VP9 so YouTube Mobile video always renders visually
+    var forceH264 by remember { mutableStateOf(true) }
+    var showBlankVideoBanner by remember { mutableStateOf(false) }
+    var isDisposed by remember { mutableStateOf(false) }
     var defaultMobileUserAgent by remember { mutableStateOf("") }
     var showSearchBar by remember { mutableStateOf(true) }
     var showMoreMenu by remember { mutableStateOf(false) }
 
-    val activeVideoId = remember(currentUrl) { extractYtVideoId(currentUrl) }
+    val latestDesktopMode by rememberUpdatedState(isDesktopMode)
+    val latestForceH264 by rememberUpdatedState(forceH264)
+
+    val activeVideoId = remember(currentUrl) { extractYouTubeVideoId(currentUrl) }
     val activeWatchUrl = remember(activeVideoId, currentUrl) {
-        activeVideoId?.let { "https://www.youtube.com/watch?v=$it" } ?: currentUrl
+        activeVideoId?.let { buildYouTubeDesktopWatchUrl(it) } ?: currentUrl
     }
 
     val exitHtmlFullscreen: () -> Unit = {
@@ -189,11 +184,14 @@ internal fun YouTubeCleanWebBrowser(
     val navigateTo: (String) -> Unit = { url ->
         hasError = false
         isTimedOut = false
+        showBlankVideoBanner = false
         isLoading = true
         hasCommittedPage = false
         redirectCount = 0
         pageProgress = 8
         loadAttempt++
+        webViewRef?.onResume()
+        webViewRef?.resumeTimers()
         webViewRef?.loadUrl(url)
     }
 
@@ -206,19 +204,31 @@ internal fun YouTubeCleanWebBrowser(
         }
     }
 
+    // Re-apply codec shim & video visibility fix on SPA route transitions
+    LaunchedEffect(currentUrl, forceH264, webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        delay(500L)
+        if (!isDisposed) injectYouTubeVideoFix(wv, forceH264, isEmbedPage = false)
+        delay(1600L)
+        if (!isDisposed) injectYouTubeVideoFix(wv, forceH264, isEmbedPage = false)
+    }
+
     DisposableEffect(lifecycleOwner, webViewRef) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> webViewRef?.onPause()
                 Lifecycle.Event.ON_RESUME -> {
-                    webViewRef?.onResume()
-                    webViewRef?.resumeTimers()
+                    if (!isDisposed) {
+                        webViewRef?.onResume()
+                        webViewRef?.resumeTimers()
+                    }
                 }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            isDisposed = true
             lifecycleOwner.lifecycle.removeObserver(observer)
             runCatching { exitHtmlFullscreen() }
             runCatching {
@@ -310,7 +320,9 @@ internal fun YouTubeCleanWebBrowser(
                             Text(
                                 text = when {
                                     isLoading && pageProgress in 1..99 -> "Memuat $pageProgress%..."
+                                    isDesktopMode && forceH264 -> "youtube.com • H.264"
                                     isDesktopMode -> "www.youtube.com (Desktop)"
+                                    forceH264 -> "m.youtube.com • H.264"
                                     else -> "m.youtube.com"
                                 },
                                 color = Color.White.copy(alpha = 0.55f),
@@ -423,6 +435,29 @@ internal fun YouTubeCleanWebBrowser(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text(if (forceH264) "Mode Video H.264: ON" else "Mode Video H.264: OFF") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Hd,
+                                            contentDescription = null,
+                                            tint = if (forceH264) ext.goldAccent else Color.Gray
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        val nextH264 = !forceH264
+                                        forceH264 = nextH264
+                                        showBlankVideoBanner = false
+                                        Toast.makeText(
+                                            context,
+                                            if (nextH264) "Kompatibilitas H.264 diaktifkan" else "Mode codec otomatis diaktifkan",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        val cur = webViewRef?.url?.takeIf { it.startsWith("http") } ?: currentUrl.ifBlank { cleanHomeUrl }
+                                        navigateTo(cur)
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text(if (isDesktopMode) "Beralih ke Mode Mobile" else "Beralih ke Mode Desktop") },
                                     leadingIcon = {
                                         Icon(
@@ -440,17 +475,17 @@ internal fun YouTubeCleanWebBrowser(
                                                 defaultMobileUserAgent = wv.settings.userAgentString
                                             }
                                             wv.settings.userAgentString = if (nextDesktop) {
-                                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                                                YOUTUBE_DESKTOP_UA
                                             } else {
                                                 defaultMobileUserAgent
                                             }
                                             wv.settings.useWideViewPort = true
                                             wv.settings.loadWithOverviewMode = true
                                             val target = if (nextDesktop) {
-                                                currentUrl.replaceFirst("https://m.youtube.com/", "https://www.youtube.com/")
+                                                currentUrl.replaceFirst(YOUTUBE_MOBILE_HOME_URL, YOUTUBE_DESKTOP_HOME_URL)
                                             } else {
-                                                currentUrl.replaceFirst("https://www.youtube.com/", "https://m.youtube.com/")
-                                            }.ifBlank { if (nextDesktop) "https://www.youtube.com/" else cleanHomeUrl }
+                                                currentUrl.replaceFirst(YOUTUBE_DESKTOP_HOME_URL, YOUTUBE_MOBILE_HOME_URL)
+                                            }.ifBlank { if (nextDesktop) YOUTUBE_DESKTOP_HOME_URL else cleanHomeUrl }
                                             navigateTo(target)
                                         }
                                     }
@@ -615,8 +650,41 @@ internal fun YouTubeCleanWebBrowser(
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
                             configureWebView(this)
-                            setBackgroundColor(android.graphics.Color.BLACK)
+                            // Keep WebView background transparent so hardware hole-punch video layers remain visible
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             webChromeClient = object : WebChromeClient() {
+                                override fun getDefaultVideoPoster(): Bitmap =
+                                    createDefaultVideoPosterBitmap()
+
+                                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                    val msg = consoleMessage?.message().orEmpty()
+                                    if (msg.startsWith("YT_VIDEO_OK:")) {
+                                        post {
+                                            if (!isDisposed) showBlankVideoBanner = false
+                                        }
+                                        return true
+                                    }
+                                    if (msg.startsWith("YT_VIDEO_BLANK:")) {
+                                        post {
+                                            if (isDisposed) return@post
+                                            if (!latestForceH264) {
+                                                forceH264 = true
+                                                Toast.makeText(
+                                                    context,
+                                                    "Beralih ke Mode Video H.264 agar gambar tampil...",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                val cur = url?.takeIf { it.startsWith("http") } ?: currentUrl.ifBlank { cleanHomeUrl }
+                                                navigateTo(cur)
+                                            } else {
+                                                showBlankVideoBanner = true
+                                            }
+                                        }
+                                        return true
+                                    }
+                                    return super.onConsoleMessage(consoleMessage)
+                                }
+
                                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                     pageProgress = newProgress
                                     if (newProgress >= 25) {
@@ -650,6 +718,10 @@ internal fun YouTubeCleanWebBrowser(
 
                                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                                     if (view == null) return
+                                    if (fullscreenView != null) {
+                                        callback?.onCustomViewHidden()
+                                        return
+                                    }
                                     fullscreenView = view
                                     fullscreenCallback = callback
                                 }
@@ -670,12 +742,12 @@ internal fun YouTubeCleanWebBrowser(
                                             lower == "https://www.youtube.com" ||
                                             lower == "http://www.youtube.com/" ||
                                             lower == "http://youtube.com/"
-                                        if (!isDesktopMode && isBareDesktopHome && redirectCount < 1) {
+                                        if (!latestDesktopMode && isBareDesktopHome && redirectCount < 1) {
                                             redirectCount++
                                             view?.loadUrl(cleanHomeUrl)
                                             return true
                                         }
-                                        if (!isDesktopMode && lower.startsWith("https://www.youtube.com/results") && redirectCount < 2) {
+                                        if (!latestDesktopMode && lower.startsWith("https://www.youtube.com/results") && redirectCount < 2) {
                                             redirectCount++
                                             view?.loadUrl(url.replaceFirst("https://www.youtube.com/", "https://m.youtube.com/"))
                                             return true
@@ -695,6 +767,11 @@ internal fun YouTubeCleanWebBrowser(
                                     return true
                                 }
 
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    super.onPageStarted(view, url, favicon)
+                                    injectYouTubeVideoFix(view, latestForceH264, isEmbedPage = false)
+                                }
+
                                 override fun onPageCommitVisible(view: WebView?, url: String?) {
                                     super.onPageCommitVisible(view, url)
                                     if (!url.isNullOrBlank() && url != "about:blank") {
@@ -703,6 +780,7 @@ internal fun YouTubeCleanWebBrowser(
                                         hasError = false
                                         currentUrl = url
                                     }
+                                    injectYouTubeVideoFix(view, latestForceH264, isEmbedPage = false)
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -713,6 +791,7 @@ internal fun YouTubeCleanWebBrowser(
                                         hasError = false
                                         currentUrl = url
                                     }
+                                    injectYouTubeVideoFix(view, latestForceH264, isEmbedPage = false)
                                     canGoBack = view?.canGoBack() == true
                                     canGoForward = view?.canGoForward() == true
                                     val t = view?.title
@@ -727,6 +806,7 @@ internal fun YouTubeCleanWebBrowser(
                                     canGoBack = view?.canGoBack() == true
                                     canGoForward = view?.canGoForward() == true
                                     if (!url.isNullOrBlank() && url != "about:blank") currentUrl = url
+                                    injectYouTubeVideoFix(view, latestForceH264, isEmbedPage = false)
                                 }
 
                                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
@@ -883,6 +963,58 @@ internal fun YouTubeCleanWebBrowser(
                         }
                     }
                 }
+
+                if (showBlankVideoBanner && !hasError) {
+                    Surface(
+                        color = Color(0xEE10173A),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                            .border(1.dp, ext.goldAccent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .testTag("yt_web_blank_banner")
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Gambar video belum tampil di WebView.",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { showBlankVideoBanner = false }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Tutup", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = {
+                                        forceH264 = true
+                                        showBlankVideoBanner = false
+                                        val cur = webViewRef?.url?.takeIf { it.startsWith("http") } ?: currentUrl.ifBlank { cleanHomeUrl }
+                                        navigateTo(cur)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent, contentColor = ext.onAccent),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Muat H.264", fontSize = 11.sp, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { onOpenExternal(activeWatchUrl) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("App Resmi", color = Color.White, fontSize = 11.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -895,6 +1027,7 @@ internal fun YouTubeCleanWebBrowser(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(12.dp)
+                    .minimumInteractiveComponentSize()
                     .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(99.dp))
                     .testTag("yt_exit_immersive")
             ) {
@@ -909,23 +1042,11 @@ internal fun YouTubeCleanWebBrowser(
             }
         }
 
-        // Native HTML5 fullscreen video container
+        // True edge-to-edge HTML5 fullscreen video dialog
         fullscreenView?.let { custom ->
-            AndroidView(
-                factory = { ctx ->
-                    FrameLayout(ctx).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        (custom.parent as? ViewGroup)?.removeView(custom)
-                        addView(
-                            custom,
-                            FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
+            YouTubeFullscreenVideoDialog(
+                customView = custom,
+                onDismiss = exitHtmlFullscreen
             )
         }
     }

@@ -704,15 +704,15 @@ object VocalPitchCorrectionEngine {
         ceilingDbtp: Float = -1.0f,
         sampleRate: Int = STUDIO_SAMPLE_RATE
     ): Pair<ShortArray, PitchBusTelemetry> {
-        val hasHarm = harmonyStereoRaw != null && harmonyStereoRaw.size >= 2
-        val hL = if (hasHarm) {
-            val frames = harmonyStereoRaw!!.size / 2
-            DoubleArray(frames) { harmonyStereoRaw[it * 2] / 32768.0 }
-        } else null
-        val hR = if (hasHarm) {
-            val frames = harmonyStereoRaw!!.size / 2
-            DoubleArray(frames) { harmonyStereoRaw[it * 2 + 1] / 32768.0 }
-        } else null
+        val harmStereo = harmonyStereoRaw?.takeIf { it.size >= 2 }
+        val hL = harmStereo?.let { buf ->
+            val frames = buf.size / 2
+            DoubleArray(frames) { buf[it * 2] / 32768.0 }
+        }
+        val hR = harmStereo?.let { buf ->
+            val frames = buf.size / 2
+            DoubleArray(frames) { buf[it * 2 + 1] / 32768.0 }
+        }
         return finalizeVocalBusStereoDouble(
             leadMonoRaw = leadMonoRaw,
             harmonyLeftRaw = hL,
@@ -772,8 +772,8 @@ object VocalPitchCorrectionEngine {
                 (1.0 - (excess * duckSlope).coerceAtMost(maxDuckCut))
             } else 1.0
 
-            val hL = if (hasHarm && i < harmonyLeftRaw!!.size) harmonyLeftRaw[i] * duckGain else 0.0
-            val hR = if (hasHarm && i < harmonyRightRaw!!.size) harmonyRightRaw[i] * duckGain else 0.0
+            val hL = if (hasHarm && harmonyLeftRaw != null && i < harmonyLeftRaw.size) harmonyLeftRaw[i] * duckGain else 0.0
+            val hR = if (hasHarm && harmonyRightRaw != null && i < harmonyRightRaw.size) harmonyRightRaw[i] * duckGain else 0.0
 
             val rawL = lLead + hL
             val rawR = lLead + hR

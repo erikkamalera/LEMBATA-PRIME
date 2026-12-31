@@ -474,8 +474,8 @@ private fun AudioStudioHubContent(
             AudioStudioFeatureCard(
                 numberBadge = "MIX & PISAH LAGU",
                 title = "Studio Musik AI",
-                subtitle = "Pisahkan vokal & instrumen, cek tempo dan kunci lagu, atau buat versi karaoke.",
-                badges = listOf("4 Jalur", "Tempo & Akor", "Karaoke"),
+                subtitle = "Pisahkan vokal & musik saja, cek tempo dan kunci lagu, atau buat versi karaoke.",
+                badges = listOf("Vokal & Musik", "Tempo & Akor", "Karaoke"),
                 icon = Icons.Default.AutoAwesome,
                 accentColor = Color(0xFFC084FC),
                 testTag = "audio_studio_ai_music_card",

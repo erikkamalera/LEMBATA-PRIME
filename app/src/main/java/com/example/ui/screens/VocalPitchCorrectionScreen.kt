@@ -1549,9 +1549,10 @@ fun VocalPitchCorrectionScreen(
             }
             return@Column
         }
-        if (loadError != null) {
+        val errMsg = loadError
+        if (errMsg != null) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(loadError!!, color = PcCoral, fontSize = 13.sp)
+                Text(errMsg, color = PcCoral, fontSize = 13.sp)
             }
             return@Column
         }
@@ -2986,7 +2987,7 @@ fun VocalPitchCorrectionScreen(
                                 }
                                 val chordTag = if (activeChordLabel != null) " • Kord $activeChordLabel" else ""
                                 val activeHz = VocalPitchCorrectionEngine.midiToHz(activeMidi)
-                                val hzTag = "${String.format("%.1f", activeHz)} Hz"
+                                val hzTag = "${String.format(java.util.Locale.US, "%.1f", activeHz)} Hz"
                                 val detailText = if (activeH != null) {
                                     "Utama ${midiToNoteName(selectedSeg.targetMidi)} → Harmony ${midiToNoteName(activeMidi)} ($hzTag$chordTag)"
                                 } else {
@@ -3602,7 +3603,7 @@ fun VocalPitchCorrectionScreen(
                         val g = beatGrid
                         val off = beatDrifts.count { it.isOffBeat }
                         if (g != null) {
-                            onShowMessage("Terdeteksi ${String.format("%.1f", g.bpm)} BPM • $off ketukan vokal lari.")
+                            onShowMessage("Terdeteksi ${String.format(java.util.Locale.US, "%.1f", g.bpm)} BPM • $off ketukan vokal lari.")
                         } else {
                             onShowMessage("Audio musik terlalu pendek untuk deteksi ketukan.")
                         }
@@ -3747,7 +3748,7 @@ fun VocalPitchCorrectionScreen(
                     StudioLabeledSlider("Redam Pitch Drift (${(settings.pitchDriftSmooth * 100).roundToInt()}%)", settings.pitchDriftSmooth, 0f..1f) {
                         settings = settings.copy(pitchDriftSmooth = it)
                     }
-                    StudioLabeledSlider("Skala Vibrato Global (${String.format("%.2f", settings.vibratoScale)}x)", settings.vibratoScale, 0f..2f) {
+                    StudioLabeledSlider("Skala Vibrato Global (${String.format(java.util.Locale.US, "%.2f", settings.vibratoScale)}x)", settings.vibratoScale, 0f..2f) {
                         settings = settings.copy(vibratoScale = it)
                     }
                     StudioLabeledSlider("Jaga Formant Natural (${(settings.formantPreserve * 100).roundToInt()}%)", settings.formantPreserve, 0f..1f) {
@@ -3784,7 +3785,7 @@ fun VocalPitchCorrectionScreen(
                             )
                             val tel = lastBusTelemetry
                             val telText = if (tel != null) {
-                                "Peak ${String.format("%.1f", tel.peakDbtp)} dBTP • RMS ${String.format("%.1f", tel.rmsDb)} dB • GR ${String.format("%.1f", tel.limiterGrDb)} dB"
+                                "Peak ${String.format(java.util.Locale.US, "%.1f", tel.peakDbtp)} dBTP • RMS ${String.format(java.util.Locale.US, "%.1f", tel.rmsDb)} dB • GR ${String.format(java.util.Locale.US, "%.1f", tel.limiterGrDb)} dB"
                             } else {
                                 "64-bit OLA 75% • Siap pratinjau tanpa klip"
                             }
@@ -4081,7 +4082,7 @@ fun VocalPitchCorrectionScreen(
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Deviasi Rata-rata", color = PcMuted, fontSize = 11.5.sp)
-                        Text("${String.format("%.1f", rep.avgDeviationCents)} cent", color = Color(0xFFFFC857), fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        Text("${String.format(java.util.Locale.US, "%.1f", rep.avgDeviationCents)} cent", color = Color(0xFFFFC857), fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Not Fals (>30 cent)", color = PcMuted, fontSize = 11.5.sp)
