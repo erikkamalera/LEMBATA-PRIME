@@ -608,13 +608,15 @@ fun NowPlayingScreen(
     var showSleepMenu by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
 
-    val rotationTransition = rememberInfiniteTransition(label = "disc_spin")
-    val angle by rotationTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "disc_angle"
-    )
+    val angle = if (musicState.isPlaying) {
+        val rotationTransition = rememberInfiniteTransition(label = "disc_spin")
+        rotationTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "disc_angle"
+        ).value
+    } else 0f
 
     val progressFraction = if (musicState.durationMs > 0L) {
         (musicState.positionMs.toFloat() / musicState.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -799,6 +801,24 @@ fun NowPlayingScreen(
                 color = Color(0xFFB5C7F7),
                 maxLines = 1
             )
+            musicState.errorMessage?.let { errText ->
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    color = Color(0xFF4A1218),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, Color(0xFFFF6B6B).copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                ) {
+                    Text(
+                        text = errText,
+                        color = Color(0xFFFFD6D6),
+                        style = MaterialTheme.typography.labelMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
 
             Spacer(Modifier.height(14.dp))
 

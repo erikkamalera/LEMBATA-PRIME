@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -129,6 +130,7 @@ import com.example.ui.screens.UniversalSearchScreen
 import com.example.ui.screens.UpdateCenterScreen
 import com.example.ui.screens.VideoLibraryScreen
 import com.example.ui.screens.VideoPlayerScreen
+import com.example.ui.screens.VpnScreen
 import com.example.ui.screens.YouTubeCenterScreen
 import com.example.ui.theme.LembataPrimeTheme
 import com.example.ui.theme.LocalLembataColors
@@ -358,6 +360,7 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 Triple("Baru Diunduh", Icons.Default.Download, Routes.RECENT_DOWNLOADED)
                             ),
                             "Alat Perangkat" to listOf(
+                                Triple("VPN & DNS Cepat", Icons.Default.VpnKey, Routes.VPN),
                                 Triple("Pindai Media", Icons.Default.Radar, Routes.SCANNER),
                                 Triple("Penyimpanan", Icons.Default.Storage, Routes.STORAGE),
                                 Triple("Bersihkan Duplikat", Icons.Default.CleaningServices, Routes.CLEANUP),
@@ -388,6 +391,7 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 Triple("Recent Downloads", Icons.Default.Download, Routes.RECENT_DOWNLOADED)
                             ),
                             "Device Tools" to listOf(
+                                Triple("VPN & Fast DNS", Icons.Default.VpnKey, Routes.VPN),
                                 Triple("Scan Media", Icons.Default.Radar, Routes.SCANNER),
                                 Triple("Storage", Icons.Default.Storage, Routes.STORAGE),
                                 Triple("Clean Duplicates", Icons.Default.CleaningServices, Routes.CLEANUP),
@@ -958,6 +962,11 @@ private fun LembataPrimeRoot(vm: MainViewModel) {
                                 onIncrementalScan = { vm.scanDeviceMedia(true) },
                                 onFullScan = { vm.scanDeviceMedia(false) },
                                 onSafFolderPicked = vm::scanSafFolder
+                            )
+                            Routes.VPN -> VpnScreen(
+                                isIndonesian = isIndonesian,
+                                onBack = goBack,
+                                onShowMessage = vm::showMessage
                             )
                             Routes.STORAGE -> StorageAnalyzerScreen(
                                 stats = storageStats,

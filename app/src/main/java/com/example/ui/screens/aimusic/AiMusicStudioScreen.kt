@@ -147,7 +147,7 @@ fun AiMusicStudioScreen(
     var sepMessage by remember { mutableStateOf("") }
     var sepError by remember { mutableStateOf<String?>(null) }
     var separationResult by remember { mutableStateOf<SeparationResult?>(null) }
-    var separationMode by remember { mutableStateOf(SeparationMode.STUDIO_BALANCED) }
+    var separationMode by remember { mutableStateOf(SeparationMode.VOCAL_FOCUS) }
     var vocalMix by remember { mutableStateOf(DualStemChannelMix()) }
     var musicMix by remember { mutableStateOf(DualStemChannelMix()) }
     var masterGain by remember { mutableFloatStateOf(1f) }
@@ -155,11 +155,11 @@ fun AiMusicStudioScreen(
     var auditionMode by remember { mutableStateOf("MIX") }
     var isStemPlaying by remember { mutableStateOf(false) }
     var stemPlayhead by remember { mutableFloatStateOf(0f) }
-    var isolationStrength by remember { mutableFloatStateOf(0.85f) }
-    var percussionSuppress by remember { mutableFloatStateOf(0.45f) }
-    var vocalCleaner by remember { mutableFloatStateOf(0.12f) }
-    var vocalDeReverb by remember { mutableFloatStateOf(0.10f) }
-    var vocalEnhance by remember { mutableFloatStateOf(0.18f) }
+    var isolationStrength by remember { mutableFloatStateOf(0.96f) }
+    var percussionSuppress by remember { mutableFloatStateOf(0.88f) }
+    var vocalCleaner by remember { mutableFloatStateOf(0.58f) }
+    var vocalDeReverb by remember { mutableFloatStateOf(0.48f) }
+    var vocalEnhance by remember { mutableFloatStateOf(0.12f) }
     var customPresets by remember { mutableStateOf(AiMusicStudioStore.loadBackingPresets(context)) }
     var lastExportedAudioUri by remember { mutableStateOf<String?>(null) }
     var isSendingToPitch by remember { mutableStateOf(false) }
@@ -748,7 +748,32 @@ fun AiMusicStudioScreen(
                     vocalDeReverb = vocalDeReverb,
                     vocalEnhance = vocalEnhance,
                     customPresets = customPresets,
-                    onModeChange = { separationMode = it },
+                    onModeChange = { newMode ->
+                        separationMode = newMode
+                        when (newMode) {
+                            SeparationMode.VOCAL_FOCUS -> {
+                                isolationStrength = 0.96f
+                                percussionSuppress = 0.88f
+                                vocalCleaner = 0.58f
+                                vocalDeReverb = 0.48f
+                                vocalEnhance = 0.12f
+                            }
+                            SeparationMode.STUDIO_BALANCED -> {
+                                isolationStrength = 0.88f
+                                percussionSuppress = 0.60f
+                                vocalCleaner = 0.25f
+                                vocalDeReverb = 0.22f
+                                vocalEnhance = 0.16f
+                            }
+                            SeparationMode.KARAOKE_PRO -> {
+                                isolationStrength = 0.92f
+                                percussionSuppress = 0.50f
+                                vocalCleaner = 0.15f
+                                vocalDeReverb = 0.10f
+                                vocalEnhance = 0.15f
+                            }
+                        }
+                    },
                     onIsolationChange = { isolationStrength = it },
                     onPercussionSuppressChange = { percussionSuppress = it },
                     onCleanerChange = { vocalCleaner = it },

@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.database.AppNotificationEntity
@@ -110,16 +111,24 @@ fun ScannerScreen(
                                 onClick = onIncrementalScan,
                                 enabled = !isScanning,
                                 colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).testTag("scanner_incremental_btn")
                             ) {
                                 if (isScanning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ext.onAccent)
                                 else Text("Pindai Cepat", color = ext.onAccent)
                             }
-                            OutlinedButton(onClick = onFullScan, enabled = !isScanning, modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = onFullScan,
+                                enabled = !isScanning,
+                                modifier = Modifier.weight(1f).testTag("scanner_full_btn")
+                            ) {
                                 Text("Pindai Penuh")
                             }
                         }
-                        OutlinedButton(onClick = { safPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { safPicker.launch(null) },
+                            enabled = !isScanning,
+                            modifier = Modifier.fillMaxWidth().testTag("scanner_add_folder_btn")
+                        ) {
                             Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Tambah Folder Manual")
@@ -203,8 +212,9 @@ fun StorageAnalyzerScreen(
                     OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f)) { Text("Perbarui") }
                     Button(
                         onClick = onClearCache,
+                        enabled = stats.cacheBytes > 0L,
                         colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).testTag("storage_clear_cache_btn")
                     ) { Text("Bersihkan Cache", color = ext.onAccent) }
                 }
             }
@@ -260,7 +270,12 @@ fun CleanupScreen(
                             Text("Cache Aplikasi", style = MaterialTheme.typography.titleSmall)
                             Text(FormatUtils.formatSize(cacheBytes), style = MaterialTheme.typography.labelMedium, color = ext.goldAccent)
                         }
-                        Button(onClick = onClearCache, colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent)) {
+                        Button(
+                            onClick = onClearCache,
+                            enabled = cacheBytes > 0L,
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
+                            modifier = Modifier.testTag("cleanup_clear_cache_btn")
+                        ) {
                             Text("Bersihkan", color = ext.onAccent)
                         }
                     }
@@ -284,7 +299,8 @@ fun CleanupScreen(
                         color = MaterialTheme.colorScheme.surface
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${grp.items.first().displayName} (${grp.items.size}× • ${FormatUtils.formatSize(grp.sizeBytes)})", style = MaterialTheme.typography.titleSmall)
+                            val primaryName = grp.items.firstOrNull()?.displayName ?: "-"
+                            Text("$primaryName (${grp.items.size}× • ${FormatUtils.formatSize(grp.sizeBytes)})", style = MaterialTheme.typography.titleSmall)
                             grp.items.forEach { item ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(item.bucketName.ifBlank { item.uri }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -314,15 +330,20 @@ fun NotificationsScreen(
 ) {
     val ext = LocalLembataColors.current
     var showClearConfirm by remember { mutableStateOf(false) }
+    val unreadCount = remember(notifications) { notifications.count { !it.isRead } }
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
             title = "Notifikasi",
-            subtitle = "${notifications.count { !it.isRead }} belum dibaca",
+            subtitle = "$unreadCount belum dibaca",
             onBack = onBack,
             actions = {
                 if (notifications.isNotEmpty()) {
-                    IconButton(onClick = onMarkAllRead) { Icon(Icons.Default.DoneAll, contentDescription = "Tandai semua dibaca", tint = ext.goldAccent) }
-                    IconButton(onClick = { showClearConfirm = true }) { Icon(Icons.Default.Delete, contentDescription = "Hapus semua") }
+                    IconButton(onClick = onMarkAllRead, modifier = Modifier.testTag("notifications_mark_read_btn")) {
+                        Icon(Icons.Default.DoneAll, contentDescription = "Tandai semua dibaca", tint = ext.goldAccent)
+                    }
+                    IconButton(onClick = { showClearConfirm = true }, modifier = Modifier.testTag("notifications_clear_btn")) {
+                        Icon(Icons.Default.Delete, contentDescription = "Hapus semua")
+                    }
                 }
             }
         )
@@ -336,9 +357,20 @@ fun NotificationsScreen(
                         color = MaterialTheme.colorScheme.surface
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(n.title, style = MaterialTheme.typography.titleSmall, color = if (!n.isRead) ext.goldAccent else MaterialTheme.colorScheme.onSurface)
-                                Text(n.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    n.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (!n.isRead) ext.goldAccent else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(n.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                             Text(n.message, style = MaterialTheme.typography.bodySmall)
                             Text(FormatUtils.formatDateTime(n.timestamp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -411,9 +443,11 @@ fun RecentDownloadsScreen(
     downloads: List<DownloadItemEntity>,
     onBack: () -> Unit
 ) {
-    val ytItems = downloads.filter {
-        (it.category == "VIDEO" || it.category == "AUDIO") &&
-            (it.url.contains("youtube.com", true) || it.url.contains("youtu.be", true))
+    val ytItems = remember(downloads) {
+        downloads.filter {
+            (it.category == "VIDEO" || it.category == "AUDIO") &&
+                (it.url.contains("youtube.com", true) || it.url.contains("youtu.be", true))
+        }
     }
     val ext = LocalLembataColors.current
     Column(modifier = Modifier.fillMaxSize()) {

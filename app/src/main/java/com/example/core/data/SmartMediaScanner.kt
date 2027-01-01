@@ -68,11 +68,14 @@ class SmartMediaScanner(
         }
 
         // Remove stale MediaStore items that no longer exist on disk (keep SAF entries)
+        // Chunked to avoid SQLite's 999 bind-parameter limit on API 24-29.
         val removed = existing
             .filter { !it.isSafDocument && it.uri !in discoveredUris }
             .map { it.uri }
         if (removed.isNotEmpty()) {
-            mediaDao.deleteByUris(removed)
+            removed.chunked(500).forEach { batch ->
+                mediaDao.deleteByUris(batch)
+            }
         }
 
         val imagesCount = discovered.count { it.type == MediaType.IMAGE }

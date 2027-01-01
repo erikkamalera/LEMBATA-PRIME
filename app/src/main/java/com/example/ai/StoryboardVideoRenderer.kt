@@ -161,19 +161,25 @@ object StoryboardVideoRenderer {
             var globalFrame = 0
 
             fun drainEncoder(endOfStream: Boolean) {
+                var emptyTries = 0
+                val maxEosEmptyTries = 250 // ~2.5s cap so buggy encoders cannot hang indefinitely
                 while (true) {
                     val outIdx = activeCodec.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 0L)
                     when {
                         outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                             if (!endOfStream) break
+                            emptyTries++
+                            if (emptyTries >= maxEosEmptyTries) break
                         }
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             if (muxerStarted) throw IllegalStateException("Format output encoder berubah dua kali.")
                             trackIndex = activeMuxer.addTrack(activeCodec.outputFormat)
                             activeMuxer.start()
                             muxerStarted = true
+                            emptyTries = 0
                         }
                         outIdx >= 0 -> {
+                            emptyTries = 0
                             val encoded = activeCodec.getOutputBuffer(outIdx)
                             if (encoded != null && bufferInfo.size > 0 && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && muxerStarted) {
                                 encoded.position(bufferInfo.offset)
@@ -228,8 +234,12 @@ object StoryboardVideoRenderer {
                         val buf: ByteBuffer = activeCodec.getInputBuffer(inputIdx)
                             ?: throw IllegalStateException("Buffer input encoder video tidak tersedia.")
                         buf.clear()
+                        val requiredBytes = width * height * 3 / 2
+                        if (buf.remaining() < requiredBytes) {
+                            throw IllegalStateException("Kapasitas buffer encoder terlalu kecil ($requiredBytes byte dibutuhkan).")
+                        }
                         fillI420BufferFromArgb(buf, pixels, width, height)
-                        activeCodec.queueInputBuffer(inputIdx, 0, width * height * 3 / 2, ptsUs, 0)
+                        activeCodec.queueInputBuffer(inputIdx, 0, requiredBytes, ptsUs, 0)
                     }
                     drainEncoder(false)
                     globalFrame++

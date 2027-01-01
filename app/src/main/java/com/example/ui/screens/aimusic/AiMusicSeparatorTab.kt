@@ -712,7 +712,7 @@ fun AiMusicSeparatorTab(
                             vocalEnhance, 0f..1f, MoisesPalette.Other, onEnhanceChange
                         )
                         StudioInfoBanner(
-                            text = "Fokus memisahkan 2 bagian saja: Vokal dan Musik (Instrumental Stereo). Lebih cepat, jernih, dan hemat memori perangkat.",
+                            text = "Mode Vokal Murni membuang musik stereo, instrumen panning, bass, simbal & pukulan drum secara ketat via DSP perangkat. Jika instrumen mono berada tepat di tengah & frekuensi sama persis dengan vokal, sedikit jejak tipis masih mungkin tersisa.",
                             accent = MoisesPalette.Master
                         )
                     }

@@ -391,7 +391,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val ordered = if (shuffle && queue.size > 1) queue.shuffled() else queue.ifEmpty { listOf(item) }
         _activeVideoQueue.value = ordered
         _activeVideoShuffle.value = shuffle
-        _activeVideo.value = if (shuffle) ordered.first() else item
+        _activeVideo.value = if (shuffle) ordered.firstOrNull() ?: item else item
     }
 
     fun saveVideoPosition(uri: String, positionMs: Long) {

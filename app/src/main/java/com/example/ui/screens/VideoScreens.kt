@@ -756,21 +756,36 @@ fun VideoPlayerScreen(
         if (uri != null) externalSubtitleUri = uri
     }
 
-    DisposableEffect(exoPlayer, repeatMode, currentIndex, shuffleEnabled) {
+    val latestRepeatMode by androidx.compose.runtime.rememberUpdatedState(repeatMode)
+    val latestCurrentIndex by androidx.compose.runtime.rememberUpdatedState(currentIndex)
+    val latestShuffleEnabled by androidx.compose.runtime.rememberUpdatedState(shuffleEnabled)
+    val latestQueue by androidx.compose.runtime.rememberUpdatedState(queue)
+    val latestGoNextVideo by androidx.compose.runtime.rememberUpdatedState(goNextVideo)
+    val latestVideoUri by androidx.compose.runtime.rememberUpdatedState(currentVideo.uri)
+    val latestActiveGenre by androidx.compose.runtime.rememberUpdatedState(activeGenre)
+    val latestBassBoost by androidx.compose.runtime.rememberUpdatedState(bassBoost)
+    val latestVirtualizer by androidx.compose.runtime.rememberUpdatedState(virtualizer)
+
+    DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
                     durationMs = exoPlayer.duration.coerceAtLeast(1L)
-                    audioFxSupported = videoFxEngine.attach(exoPlayer.audioSessionId, activeGenre, bassBoost, virtualizer)
+                    audioFxSupported = videoFxEngine.attach(
+                        exoPlayer.audioSessionId,
+                        latestActiveGenre,
+                        latestBassBoost,
+                        latestVirtualizer
+                    )
                 } else if (state == Player.STATE_ENDED) {
-                    when (repeatMode) {
+                    when (latestRepeatMode) {
                         Player.REPEAT_MODE_ONE -> {
                             exoPlayer.seekTo(0L)
                             exoPlayer.play()
                         }
                         Player.REPEAT_MODE_ALL -> {
-                            if (queue.size > 1) goNextVideo()
+                            if (latestQueue.size > 1) latestGoNextVideo()
                             else {
                                 exoPlayer.seekTo(0L)
                                 exoPlayer.play()
@@ -778,8 +793,8 @@ fun VideoPlayerScreen(
                         }
                         else -> {
                             // Sekali saja langsung ke video berikutnya
-                            if (currentIndex < queue.lastIndex || (shuffleEnabled && queue.size > 1)) {
-                                goNextVideo()
+                            if (latestCurrentIndex < latestQueue.lastIndex || (latestShuffleEnabled && latestQueue.size > 1)) {
+                                latestGoNextVideo()
                             }
                         }
                     }
@@ -788,7 +803,7 @@ fun VideoPlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
-            onSavePosition(currentVideo.uri, exoPlayer.currentPosition)
+            onSavePosition(latestVideoUri, exoPlayer.currentPosition)
             exoPlayer.removeListener(listener)
             videoFxEngine.release()
             exoPlayer.release()

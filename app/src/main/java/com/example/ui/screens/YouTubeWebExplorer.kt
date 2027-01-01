@@ -77,6 +77,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -150,6 +151,7 @@ internal fun YouTubeCleanWebBrowser(
     var hasError by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("Periksa koneksi internet Anda lalu coba muat ulang beranda YouTube.") }
     var loadAttempt by remember { mutableIntStateOf(0) }
+    var webViewMountKey by remember { mutableIntStateOf(0) }
     var redirectCount by remember { mutableIntStateOf(0) }
     var currentUrl by remember { mutableStateOf(targetUrl) }
     var currentPageTitle by remember { mutableStateOf("") }
@@ -190,9 +192,15 @@ internal fun YouTubeCleanWebBrowser(
         redirectCount = 0
         pageProgress = 8
         loadAttempt++
-        webViewRef?.onResume()
-        webViewRef?.resumeTimers()
-        webViewRef?.loadUrl(url)
+        currentUrl = url
+        val activeWv = webViewRef
+        if (activeWv != null) {
+            activeWv.onResume()
+            activeWv.resumeTimers()
+            activeWv.loadUrl(url)
+        } else {
+            webViewMountKey++
+        }
     }
 
     BackHandler(enabled = fullscreenView != null || isImmersive || showSearchBar || canGoBack) {
@@ -642,6 +650,7 @@ internal fun YouTubeCleanWebBrowser(
 
             // Full-bleed mobile YouTube WebView canvas
             Box(modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+                key(webViewMountKey) {
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
@@ -803,9 +812,17 @@ internal fun YouTubeCleanWebBrowser(
 
                                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                     super.doUpdateVisitedHistory(view, url, isReload)
+                                    if (webViewRef !== view) return
                                     canGoBack = view?.canGoBack() == true
                                     canGoForward = view?.canGoForward() == true
-                                    if (!url.isNullOrBlank() && url != "about:blank") currentUrl = url
+                                    if (!url.isNullOrBlank() && url != "about:blank") {
+                                        val prevVid = extractYouTubeVideoId(currentUrl)
+                                        val nextVid = extractYouTubeVideoId(url)
+                                        if (prevVid != nextVid) {
+                                            showBlankVideoBanner = false
+                                        }
+                                        currentUrl = url
+                                    }
                                     injectYouTubeVideoFix(view, latestForceH264, isEmbedPage = false)
                                 }
 
@@ -859,19 +876,24 @@ internal fun YouTubeCleanWebBrowser(
                                     view: WebView?,
                                     detail: android.webkit.RenderProcessGoneDetail?
                                 ): Boolean {
-                                    isLoading = false
-                                    errorMessage = "Mesin tampilan WebView berhenti sementara. Ketuk Muat Ulang untuk memulihkan."
-                                    hasError = true
+                                    if (webViewRef === view) {
+                                        webViewRef = null
+                                        isLoading = false
+                                        errorMessage = "Mesin tampilan WebView berhenti sementara. Ketuk Muat Ulang untuk memulihkan."
+                                        hasError = true
+                                    }
                                     return true
                                 }
                             }
                             webViewRef = this
                             lastLoadedToken = navToken
-                            loadUrl(targetUrl)
+                            val initialUrl = currentUrl.takeIf { it.startsWith("http") } ?: targetUrl
+                            loadUrl(initialUrl)
                         }
                     },
                     modifier = Modifier.fillMaxSize().testTag("yt_mobile_webview")
                 )
+                }
 
                 // Live WebView stays visible immediately (no blocking full-screen loading overlay!).
                 // Progress is shown via the slim LinearProgressIndicator at the top header.
@@ -947,7 +969,10 @@ internal fun YouTubeCleanWebBrowser(
                         Spacer(Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
-                                onClick = { navigateTo(cleanHomeUrl) },
+                                onClick = {
+                                    val retryUrl = currentUrl.takeIf { it.startsWith("http") } ?: cleanHomeUrl
+                                    navigateTo(retryUrl)
+                                },
                                 colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White)
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))

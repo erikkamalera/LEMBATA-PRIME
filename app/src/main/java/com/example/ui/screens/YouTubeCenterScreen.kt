@@ -188,6 +188,7 @@ fun OfficialYouTubePlayerCard(
     var loadedKey by remember(video.id) { mutableStateOf("") }
     var isDisposed by remember(video.id) { mutableStateOf(false) }
     var reloadNonce by remember(video.id) { mutableIntStateOf(0) }
+    var webViewMountKey by remember(video.id) { mutableIntStateOf(0) }
     var fullscreenView by remember { mutableStateOf<View?>(null) }
     var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
@@ -195,6 +196,7 @@ fun OfficialYouTubePlayerCard(
     val latestMobileMode by rememberUpdatedState(useMobileWatchMode)
     val latestForceH264 by rememberUpdatedState(forceH264)
     val latestLoopEnabled by rememberUpdatedState(isLoopEnabled)
+    val latestIsMuted by rememberUpdatedState(isMuted)
     val latestAutoNextEnabled by rememberUpdatedState(autoNextEnabled)
     val latestOnNextVideo by rememberUpdatedState(onNextVideo)
 
@@ -242,14 +244,27 @@ fun OfficialYouTubePlayerCard(
     LaunchedEffect(video.id, useMobileWatchMode, forceH264, reloadNonce, webViewRef) {
         val web = webViewRef ?: return@LaunchedEffect
         delay(650L)
-        if (!isDisposed) {
-            injectYouTubeVideoFix(web, forceH264, !useMobileWatchMode)
-            web.evaluateJavascript("window.lpSetLoop && window.lpSetLoop($latestLoopEnabled);", null)
+        if (!isDisposed && webViewRef === web) {
+            injectYouTubeVideoFix(
+                webView = web,
+                forceH264 = forceH264,
+                isEmbedPage = !useMobileWatchMode,
+                pinWatchPlayer = useMobileWatchMode
+            )
+            web.evaluateJavascript(
+                "window.lpSetLoop && window.lpSetLoop($latestLoopEnabled); window.lpSetMuted && window.lpSetMuted($latestIsMuted);",
+                null
+            )
         }
-        delay(1600L)
-        if (!isDisposed) {
-            injectYouTubeVideoFix(web, forceH264, !useMobileWatchMode)
-            web.evaluateJavascript("window.lpPlay && window.lpPlay();", null)
+        delay(1500L)
+        if (!isDisposed && webViewRef === web) {
+            injectYouTubeVideoFix(
+                webView = web,
+                forceH264 = forceH264,
+                isEmbedPage = !useMobileWatchMode,
+                pinWatchPlayer = useMobileWatchMode
+            )
+            web.evaluateJavascript("window.lpAutoStart && window.lpAutoStart();", null)
         }
     }
 
@@ -300,9 +315,7 @@ fun OfficialYouTubePlayerCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
-                    if (useMobileWatchMode) Modifier.height(270.dp) else Modifier.aspectRatio(16f / 9f)
-                )
+                .aspectRatio(16f / 9f)
                 .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
@@ -323,8 +336,12 @@ fun OfficialYouTubePlayerCard(
                                 forceH264 = true
                                 useMobileWatchMode = true
                                 statusBadgeText = "Mode Web H.264"
+                                showBlankVideoBanner = false
+                                isLoading = true
+                                healthState = YouTubePlaybackHealth.LOADING
                                 reloadNonce++
-                                webViewRef?.let { loadIntoWebView(it, true, true, reloadNonce) }
+                                webViewMountKey++
+                                hasLoadError = false
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = ext.goldAccent),
                             modifier = Modifier.testTag("yt_error_retry_web")
@@ -343,7 +360,7 @@ fun OfficialYouTubePlayerCard(
                     }
                 }
             } else {
-                key(video.id) {
+                key(video.id, webViewMountKey) {
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
@@ -369,20 +386,38 @@ fun OfficialYouTubePlayerCard(
 
                                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                         super.onPageStarted(view, url, favicon)
-                                        injectYouTubeVideoFix(view, latestForceH264, !latestMobileMode)
+                                        if (webViewRef !== view) return
+                                        injectYouTubeVideoFix(
+                                            webView = view,
+                                            forceH264 = latestForceH264,
+                                            isEmbedPage = !latestMobileMode,
+                                            pinWatchPlayer = latestMobileMode
+                                        )
                                     }
 
                                     override fun onPageCommitVisible(view: WebView?, url: String?) {
                                         super.onPageCommitVisible(view, url)
+                                        if (webViewRef !== view) return
                                         isLoading = false
-                                        injectYouTubeVideoFix(view, latestForceH264, !latestMobileMode)
+                                        injectYouTubeVideoFix(
+                                            webView = view,
+                                            forceH264 = latestForceH264,
+                                            isEmbedPage = !latestMobileMode,
+                                            pinWatchPlayer = latestMobileMode
+                                        )
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
+                                        if (webViewRef !== view) return
                                         isLoading = false
-                                        injectYouTubeVideoFix(view, latestForceH264, !latestMobileMode)
+                                        injectYouTubeVideoFix(
+                                            webView = view,
+                                            forceH264 = latestForceH264,
+                                            isEmbedPage = !latestMobileMode,
+                                            pinWatchPlayer = latestMobileMode
+                                        )
                                         view?.evaluateJavascript(
-                                            "window.lpSetLoop && window.lpSetLoop($latestLoopEnabled); window.lpSetMuted && window.lpSetMuted($isMuted);",
+                                            "window.lpSetLoop && window.lpSetLoop($latestLoopEnabled); window.lpSetMuted && window.lpSetMuted($latestIsMuted); window.lpAutoStart && window.lpAutoStart();",
                                             null
                                         )
                                         runCatching { CookieManager.getInstance().flush() }
@@ -390,7 +425,13 @@ fun OfficialYouTubePlayerCard(
 
                                     override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                         super.doUpdateVisitedHistory(view, url, isReload)
-                                        injectYouTubeVideoFix(view, latestForceH264, !latestMobileMode)
+                                        if (webViewRef !== view) return
+                                        injectYouTubeVideoFix(
+                                            webView = view,
+                                            forceH264 = latestForceH264,
+                                            isEmbedPage = !latestMobileMode,
+                                            pinWatchPlayer = latestMobileMode
+                                        )
                                     }
 
                                     override fun onReceivedError(
@@ -398,6 +439,7 @@ fun OfficialYouTubePlayerCard(
                                         request: WebResourceRequest?,
                                         error: WebResourceError?
                                     ) {
+                                        if (webViewRef !== view) return
                                         if (request?.isForMainFrame == true && error?.errorCode != ERROR_UNSUPPORTED_SCHEME) {
                                             if (!latestMobileMode) {
                                                 useMobileWatchMode = true
@@ -417,6 +459,7 @@ fun OfficialYouTubePlayerCard(
                                         request: WebResourceRequest?,
                                         errorResponse: WebResourceResponse?
                                     ) {
+                                        if (webViewRef !== view) return
                                         if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
                                             if (!latestMobileMode) {
                                                 useMobileWatchMode = true
@@ -435,9 +478,12 @@ fun OfficialYouTubePlayerCard(
                                         view: WebView?,
                                         detail: android.webkit.RenderProcessGoneDetail?
                                     ): Boolean {
-                                        isLoading = false
-                                        hasLoadError = true
-                                        healthState = YouTubePlaybackHealth.ERROR
+                                        if (webViewRef === view) {
+                                            webViewRef = null
+                                            isLoading = false
+                                            hasLoadError = true
+                                            healthState = YouTubePlaybackHealth.ERROR
+                                        }
                                         return true
                                     }
                                 }
@@ -449,7 +495,7 @@ fun OfficialYouTubePlayerCard(
                                         val msg = consoleMessage?.message().orEmpty()
                                         if (msg.startsWith("YT_VIDEO_OK:")) {
                                             post {
-                                                if (!isDisposed) {
+                                                if (!isDisposed && webViewRef === this@apply) {
                                                     healthState = YouTubePlaybackHealth.VIDEO_OK
                                                     showBlankVideoBanner = false
                                                     isLoading = false
@@ -459,7 +505,7 @@ fun OfficialYouTubePlayerCard(
                                         }
                                         if (msg.startsWith("YT_VIDEO_BLANK:")) {
                                             post {
-                                                if (isDisposed) return@post
+                                                if (isDisposed || webViewRef !== this@apply) return@post
                                                 if (!latestForceH264) {
                                                     // Step 1: force H.264 codec and reload
                                                     forceH264 = true
@@ -482,7 +528,7 @@ fun OfficialYouTubePlayerCard(
                                         }
                                         if (msg.startsWith("YT_PLAYER_ERROR:") && !latestMobileMode) {
                                             post {
-                                                if (!isDisposed) {
+                                                if (!isDisposed && webViewRef === this@apply) {
                                                     useMobileWatchMode = true
                                                     statusBadgeText = "Mode Web aktif"
                                                     reloadNonce++
@@ -761,6 +807,18 @@ fun OfficialYouTubePlayerCard(
                         if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                         contentDescription = if (isMuted) "Bunyikan" else "Bisukan",
                         tint = if (isMuted) YouTubeRed else Color.White
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        webViewRef?.evaluateJavascript("window.lpToggleFullscreen && window.lpToggleFullscreen();", null)
+                    },
+                    modifier = Modifier.testTag("yt_player_fullscreen_btn")
+                ) {
+                    Icon(
+                        Icons.Default.Fullscreen,
+                        contentDescription = "Layar penuh",
+                        tint = ext.goldAccent
                     )
                 }
             }

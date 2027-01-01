@@ -18,6 +18,7 @@ object Routes {
     const val STORAGE = "storage"
     const val CLEANUP = "cleanup"
     const val SCANNER = "scanner"
+    const val VPN = "vpn"
     const val NOTIFICATIONS = "notifications"
     const val RECENT_OPENED = "recent_opened"
     const val RECENT_DOWNLOADED = "recent_downloaded"

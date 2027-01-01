@@ -170,19 +170,26 @@ internal fun StudioEditorPreviewSection(
     enableHeavyFx: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "studio_fx_clock")
-    val animPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 2600, easing = LinearEasing), RepeatMode.Restart),
-        label = "fx_phase"
-    )
-    val pulsePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing), RepeatMode.Reverse),
-        label = "pulse_phase"
-    )
+    val animPhase: Float
+    val pulsePhase: Float
+    if (isPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "studio_fx_clock")
+        animPhase = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 2600, easing = LinearEasing), RepeatMode.Restart),
+            label = "fx_phase"
+        ).value
+        pulsePhase = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing), RepeatMode.Reverse),
+            label = "pulse_phase"
+        ).value
+    } else {
+        animPhase = 0f
+        pulsePhase = 0f
+    }
 
     val effectiveFilterId = activeClip?.filterIdOverride ?: project.filterId
     val colorMatrix = remember(effectiveFilterId, project.filterIntensity, project.adjustments, project.lutPresetId, project.customLutMatrix) {

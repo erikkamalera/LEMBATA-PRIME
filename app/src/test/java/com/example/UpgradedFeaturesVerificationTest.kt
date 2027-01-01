@@ -806,6 +806,7 @@ class UpgradedFeaturesVerificationTest {
         assertTrue(embedUrl.startsWith("https://www.youtube.com/embed/dQw4w9WgXcQ?"))
         assertTrue(embedUrl.contains("playsinline=1"))
         assertTrue(embedUrl.contains("enablejsapi=1"))
+        assertTrue(embedUrl.contains("origin=https://www.youtube.com"))
         assertTrue(!embedUrl.contains("youtube-nocookie.com"))
     }
 
@@ -818,12 +819,27 @@ class UpgradedFeaturesVerificationTest {
         assertTrue(h264Script.contains("MediaSource.isTypeSupported"))
         assertTrue(h264Script.contains("YT_VIDEO_BLANK"))
         assertTrue(h264Script.contains("window.lpSeekBy"))
+        assertTrue(h264Script.contains("window.lpAutoStart"))
+        assertTrue(h264Script.contains("window.lpToggleFullscreen"))
+        assertTrue(h264Script.contains("__lpLastHref"))
         assertTrue(h264Script.contains("playsinline"))
+        assertTrue(!h264Script.contains("translateZ(0)"))
+
+        val pinnedWatchScript = com.example.ui.screens.buildYouTubeVideoFixScript(
+            forceH264 = true,
+            isEmbedPage = false,
+            pinWatchPlayer = true
+        )
+        assertTrue(pinnedWatchScript.contains("position: fixed !important"))
+        assertTrue(pinnedWatchScript.contains("ytm-mobile-topbar-renderer"))
+        assertTrue(pinnedWatchScript.contains("ytm-player-error-message-renderer"))
+        assertTrue(!pinnedWatchScript.contains("translateZ(0)"))
 
         val autoScript = com.example.ui.screens.buildYouTubeVideoFixScript(forceH264 = false, isEmbedPage = false)
         assertTrue(autoScript.contains("/av01|av1/i"))
         assertTrue(!autoScript.contains("vp09|vp9"))
         assertTrue(autoScript.contains("YT_VIDEO_OK"))
+        assertTrue(!autoScript.contains("position: fixed !important"))
     }
 
     @Test
@@ -833,5 +849,525 @@ class UpgradedFeaturesVerificationTest {
         assertEquals("1.5x", com.example.core.util.FormatUtils.formatSpeed(1.49f))
         assertEquals("0.25x", com.example.core.util.FormatUtils.formatSpeed(0.1f))
         assertEquals("4x", com.example.core.util.FormatUtils.formatSpeed(5.0f))
+    }
+
+    @Test
+    fun `formatDate uses Indonesian locale consistently and handles zero epoch`() {
+        assertEquals("-", com.example.core.util.FormatUtils.formatDate(0L))
+        assertEquals("-", com.example.core.util.FormatUtils.formatDateTime(-5L))
+        val prevLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.US)
+            // 2026-12-30T12:00:00Z -> Indonesian December ("Des")
+            val formatted = com.example.core.util.FormatUtils.formatDate(1798632000_000L)
+            assertTrue("Expected Indonesian month abbreviation 'Des' in '$formatted'", formatted.contains("Des"))
+            assertTrue("Expected year 2026 in '$formatted'", formatted.contains("2026"))
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    fun `remapNoteShiftsOnMerge handles single-sided and paired shifts safely`() {
+        val onlySecond = com.example.media.VocalHarmonyEngine.remapNoteShiftsOnMerge(
+            shifts = mapOf(2 to 1.5f, 4 to -0.5f),
+            mergeIndex = 1
+        )
+        assertEquals(1.5f, onlySecond[1] ?: Float.NaN, 0.001f)
+        assertEquals(-0.5f, onlySecond[3] ?: Float.NaN, 0.001f)
+
+        val both = com.example.media.VocalHarmonyEngine.remapNoteShiftsOnMerge(
+            shifts = mapOf(1 to 1.0f, 2 to 3.0f),
+            mergeIndex = 1
+        )
+        assertEquals(2.0f, both[1] ?: Float.NaN, 0.001f)
+        assertEquals(1, both.size)
+
+        val onlyFirst = com.example.media.VocalHarmonyEngine.remapNoteShiftsOnMerge(
+            shifts = mapOf(1 to -2.0f),
+            mergeIndex = 1
+        )
+        assertEquals(-2.0f, onlyFirst[1] ?: Float.NaN, 0.001f)
+    }
+
+    @Test
+    fun `studio editor parses SRT subtitles and splits auto captions cleanly`() {
+        val sampleSrt = """
+            1
+            00:00:01,000 --> 00:00:03,500
+            Baris satu
+            lanjut baris dua
+
+            2
+            00:00:05.000 --> 00:00:02.000
+            Timestamp terbalik
+
+            3
+            tidak valid
+        """.trimIndent()
+        val parsed = com.example.media.StudioEditorProjectStore.parseSrtSubtitles(sampleSrt)
+        assertEquals(2, parsed.size)
+        assertEquals("Baris satu lanjut baris dua", parsed[0].text)
+        assertEquals(1000L, parsed[0].startMs)
+        assertEquals(3500L, parsed[0].endMs)
+        assertTrue("Inverted SRT endMs must be clamped >= startMs + 500", parsed[1].endMs >= parsed[1].startMs + 500L)
+
+        val autoEmpty = com.example.media.StudioEditorProjectStore.generateAutoCaptionsFromScript("   ", 5000L)
+        assertTrue(autoEmpty.isEmpty())
+
+        val autoCaptions = com.example.media.StudioEditorProjectStore.generateAutoCaptionsFromScript(
+            "Halo semua. Selamat datang di studio!",
+            6000L
+        )
+        assertEquals(2, autoCaptions.size)
+        assertEquals(0L, autoCaptions[0].startMs)
+        assertEquals(6000L, autoCaptions[1].endMs)
+        assertTrue(autoCaptions[0].endMs > autoCaptions[0].startMs)
+    }
+
+    @Test
+    fun `music player state defaults cleanly with null error`() {
+        val state = com.example.media.MusicPlayerState()
+        assertNull(state.errorMessage)
+        assertEquals(0L, state.durationMs)
+        assertEquals(1.0f, state.playbackSpeed, 0.001f)
+    }
+
+    @Test
+    fun `audio effects scales asymmetric hardware EQ ranges accurately and clamps bounds`() {
+        assertEquals(1200.toShort(), com.example.media.AudioEffectsEngine.computeScaledBandLevel(1.0f, -1500, 1200))
+        assertEquals(600.toShort(), com.example.media.AudioEffectsEngine.computeScaledBandLevel(0.5f, -1500, 1200))
+        assertEquals((-1500).toShort(), com.example.media.AudioEffectsEngine.computeScaledBandLevel(-1.0f, -1500, 1200))
+        assertEquals((-750).toShort(), com.example.media.AudioEffectsEngine.computeScaledBandLevel(-0.5f, -1500, 1200))
+        assertEquals(0.toShort(), com.example.media.AudioEffectsEngine.computeScaledBandLevel(0.0f, -1500, 1200))
+        assertEquals(1200.toShort(), com.example.media.AudioEffectsEngine.computeScaledBandLevel(2.5f, -1500, 1200))
+        assertEquals((-1500).toShort(), com.example.media.AudioEffectsEngine.computeScaledBandLevel(-2.5f, -1500, 1200))
+    }
+
+    @Test
+    fun `storyboard ken burns transform eases smoothly across all camera motions`() {
+        val zoomInStart = com.example.ai.StoryboardVideoRenderer.computeKenBurnsTransform(
+            com.example.ai.StoryboardCameraMotion.ZOOM_IN, -0.5f
+        )
+        val zoomInEnd = com.example.ai.StoryboardVideoRenderer.computeKenBurnsTransform(
+            com.example.ai.StoryboardCameraMotion.ZOOM_IN, 1.5f
+        )
+        assertEquals(1.0f, zoomInStart.scale, 0.001f)
+        assertEquals(1.14f, zoomInEnd.scale, 0.001f)
+
+        val panLeftMid = com.example.ai.StoryboardVideoRenderer.computeKenBurnsTransform(
+            com.example.ai.StoryboardCameraMotion.PAN_LEFT, 0.5f
+        )
+        assertEquals(0f, panLeftMid.panXFrac, 0.001f)
+    }
+
+    @Test
+    fun `vocal focus strictly rejects panned guitar, wide stereo music, sub bass, and cymbals`() {
+        val sr = STUDIO_SAMPLE_RATE
+        val frames = sr // 1 second
+        val stereo = ShortArray(frames * 2)
+        for (i in 0 until frames) {
+            val t = i.toDouble() / sr
+            val vocal = sin(2.0 * PI * 1000.0 * t) * 0.40
+            // Panned guitar (75% Left, 25% Right) inside vocal band (1450 Hz)
+            val panned = sin(2.0 * PI * 1450.0 * t) * 0.36
+            // Wide anti-phase stereo pad (600 Hz)
+            val wide = sin(2.0 * PI * 600.0 * t) * 0.30
+            // Centered sub-bass (90 Hz)
+            val bass = sin(2.0 * PI * 90.0 * t) * 0.28
+            // Centered hi-hat/cymbal treble (9200 Hz)
+            val cymbal = sin(2.0 * PI * 9200.0 * t) * 0.22
+            val l = vocal + panned * 0.75 + wide + bass + cymbal
+            val r = vocal + panned * 0.25 - wide + bass + cymbal
+            stereo[i * 2] = (l * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+            stereo[i * 2 + 1] = (r * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+        }
+
+        val out = com.example.media.VocalSeparatorEngine.separateDualStemPcm(
+            src = stereo,
+            requestedFrames = frames,
+            sampleRate = sr,
+            isStereoSource = true,
+            mode = com.example.media.SeparationMode.VOCAL_FOCUS,
+            isolationStrength = 0.96f,
+            percussionSuppress = 0.88f,
+            vocalCleaner = 0f,
+            vocalDeReverb = 0f,
+            vocalEnhance = 0f
+        )
+
+        val start = sr / 4
+        val end = (sr * 3) / 4
+        var vocInVoc = 0.0; var pannedInVoc = 0.0
+        var wideInVoc = 0.0; var bassInVoc = 0.0; var cymbalInVoc = 0.0
+        for (i in start until end) {
+            val t = i.toDouble() / sr
+            val vL = out.vocalPcm[i * 2] / 32768.0
+            val vR = out.vocalPcm[i * 2 + 1] / 32768.0
+            val vMid = 0.5 * (vL + vR)
+            val vSide = 0.5 * (vL - vR)
+            vocInVoc += vMid * sin(2.0 * PI * 1000.0 * t)
+            pannedInVoc += vMid * sin(2.0 * PI * 1450.0 * t)
+            wideInVoc += vSide * sin(2.0 * PI * 600.0 * t)
+            bassInVoc += vMid * sin(2.0 * PI * 90.0 * t)
+            cymbalInVoc += vMid * sin(2.0 * PI * 9200.0 * t)
+        }
+
+        assertTrue("Centered vocal should be strongly preserved ($vocInVoc)", abs(vocInVoc) > 1000.0)
+        assertTrue("Panned 1450 Hz guitar must be rejected from Vocal ($pannedInVoc vs $vocInVoc)", abs(pannedInVoc) < abs(vocInVoc) * 0.03)
+        assertTrue("Wide stereo 600 Hz music must be zeroed from Vocal ($wideInVoc vs $vocInVoc)", abs(wideInVoc) < abs(vocInVoc) * 0.01)
+        assertTrue("Sub-bass 90 Hz must be locked out of Vocal ($bassInVoc vs $vocInVoc)", abs(bassInVoc) < abs(vocInVoc) * 0.02)
+        assertTrue("Cymbal 9.2 kHz must be rejected from Vocal ($cymbalInVoc vs $vocInVoc)", abs(cymbalInVoc) < abs(vocInVoc) * 0.02)
+    }
+
+    @Test
+    fun `tempo detector accurately resolves bpm across multiple tempos`() {
+        val sr = 22050
+        val durationSec = 14
+        val totalFrames = sr * durationSec
+        val targetBpms = listOf(78f, 100f, 120f, 128f, 138f, 174f)
+
+        for (target in targetBpms) {
+            val pcm = ShortArray(totalFrames * 2)
+            val beatPeriodSec = 60.0 / target
+            var beatIdx = 0
+            while (beatIdx * beatPeriodSec < durationSec) {
+                val startFrame = (beatIdx * beatPeriodSec * sr).toInt()
+                val isKick = (beatIdx % 2 == 0) || target >= 120f
+                val len = (sr * 0.09).toInt()
+                for (k in 0 until len) {
+                    val f = startFrame + k
+                    if (f >= totalFrames) break
+                    val t = k.toDouble() / sr
+                    val env = kotlin.math.exp(-t / (if (isKick) 0.028 else 0.018))
+                    val freq = if (isKick) 68.0 + 95.0 * kotlin.math.exp(-t / 0.012) else 220.0 + (k % 17) * 55.0
+                    val sample = (sin(2.0 * PI * freq * t) * env * 0.72 * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+                    pcm[f * 2] = sample
+                    pcm[f * 2 + 1] = sample
+                }
+                beatIdx++
+            }
+            val res = com.example.media.TempoDetectorEngine.analyzeFromPcm(
+                pcm = pcm,
+                totalFrames = totalFrames,
+                sampleRate = sr,
+                isStereo = false,
+                title = "Test $target BPM"
+            ).getOrThrow()
+
+            val diff = abs(res.bpm - target)
+            assertTrue("Expected ~${target} BPM, got ${res.bpm} BPM (diff=$diff)", diff <= 1.2f)
+        }
+    }
+
+    @Test
+    fun `music analyzer distinguishes relative major vs minor using bass roots and handles 432hz tuning`() {
+        val sr = 22050
+        // 1. A Minor progression with real bass roots (Am -> F -> Dm -> Em)
+        val segFrames = sr * 2
+        val aMinorPcm = ShortArray(segFrames * 4 * 2)
+        val prog = listOf(
+            doubleArrayOf(110.0, 220.0, 261.63, 329.63), // Am (A2 bass)
+            doubleArrayOf(87.31, 174.61, 220.0, 261.63), // F (F2 bass)
+            doubleArrayOf(73.42, 146.83, 220.0, 293.66), // Dm (D2 bass)
+            doubleArrayOf(82.41, 164.81, 246.94, 329.63) // Em (E2 bass)
+        )
+        for (cIdx in prog.indices) {
+            val freqs = prog[cIdx]
+            val base = cIdx * segFrames
+            for (k in 0 until segFrames) {
+                val t = k.toDouble() / sr
+                var s = 0.0
+                for (fIdx in freqs.indices) {
+                    val gain = if (fIdx == 0) 0.45 else 0.18
+                    s += sin(2.0 * PI * freqs[fIdx] * t) * gain
+                }
+                val v = (s * 28000.0).toInt().coerceIn(-32768, 32767).toShort()
+                aMinorPcm[(base + k) * 2] = v
+                aMinorPcm[(base + k) * 2 + 1] = v
+            }
+        }
+        val (amRoot, amMinor, _) = com.example.media.AiMusicAnalyzerEngine.detectKeyFromPcm(aMinorPcm, segFrames * 4, sr)
+        assertEquals("Expected A Minor root (9), got $amRoot (isMinor=$amMinor)", 9, amRoot)
+        assertTrue("Expected A Minor (isMinor=true)", amMinor)
+
+        // 2. G Major tuned to A4 = 432 Hz (-31.8 cents)
+        val ratio = 432.0 / 440.0
+        val gMajFrames = sr * 4
+        val gMaj432 = ShortArray(gMajFrames * 2)
+        val gFreqs = doubleArrayOf(98.0 * ratio, 196.0 * ratio, 246.94 * ratio, 293.66 * ratio)
+        for (k in 0 until gMajFrames) {
+            val t = k.toDouble() / sr
+            var s = 0.0
+            for (fIdx in gFreqs.indices) s += sin(2.0 * PI * gFreqs[fIdx] * t) * (if (fIdx == 0) 0.42 else 0.19)
+            val v = (s * 28000.0).toInt().coerceIn(-32768, 32767).toShort()
+            gMaj432[k * 2] = v
+            gMaj432[k * 2 + 1] = v
+        }
+        val (gRoot, gMinor, gConf) = com.example.media.AiMusicAnalyzerEngine.detectKeyFromPcm(gMaj432, gMajFrames, sr)
+        assertEquals("Expected G Major root (7) at 432 Hz, got $gRoot (isMinor=$gMinor)", 7, gRoot)
+        assertTrue("Expected Major mode at 432 Hz", !gMinor)
+        assertTrue("Expected solid confidence at 432 Hz, got $gConf", gConf > 0.5f)
+    }
+
+    @Test
+    fun `tempo detector survives loud outlier spikes and detects 3-4 waltz meter`() {
+        val sr = 22050
+        val durationSec = 16
+        val totalFrames = sr * durationSec
+
+        // 1. 112 BPM track with a massive full-scale glitch/crash outlier spike
+        val pcm112 = ShortArray(totalFrames * 2)
+        val p112 = 60.0 / 112.0
+        var idx = 0
+        while (idx * p112 < durationSec) {
+            val sf = (idx * p112 * sr).toInt()
+            val len = (sr * 0.08).toInt()
+            for (k in 0 until len) {
+                val f = sf + k
+                if (f >= totalFrames) break
+                val t = k.toDouble() / sr
+                val env = kotlin.math.exp(-t / 0.025)
+                val v = (sin(2.0 * PI * 72.0 * t) * env * 0.35 * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+                pcm112[f * 2] = v
+                pcm112[f * 2 + 1] = v
+            }
+            idx++
+        }
+        // Inject 100% full-scale crash outlier spike midway
+        for (k in 0 until 120) {
+            val f = sr * 7 + k
+            val v = if (k % 2 == 0) Short.MAX_VALUE else Short.MIN_VALUE
+            pcm112[f * 2] = v
+            pcm112[f * 2 + 1] = v
+        }
+        val res112 = com.example.media.TempoDetectorEngine.analyzeFromPcm(pcm112, totalFrames, sr, false).getOrThrow()
+        assertTrue("Expected ~112 BPM despite outlier spike, got ${res112.bpm}", abs(res112.bpm - 112f) <= 1.2f)
+
+        // 2. 108 BPM 3/4 Waltz (strong accent on beat 1, lighter on beats 2 and 3)
+        val pcmWaltz = ShortArray(totalFrames * 2)
+        val p108 = 60.0 / 108.0
+        idx = 0
+        while (idx * p108 < durationSec) {
+            val sf = (idx * p108 * sr).toInt()
+            val isDownbeat = (idx % 3 == 0)
+            val amp = if (isDownbeat) 0.90 else 0.28
+            val len = (sr * 0.08).toInt()
+            for (k in 0 until len) {
+                val f = sf + k
+                if (f >= totalFrames) break
+                val t = k.toDouble() / sr
+                val env = kotlin.math.exp(-t / (if (isDownbeat) 0.032 else 0.015))
+                val freq = if (isDownbeat) 65.0 + 90.0 * kotlin.math.exp(-t / 0.012) else 260.0
+                val v = (sin(2.0 * PI * freq * t) * env * amp * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+                pcmWaltz[f * 2] = v
+                pcmWaltz[f * 2 + 1] = v
+            }
+            idx++
+        }
+        val resWaltz = com.example.media.TempoDetectorEngine.analyzeFromPcm(pcmWaltz, totalFrames, sr, false).getOrThrow()
+        assertTrue("Expected ~108 BPM waltz, got ${resWaltz.bpm}", abs(resWaltz.bpm - 108f) <= 1.2f)
+        assertEquals("Expected 3/4 waltz meter", "3/4", resWaltz.timeSignature)
+    }
+
+    @Test
+    fun `vocal focus attenuates centered broadband noise bursts relative to clean vocal`() {
+        val sr = STUDIO_SAMPLE_RATE
+        val frames = sr
+        val stereo = ShortArray(frames * 2)
+        val rng = java.util.Random(42L)
+        for (i in 0 until frames) {
+            val t = i.toDouble() / sr
+            val vocal = if (i in sr / 2 until frames) sin(2.0 * PI * 880.0 * t) * 0.42 else 0.0
+            // Broadband centered snare-like noise bursts during the first half (vocal silent)
+            val isBurst = i in (sr / 8 until sr / 8 + sr / 20) || i in (sr / 3 until sr / 3 + sr / 20)
+            val noise = if (isBurst) (rng.nextDouble() * 2.0 - 1.0) * 0.35 else 0.0
+            val v = ((vocal + noise) * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+            stereo[i * 2] = v
+            stereo[i * 2 + 1] = v
+        }
+
+        val out = com.example.media.VocalSeparatorEngine.separateDualStemPcm(
+            src = stereo,
+            requestedFrames = frames,
+            sampleRate = sr,
+            isStereoSource = true,
+            mode = com.example.media.SeparationMode.VOCAL_FOCUS,
+            isolationStrength = 0.96f,
+            percussionSuppress = 0.92f,
+            vocalCleaner = 0.60f,
+            vocalDeReverb = 0.50f,
+            vocalEnhance = 0f
+        )
+
+        var noiseOrigSq = 0.0; var noiseVocSq = 0.0
+        for (i in (sr / 8) until (sr / 8 + sr / 20)) {
+            val o = stereo[i * 2] / 32768.0
+            val v = out.vocalPcm[i * 2] / 32768.0
+            noiseOrigSq += o * o
+            noiseVocSq += v * v
+        }
+        var vocSq = 0.0
+        for (i in (sr * 5 / 8) until (sr * 7 / 8)) {
+            val v = out.vocalPcm[i * 2] / 32768.0
+            vocSq += v * v
+        }
+        val noiseRmsRatio = kotlin.math.sqrt(noiseVocSq / noiseOrigSq.coerceAtLeast(1e-9))
+        assertTrue("Vocal must remain strong (${kotlin.math.sqrt(vocSq)})", vocSq > 100.0)
+        assertTrue("Broadband snare burst must be strongly attenuated in Vocal stem (ratio=$noiseRmsRatio)", noiseRmsRatio < 0.12)
+    }
+
+    @Test
+    fun `music analyzer detects harmonic minor key with dominant E major chord`() {
+        val sr = 22050
+        val segFrames = sr * 2
+        val pcm = ShortArray(segFrames * 4 * 2)
+        // Am -> Dm -> E (harmonic minor dominant w/ G#!) -> Am
+        val prog = listOf(
+            doubleArrayOf(110.0, 220.0, 261.63, 329.63), // Am
+            doubleArrayOf(73.42, 146.83, 220.0, 293.66), // Dm
+            doubleArrayOf(82.41, 164.81, 207.65, 246.94), // E major (G# leading tone)
+            doubleArrayOf(110.0, 220.0, 261.63, 329.63)  // Am
+        )
+        for (cIdx in prog.indices) {
+            val freqs = prog[cIdx]
+            val base = cIdx * segFrames
+            for (k in 0 until segFrames) {
+                val t = k.toDouble() / sr
+                var s = 0.0
+                for (fIdx in freqs.indices) {
+                    s += sin(2.0 * PI * freqs[fIdx] * t) * (if (fIdx == 0) 0.46 else 0.18)
+                }
+                val v = (s * 28000.0).toInt().coerceIn(-32768, 32767).toShort()
+                pcm[(base + k) * 2] = v
+                pcm[(base + k) * 2 + 1] = v
+            }
+        }
+        val (root, isMinor, conf) = com.example.media.AiMusicAnalyzerEngine.detectKeyFromPcm(pcm, segFrames * 4, sr)
+        assertEquals("Expected A Minor (9), got $root (isMinor=$isMinor)", 9, root)
+        assertTrue("Expected minor mode", isMinor)
+        assertTrue("Expected solid confidence, got $conf", conf > 0.5f)
+        val chords = com.example.media.AiMusicAnalyzerEngine.detectChordProgression(pcm, segFrames * 4, sr, root, isMinor)
+        assertTrue("Expected at least 3 distinct chords, got ${chords.map { it.label }}", chords.size >= 3)
+        assertEquals("Am", chords.first().label)
+    }
+
+    @Test
+    fun `tempo detector computes accurate non integer bpm and firstBeatMs bounds`() = runTest {
+        val sr = 22050
+        val seconds = 16
+        val totalFrames = sr * seconds
+        val pcm = ShortArray(totalFrames * 2)
+        val targetBpm = 128.5
+        val periodSec = 60.0 / targetBpm
+        val offsetSec = 0.21
+        var tBeat = offsetSec
+        while (tBeat < seconds - 0.1) {
+            val start = (tBeat * sr).toInt()
+            val len = minOf(totalFrames - start, (sr * 0.09).toInt())
+            for (k in 0 until len) {
+                val t = k.toDouble() / sr
+                val env = kotlin.math.exp(-t * 34.0)
+                val kick = sin(2.0 * PI * (60.0 + 95.0 * kotlin.math.exp(-t * 48.0)) * t) * env * 0.85
+                val v = (kick * 28000.0).toInt().coerceIn(-32768, 32767).toShort()
+                pcm[(start + k) * 2] = v
+                pcm[(start + k) * 2 + 1] = v
+            }
+            tBeat += periodSec
+        }
+        val res = com.example.media.TempoDetectorEngine.analyzeFromPcm(
+            uriString = "test://128_5",
+            title = "NonIntBpm",
+            pcm = pcm,
+            totalFrames = totalFrames,
+            sampleRate = sr,
+            isStereo = true
+        ).getOrThrow()
+        assertTrue("Expected ~128.5 BPM, got ${res.bpm}", abs(res.bpm - 128.5f) < 1.2f)
+        val periodMs = (60_000.0 / res.bpm.toDouble()).toLong()
+        assertTrue("firstBeatMs=${res.firstBeatMs} must be within 0..$periodMs", res.firstBeatMs in 0L..periodMs)
+    }
+
+    @Test
+    fun `music analyzer fallback chroma keeps key accurate in noisy dense mix`() {
+        val sr = 22050
+        val totalFrames = sr * 8
+        val pcm = ShortArray(totalFrames * 2)
+        val rng = java.util.Random(77L)
+        // C Major triad buried under steady dense noise (low crest factor)
+        val freqs = doubleArrayOf(130.81, 261.63, 329.63, 392.00)
+        for (i in 0 until totalFrames) {
+            val t = i.toDouble() / sr
+            var sig = 0.0
+            for (idx in freqs.indices) {
+                sig += sin(2.0 * PI * freqs[idx] * t) * (if (idx == 0) 0.22 else 0.14)
+            }
+            val noise = (rng.nextDouble() * 2.0 - 1.0) * 0.32
+            val v = ((sig + noise) * 26000.0).toInt().coerceIn(-32768, 32767).toShort()
+            pcm[i * 2] = v
+            pcm[i * 2 + 1] = v
+        }
+        val summary = com.example.media.AiMusicAnalyzerEngine.computeSharpChromas(pcm, totalFrames, sr)
+        assertTrue("Fallback or active windows must be non-empty", summary.activeWindows >= 4)
+        val (root, isMinor, _) = com.example.media.AiMusicAnalyzerEngine.detectKeyFromPcm(pcm, totalFrames, sr)
+        assertEquals("Expected C Major (0), got $root (isMinor=$isMinor)", 0, root)
+        assertTrue("Expected major mode", !isMinor)
+    }
+
+    @Test
+    fun `four stem separator isolates centered vocal and rejects panned guitar and bass`() = runTest {
+        val sr = STUDIO_SAMPLE_RATE
+        val frames = sr
+        val stereo = ShortArray(frames * 2)
+        for (i in 0 until frames) {
+            val t = i.toDouble() / sr
+            val vocal = sin(2.0 * PI * 980.0 * t) * 0.42
+            val bass = sin(2.0 * PI * 85.0 * t) * 0.35
+            val pannedGuitar = sin(2.0 * PI * 1450.0 * t) * 0.35
+            val l = ((vocal + bass + pannedGuitar) * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+            val r = ((vocal + bass) * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+            stereo[i * 2] = l
+            stereo[i * 2 + 1] = r
+        }
+        val decoded = com.example.media.DecodedAudioTrack(
+            uri = "test://4stem",
+            title = "FourStemTest",
+            sampleRate = sr,
+            totalFrames = frames,
+            pcm = stereo,
+            waveform = FloatArray(16) { 0.5f },
+            isStereoSource = true
+        )
+        val res = com.example.media.separate4StemPcm(
+            decoded = decoded,
+            isolationStrength = 0.96f,
+            vocalCleaner = 0.58f,
+            vocalDeReverb = 0.48f,
+            vocalEnhance = 0.0f
+        ).getOrThrow()
+
+        // Measure 980 Hz (vocal), 85 Hz (bass), and 1450 Hz (panned guitar) in Vocals stem (middle 0.5s)
+        val start = sr / 4
+        val len = sr / 2
+        fun goertzelMag(pcm: ShortArray, ch: Int, hz: Double): Double {
+            val c = 2.0 * kotlin.math.cos(2.0 * PI * hz / sr)
+            var s1 = 0.0; var s2 = 0.0
+            for (k in 0 until len) {
+                val x = pcm[(start + k) * 2 + ch] / 32768.0
+                val s0 = x + c * s1 - s2
+                s2 = s1; s1 = s0
+            }
+            return kotlin.math.sqrt(kotlin.math.max(0.0, s1 * s1 + s2 * s2 - c * s1 * s2))
+        }
+        val vocIn = goertzelMag(stereo, 0, 980.0)
+        val vocOut = goertzelMag(res.vocalsPcm, 0, 980.0)
+        val bassIn = goertzelMag(stereo, 0, 85.0)
+        val bassOut = goertzelMag(res.vocalsPcm, 0, 85.0)
+        val gtrIn = goertzelMag(stereo, 0, 1450.0)
+        val gtrOut = goertzelMag(res.vocalsPcm, 0, 1450.0)
+
+        assertTrue("Vocal must stay strong in 4-stem Vocals (ratio=${vocOut / vocIn})", vocOut / vocIn > 0.65)
+        assertTrue("Sub bass must be crushed in 4-stem Vocals (ratio=${bassOut / bassIn})", bassOut / bassIn < 0.05)
+        assertTrue("Panned guitar must be crushed in 4-stem Vocals (ratio=${gtrOut / gtrIn})", gtrOut / gtrIn < 0.08)
     }
 }

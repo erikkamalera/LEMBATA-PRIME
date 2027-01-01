@@ -284,13 +284,17 @@ class VideoAiViewModel(application: Application) : AndroidViewModel(application)
                     withContext(Dispatchers.IO) { decodeScaledBitmap(referencePhotoUri, 1024) }
                 } else null
 
-                val initialJob = externalClient.submitJob(
-                    config = cfg,
-                    prompt = prompt,
-                    aspectRatio = aspectRatioLabel,
-                    durationSec = durationSec,
-                    referenceImage = refBmp
-                ).getOrThrow()
+                val initialJob = try {
+                    externalClient.submitJob(
+                        config = cfg,
+                        prompt = prompt,
+                        aspectRatio = aspectRatioLabel,
+                        durationSec = durationSec,
+                        referenceImage = refBmp
+                    ).getOrThrow()
+                } finally {
+                    if (refBmp != null && !refBmp.isRecycled) refBmp.recycle()
+                }
 
                 pollUntilDone(cfg, initialJob, onSaved)
             } catch (e: CancellationException) {

@@ -460,29 +460,44 @@ object StudioEditorProjectStore {
         project.pipOverlays.forEach { pip ->
             if (!pip.isVideo) {
                 runCatching {
-                    val stream = context.contentResolver.openInputStream(Uri.parse(pip.uri))
-                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
-                    val rawBmp = stream?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+                    val pipUri = Uri.parse(pip.uri)
+                    val maxDim = maxOf(outW, outH).coerceAtLeast(512)
+                    val boundsOpts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(pipUri)?.use {
+                        android.graphics.BitmapFactory.decodeStream(it, null, boundsOpts)
+                    }
+                    var sample = 1
+                    while ((boundsOpts.outWidth / sample) > maxDim || (boundsOpts.outHeight / sample) > maxDim) {
+                        sample *= 2
+                    }
+                    val decodeOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    val rawBmp = context.contentResolver.openInputStream(pipUri)?.use {
+                        android.graphics.BitmapFactory.decodeStream(it, null, decodeOpts)
+                    }
                     if (rawBmp != null) {
-                        val processed = if (pip.chromaEnabled) {
-                            applyChromaKeyToBitmap(rawBmp, pip.chromaColor, pip.chromaSensitivity)
-                        } else rawBmp
-                        val targetW = (outW * pip.scale.coerceIn(0.18f, 0.85f))
-                        val aspect = (processed.height.toFloat() / processed.width.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 1.8f)
-                        val targetH = targetW * aspect
-                        val cx = pip.xFraction * outW
-                        val cy = pip.yFraction * outH
-                        canvas.save()
-                        canvas.translate(cx, cy)
-                        canvas.rotate(pip.rotationDeg)
-                        val dst = RectF(-targetW / 2f, -targetH / 2f, targetW / 2f, targetH / 2f)
-                        val pipPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                            alpha = (pip.opacity.coerceIn(0.2f, 1f) * 255).toInt()
+                        var processed: android.graphics.Bitmap = rawBmp
+                        try {
+                            if (pip.chromaEnabled) {
+                                processed = applyChromaKeyToBitmap(rawBmp, pip.chromaColor, pip.chromaSensitivity)
+                            }
+                            val targetW = (outW * pip.scale.coerceIn(0.18f, 0.85f))
+                            val aspect = (processed.height.toFloat() / processed.width.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 1.8f)
+                            val targetH = targetW * aspect
+                            val cx = pip.xFraction * outW
+                            val cy = pip.yFraction * outH
+                            canvas.save()
+                            canvas.translate(cx, cy)
+                            canvas.rotate(pip.rotationDeg)
+                            val dst = RectF(-targetW / 2f, -targetH / 2f, targetW / 2f, targetH / 2f)
+                            val pipPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                                alpha = (pip.opacity.coerceIn(0.2f, 1f) * 255).toInt()
+                            }
+                            canvas.drawBitmap(processed, null, dst, pipPaint)
+                            canvas.restore()
+                        } finally {
+                            if (processed !== rawBmp && !processed.isRecycled) processed.recycle()
+                            if (!rawBmp.isRecycled) rawBmp.recycle()
                         }
-                        canvas.drawBitmap(processed, null, dst, pipPaint)
-                        canvas.restore()
-                        if (processed !== rawBmp) processed.recycle()
-                        rawBmp.recycle()
                     }
                 }
             }

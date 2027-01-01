@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -127,7 +128,8 @@ internal fun buildYouTubeDirectEmbedUrl(videoId: String): String {
     val safeId = sanitizeYouTubeVideoId(videoId)
     if (safeId.isBlank()) return ""
     return "https://www.youtube.com/embed/$safeId" +
-        "?autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1&hl=id&iv_load_policy=3"
+        "?autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1&hl=id&iv_load_policy=3" +
+        "&origin=https://www.youtube.com&widget_referrer=https://www.youtube.com/"
 }
 
 internal fun buildYouTubeMobileWatchUrl(videoId: String): String {
@@ -156,77 +158,136 @@ internal fun createDefaultVideoPosterBitmap(): Bitmap =
  * 1) Filters AV1 always (and VP9/VP8/WebM/HEVC in H.264 compatible mode) so YouTube's
  *    HTML5/DASH player negotiates universally hardware-decoded H.264 (avc1) + AAC/MP4,
  *    preventing the classic "audio plays, video black" Android WebView bug.
- * 2) Forces visible, inline, properly scaled <video> styling and removes covering banners.
- * 3) Monitors videoWidth/videoHeight and reports YT_VIDEO_OK or YT_VIDEO_BLANK.
- * 4) Exposes universal window.lpSeekBy / lpSetRate / lpSetMuted / lpSetLoop / lpPlay helpers.
+ * 2) Forces visible, inline, properly scaled <video> styling without GPU-breaking translateZ(0),
+ *    and when [pinWatchPlayer] is true pins the m.youtube.com player edge-to-edge in 16:9 card view.
+ * 3) Monitors videoWidth/videoHeight + inline error cards (resetting on SPA navigation) and reports
+ *    YT_VIDEO_OK, YT_VIDEO_BLANK, or YT_PLAYER_ERROR.
+ * 4) Exposes universal window.lpSeekBy / lpSetRate / lpSetMuted / lpSetLoop / lpPlay / lpAutoStart / lpToggleFullscreen helpers.
  */
 internal fun buildYouTubeVideoFixScript(
     forceH264: Boolean,
-    isEmbedPage: Boolean = false
+    isEmbedPage: Boolean = false,
+    pinWatchPlayer: Boolean = false
 ): String {
     val blockedPattern = if (forceH264) {
         "/av01|av1|vp09|vp9|vp8|webm|hev1|hvc1|hevc/i"
     } else {
         "/av01|av1/i"
     }
-    val embedCss = if (isEmbedPage) {
+    val pageCss = when {
+        isEmbedPage -> """
+            html, body {
+              margin: 0 !important;
+              padding: 0 !important;
+              width: 100% !important;
+              height: 100% !important;
+              background: #000 !important;
+              overflow: hidden !important;
+            }
+            #player, .html5-video-player, .html5-video-container {
+              width: 100% !important;
+              height: 100% !important;
+              background: #000 !important;
+            }
+            video, video.html5-main-video {
+              display: block !important;
+              visibility: visible !important;
+              opacity: 1 !important;
+              width: 100% !important;
+              height: 100% !important;
+              left: 0 !important;
+              top: 0 !important;
+              object-fit: contain !important;
+              background: transparent !important;
+            }
         """
-        html, body {
-          margin: 0 !important;
-          padding: 0 !important;
-          width: 100% !important;
-          height: 100% !important;
-          background: #000 !important;
-          overflow: hidden !important;
-        }
-        .html5-video-player, .html5-video-container {
-          width: 100% !important;
-          height: 100% !important;
-          position: relative !important;
-          background: #000 !important;
-        }
-        video, video.html5-main-video {
-          display: block !important;
-          visibility: visible !important;
-          opacity: 1 !important;
-          width: 100% !important;
-          height: 100% !important;
-          left: 0 !important;
-          top: 0 !important;
-          object-fit: contain !important;
-          background: transparent !important;
-          transform: translateZ(0) !important;
-          -webkit-transform: translateZ(0) !important;
-        }
+        pinWatchPlayer -> """
+            html, body {
+              margin: 0 !important;
+              padding: 0 !important;
+              width: 100vw !important;
+              height: 100vh !important;
+              background: #000 !important;
+              overflow: hidden !important;
+            }
+            ytm-mobile-topbar-renderer,
+            ytm-pivot-bar-renderer,
+            ytm-single-column-watch-next-results-renderer,
+            ytm-engagement-panel-section-list-renderer,
+            ytm-upsell-dialog-renderer,
+            .ytm-upsell-dialog-renderer,
+            ytm-mealbar-promo-renderer,
+            .open-app-banner,
+            ytm-promoted-sparkles-web-renderer,
+            .watch-below-the-player,
+            ytm-watch-metadata,
+            ytm-item-section-renderer {
+              display: none !important;
+            }
+            #player-container-id,
+            .player-container {
+              position: fixed !important;
+              top: 0 !important;
+              left: 0 !important;
+              right: 0 !important;
+              bottom: 0 !important;
+              width: 100vw !important;
+              height: 100vh !important;
+              max-width: 100vw !important;
+              max-height: 100vh !important;
+              z-index: 2147483000 !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              background: #000 !important;
+            }
+            .html5-video-player,
+            .html5-video-container {
+              width: 100% !important;
+              height: 100% !important;
+              background: #000 !important;
+            }
+            video, video.html5-main-video {
+              display: block !important;
+              visibility: visible !important;
+              opacity: 1 !important;
+              width: 100% !important;
+              height: 100% !important;
+              left: 0 !important;
+              top: 0 !important;
+              object-fit: contain !important;
+              background: transparent !important;
+            }
         """
-    } else {
-        """
-        #player-container-id, .player-container, .html5-video-player {
-          background: #000 !important;
-        }
-        video, video.html5-main-video {
-          display: block !important;
-          visibility: visible !important;
-          opacity: 1 !important;
-          object-fit: contain !important;
-          transform: translateZ(0) !important;
-          -webkit-transform: translateZ(0) !important;
-        }
-        ytm-upsell-dialog-renderer, .ytm-upsell-dialog-renderer,
-        .open-app-banner, ytm-promoted-sparkles-web-renderer {
-          display: none !important;
-        }
+        else -> """
+            #player-container-id, .player-container, .html5-video-player {
+              background: #000 !important;
+            }
+            video, video.html5-main-video {
+              display: block !important;
+              visibility: visible !important;
+              opacity: 1 !important;
+              object-fit: contain !important;
+              background: transparent !important;
+            }
+            ytm-upsell-dialog-renderer, .ytm-upsell-dialog-renderer,
+            ytm-mealbar-promo-renderer,
+            .open-app-banner, ytm-promoted-sparkles-web-renderer {
+              display: none !important;
+            }
         """
     }
-    val sanitizedCss = embedCss.replace("\n", " ").replace("'", "\\'")
+    val sanitizedCss = pageCss.replace("\n", " ").replace("'", "\\'")
+    val isEmbedLiteral = if (isEmbedPage) "true" else "false"
     return """
         (function() {
           var LP_FORCE_H264 = $forceH264;
           var LP_BLOCKED_CODEC = $blockedPattern;
+          var LP_IS_EMBED = $isEmbedLiteral;
 
           // 1. Codec compatibility shim (applied once per document; re-updated when mode changes)
           window.__lpCodecBlocked = LP_BLOCKED_CODEC;
           window.__lpForceH264 = LP_FORCE_H264;
+          window.__lpIsEmbed = LP_IS_EMBED;
           if (!window.__lpCodecShimInstalled) {
             window.__lpCodecShimInstalled = true;
             try {
@@ -267,7 +328,7 @@ internal fun buildYouTubeVideoFixScript(
             } catch (e) {}
           }
 
-          // 2. Ensure video elements stay inline, visible, and hardware-promoted
+          // 2. Ensure video elements stay inline, visible, and properly sized
           try {
             var styleId = 'lp-yt-video-fix-style';
             var st = document.getElementById(styleId);
@@ -331,15 +392,82 @@ internal fun buildYouTubeVideoFixScript(
               }
             } catch (e) {}
           };
+          window.lpAutoStart = function() {
+            try {
+              var v = getActiveVideo();
+              if (v && v.paused && !v.ended && (v.currentTime || 0) < 0.25) {
+                var p = v.play();
+                if (p && typeof p.catch === 'function') p.catch(function() {});
+              }
+            } catch (e) {}
+          };
+          window.lpToggleFullscreen = function() {
+            try {
+              if (document.fullscreenElement || document.webkitFullscreenElement) {
+                if (document.exitFullscreen) document.exitFullscreen();
+                else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+                return;
+              }
+              var target = document.querySelector('#player-container-id, .html5-video-player') || getActiveVideo();
+              if (target) {
+                if (target.requestFullscreen) target.requestFullscreen();
+                else if (target.webkitRequestFullscreen) target.webkitRequestFullscreen();
+                else {
+                  var v = getActiveVideo();
+                  if (v && v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+                }
+              }
+            } catch (e) {}
+          };
 
-          // 4. Bind video lifecycle & blank-frame watchdog once per window
+          function resetWatchdogForUrlIfNeeded() {
+            var curHref = (window.location && window.location.href) ? String(window.location.href) : '';
+            if (window.__lpLastHref !== curHref) {
+              window.__lpLastHref = curHref;
+              window.__lpBlankReported = false;
+              window.__lpVideoOkReported = false;
+              window.__lpErrReported = false;
+            }
+          }
+
+          function checkInlinePlayerErrors() {
+            try {
+              if (window.__lpErrReported) return;
+              var selectors = '.ytp-error-content-wrap-reason, .ytp-error-content-wrap-subreason, ytm-player-error-message-renderer, .player-error-container, #error-screen';
+              var els = document.querySelectorAll(selectors);
+              for (var i = 0; i < els.length; i++) {
+                var el = els[i];
+                if (!el) continue;
+                var txt = (el.textContent || '').trim();
+                var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                var visible = !rect || (rect.width > 10 && rect.height > 10);
+                if (txt.length > 0 && visible) {
+                  var v = getActiveVideo();
+                  var isPlayingOk = v && v.videoWidth > 0 && !v.paused;
+                  if (!isPlayingOk) {
+                    window.__lpErrReported = true;
+                    console.error('YT_PLAYER_ERROR:EMBED_BLOCKED');
+                    return;
+                  }
+                }
+              }
+            } catch (e) {}
+          }
+
+          resetWatchdogForUrlIfNeeded();
+
+          // 4. Bind video lifecycle, blank-frame & inline-error watchdog once per window
           if (!window.__lpVideoWatchdogInstalled) {
             window.__lpVideoWatchdogInstalled = true;
+            window.__lpLastHref = (window.location && window.location.href) ? String(window.location.href) : '';
             window.__lpBlankReported = false;
             window.__lpVideoOkReported = false;
+            window.__lpErrReported = false;
 
             setInterval(function() {
               try {
+                resetWatchdogForUrlIfNeeded();
+                checkInlinePlayerErrors();
                 var v = getActiveVideo();
                 if (!v) return;
                 if (!v.__lpBoundEvents) {
@@ -379,17 +507,10 @@ internal fun buildYouTubeVideoFixScript(
                   }
                 }
               } catch (e) {}
-            }, 1200);
+            }, 1000);
           }
 
-          // Kick embed errors if YouTube displays an inline error box (e.g., Error 153 / 150)
-          try {
-            var errEl = document.querySelector('.ytp-error-content-wrap-reason, .ytp-error-content-wrap-subreason');
-            if (errEl && errEl.textContent && errEl.textContent.trim().length > 0 && !window.__lpErrReported) {
-              window.__lpErrReported = true;
-              console.error('YT_PLAYER_ERROR:EMBED_BLOCKED');
-            }
-          } catch (e) {}
+          checkInlinePlayerErrors();
         })();
     """.trimIndent()
 }
@@ -477,12 +598,14 @@ internal fun configureSharedYouTubeWebView(
 internal fun injectYouTubeVideoFix(
     webView: WebView?,
     forceH264: Boolean,
-    isEmbedPage: Boolean
+    isEmbedPage: Boolean,
+    pinWatchPlayer: Boolean = false
 ) {
     if (webView == null) return
     val script = buildYouTubeVideoFixScript(
         forceH264 = forceH264,
-        isEmbedPage = isEmbedPage
+        isEmbedPage = isEmbedPage,
+        pinWatchPlayer = pinWatchPlayer
     )
     runCatching { webView.evaluateJavascript(script, null) }
 }
@@ -546,6 +669,7 @@ internal fun YouTubeFullscreenVideoDialog(
                 shape = RoundedCornerShape(99.dp),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .safeDrawingPadding()
                     .padding(16.dp)
                     .minimumInteractiveComponentSize()
                     .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(99.dp))

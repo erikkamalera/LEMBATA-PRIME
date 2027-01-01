@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +48,8 @@ data class MusicPlayerState(
     val loudnessGain: Int = 0,
     val skipSilence: Boolean = false,
     val isMuted: Boolean = false,
-    val audioEffectsSupported: Boolean = false
+    val audioEffectsSupported: Boolean = false,
+    val errorMessage: String? = null
 )
 
 @OptIn(UnstableApi::class)
@@ -84,32 +86,54 @@ class MusicController(
     init {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                _state.value = _state.value.copy(isPlaying = isPlaying)
+                _state.value = _state.value.copy(
+                    isPlaying = isPlaying,
+                    errorMessage = if (isPlaying) null else _state.value.errorMessage
+                )
                 if (isPlaying) startTicker() else stopTicker()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val uri = mediaItem?.mediaId ?: return
                 val track = _state.value.queue.find { it.uri == uri }
+                val rawDur = player.duration
                 _state.value = _state.value.copy(
                     currentTrack = track,
                     positionMs = 0L,
-                    durationMs = player.duration.coerceAtLeast(track?.durationMs ?: 0L)
+                    durationMs = if (rawDur > 0L) rawDur else (track?.durationMs ?: 0L),
+                    errorMessage = null
                 )
                 track?.let {
                     scope.launch(Dispatchers.IO) {
-                        mediaDao.updatePlayback(it.uri, 0L, System.currentTimeMillis(), 1)
+                        runCatching { mediaDao.updatePlayback(it.uri, 0L, System.currentTimeMillis(), 1) }
                     }
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
-                    _state.value = _state.value.copy(durationMs = player.duration.coerceAtLeast(0L))
+                    val rawDur = player.duration
+                    if (rawDur > 0L) {
+                        _state.value = _state.value.copy(durationMs = rawDur, errorMessage = null)
+                    } else {
+                        _state.value = _state.value.copy(errorMessage = null)
+                    }
                     attachAudioEffects()
                 }
             }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                stopTicker()
+                _state.value = _state.value.copy(
+                    isPlaying = false,
+                    errorMessage = "Gagal memutar audio: file tidak dapat diakses atau format tidak didukung."
+                )
+            }
         })
+    }
+
+    fun clearError() {
+        _state.value = _state.value.copy(errorMessage = null)
     }
 
     private fun attachAudioEffects() {
@@ -157,7 +181,7 @@ class MusicController(
         player.play()
         val chosen = orderedTracks[safeIndex]
         scope.launch(Dispatchers.IO) {
-            mediaDao.updatePlayback(chosen.uri, 0L, System.currentTimeMillis(), 1)
+            runCatching { mediaDao.updatePlayback(chosen.uri, 0L, System.currentTimeMillis(), 1) }
         }
     }
 
@@ -172,7 +196,15 @@ class MusicController(
     }
 
     fun togglePlayPause() {
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) {
+            player.pause()
+        } else {
+            if (player.playbackState == Player.STATE_ENDED) {
+                player.seekTo(0L)
+            }
+            _state.value = _state.value.copy(errorMessage = null)
+            player.play()
+        }
     }
 
     fun seekTo(ms: Long) {
@@ -299,7 +331,8 @@ class MusicController(
 
     fun applyEqualizerPreset(presetName: String) {
         val preset = AudioGenres.find(presetName)
-        _state.value = _state.value.copy(eqPreset = presetName, bandFactors = preset.bandFactors)
+        _state.value = _state.value.copy(eqEnabled = true, eqPreset = presetName, bandFactors = preset.bandFactors)
+        fxEngine.setEnabled(true)
         fxEngine.applyBands(preset.bandFactors)
     }
 
@@ -344,9 +377,24 @@ class MusicController(
         val currentQueue = _state.value.queue.toMutableList()
         val idx = currentQueue.indexOfFirst { it.uri == uri }
         if (idx >= 0) {
+            val wasCurrent = _state.value.currentTrack?.uri == uri
             currentQueue.removeAt(idx)
             player.removeMediaItem(idx)
-            _state.value = _state.value.copy(queue = currentQueue)
+            if (currentQueue.isEmpty()) {
+                _state.value = _state.value.copy(queue = emptyList())
+                stopAndClear()
+            } else {
+                val activeTrack = if (wasCurrent) {
+                    currentQueue.getOrNull(player.currentMediaItemIndex) ?: currentQueue.first()
+                } else {
+                    _state.value.currentTrack
+                }
+                _state.value = _state.value.copy(
+                    queue = currentQueue,
+                    currentTrack = activeTrack,
+                    durationMs = if (wasCurrent) (activeTrack?.durationMs ?: 0L) else _state.value.durationMs
+                )
+            }
         }
     }
 
@@ -354,16 +402,17 @@ class MusicController(
         player.stop()
         player.clearMediaItems()
         stopTicker()
-        _state.value = _state.value.copy(currentTrack = null, isPlaying = false, positionMs = 0L)
+        _state.value = _state.value.copy(currentTrack = null, isPlaying = false, positionMs = 0L, durationMs = 0L, errorMessage = null)
     }
 
     private fun startTicker() {
         tickerJob?.cancel()
         tickerJob = scope.launch {
             while (isActive) {
+                val rawDur = player.duration
                 _state.value = _state.value.copy(
                     positionMs = player.currentPosition.coerceAtLeast(0L),
-                    durationMs = player.duration.coerceAtLeast(_state.value.durationMs)
+                    durationMs = if (rawDur > 0L) rawDur else _state.value.durationMs
                 )
                 delay(400L)
             }
@@ -380,5 +429,6 @@ class MusicController(
         sleepJob?.cancel()
         fxEngine.release()
         player.release()
+        scope.cancel()
     }
 }

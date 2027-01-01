@@ -51,12 +51,14 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -82,6 +84,10 @@ import com.example.core.database.DownloadItemEntity
 import com.example.core.database.MediaItemEntity
 import com.example.core.database.MediaType
 import com.example.core.util.FormatUtils
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.network.VpnConnectionState
+import com.example.network.VpnStateHolder
 import com.example.ui.Routes
 import com.example.ui.StorageStats
 import com.example.ui.components.VideoThumbnailImage
@@ -121,15 +127,18 @@ fun HomeDashboardScreen(
     onOpenPhoto: (MediaItemEntity) -> Unit
 ) {
     val ext = LocalLembataColors.current
+    val vpnConnState by VpnStateHolder.connectionState.collectAsStateWithLifecycle()
+    val isVpnActive = vpnConnState == VpnConnectionState.CONNECTED
     val usedRatio = if (storageStats.totalBytes > 0L) {
         (storageStats.usedBytes.toFloat() / storageStats.totalBytes.toFloat()).coerceIn(0f, 1f)
     } else 0f
-    val ytSaved = downloads.filter {
-        (it.category == "VIDEO" || it.category == "AUDIO") &&
-            (it.url.contains("youtube.com", true) || it.url.contains("youtu.be", true))
+    val (audioDownloads, videoDownloads) = remember(downloads) {
+        val ytSaved = downloads.filter {
+            (it.category == "VIDEO" || it.category == "AUDIO") &&
+                (it.url.contains("youtube.com", true) || it.url.contains("youtu.be", true))
+        }
+        ytSaved.count { it.category == "AUDIO" } to ytSaved.count { it.category == "VIDEO" }
     }
-    val audioDownloads = ytSaved.count { it.category == "AUDIO" }
-    val videoDownloads = ytSaved.count { it.category == "VIDEO" }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -319,7 +328,7 @@ fun HomeDashboardScreen(
                             onClick = { onNavigate(Routes.AUDIO_STUDIO) },
                             shape = RoundedCornerShape(99.dp),
                             color = Color(0xF0F4F8FF),
-                            modifier = Modifier.testTag("home_start_now_button")
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("home_start_now_button")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -682,6 +691,12 @@ fun HomeDashboardScreen(
             )
             Spacer(Modifier.height(10.dp))
             val featured = listOf(
+                Triple(
+                    if (isVpnActive) (if (isIndonesian) "VPN Aktif" else "VPN Active")
+                    else (if (isIndonesian) "VPN Cepat" else "Fast VPN"),
+                    Icons.Default.VpnKey,
+                    Pair(Color(0xFF00E5A0), Color(0xFF006BFF)) to Routes.VPN
+                ),
                 Triple(if (isIndonesian) "Galeri ($imagesCount)" else "Gallery ($imagesCount)", Icons.Default.PhotoLibrary, Pair(Color(0xFFFF6E9D), NeonPink) to Routes.GALLERY),
                 Triple(if (isIndonesian) "Favorit ($favoritesCount)" else "Favorites ($favoritesCount)", Icons.Default.Favorite, Pair(NeonPink, Color(0xFFAA1066)) to Routes.FAVORITES),
                 Triple(if (isIndonesian) "Playlist" else "Playlists", Icons.AutoMirrored.Filled.QueueMusic, Pair(NeonAmber, NeonOrange) to Routes.PLAYLISTS),
@@ -724,6 +739,17 @@ fun HomeDashboardScreen(
                                 tint = Color.White,
                                 modifier = Modifier.size(32.dp).align(Alignment.Center)
                             )
+                            if (route == Routes.VPN && isVpnActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(10.dp)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF00F5A0))
+                                        .border(1.2.dp, Color.White, CircleShape)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(5.dp))
                         Text(

@@ -1156,9 +1156,15 @@ class VocalRecorderEngine {
                     val s = (karaoke.pcm[srcBase + i] * vol).toInt().coerceIn(-32768, 32767)
                     chunk[i] = s.toShort()
                 }
-                val written = track.write(chunk, 0, count * 2)
+                val totalShorts = count * 2
+                var written = 0
+                while (written < totalShorts && recordingFlag && !pausedFlag) {
+                    val w = track.write(chunk, written, totalShorts - written)
+                    if (w <= 0) break
+                    written += w
+                }
                 if (written <= 0) break
-                posFrame += count
+                posFrame += written / 2
                 cursor.set(posFrame)
             }
         } finally {

@@ -129,9 +129,14 @@ object MediaEditorEngine {
             }
             val uri = context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("Gagal membuat file audio di MediaStore.")
-            val rawOut = context.contentResolver.openOutputStream(uri)
-                ?: throw IllegalStateException("Gagal membuka stream output audio di MediaStore.")
-            val os = BufferedOutputStream(rawOut, 32 * 1024)
+            val os = try {
+                val rawOut = context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Gagal membuka stream output audio di MediaStore.")
+                BufferedOutputStream(rawOut, 32 * 1024)
+            } catch (t: Throwable) {
+                runCatching { context.contentResolver.delete(uri, null, null) }
+                throw t
+            }
             return os to OutputTarget(File(""), uri)
         } else {
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "LEMBATA_EDIT")
@@ -986,10 +991,8 @@ object MediaEditorEngine {
             setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
         }
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        codec.start()
-        val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var codec: MediaCodec? = null
+        var muxer: MediaMuxer? = null
         var trackIdx = -1
         var muxerStarted = false
         val info = MediaCodec.BufferInfo()
@@ -997,56 +1000,62 @@ object MediaEditorEngine {
         var eosQueued = false
         var outputDone = false
         try {
+            val activeCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            codec = activeCodec
+            activeCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            activeCodec.start()
+            val activeMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = activeMuxer
             while (!outputDone) {
                 if (!eosQueued) {
-                    val inIdx = codec.dequeueInputBuffer(10_000L)
+                    val inIdx = activeCodec.dequeueInputBuffer(10_000L)
                     if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx) ?: continue
+                        val inBuf = activeCodec.getInputBuffer(inIdx) ?: continue
                         inBuf.clear()
                         val maxFrames = (inBuf.remaining() / 4).coerceAtLeast(1)
                         val chunk = min(maxFrames, totalFrames - frameOffset)
                         val ptsUs = (frameOffset.toLong() * 1_000_000L) / sampleRate
                         if (chunk <= 0) {
-                            codec.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            activeCodec.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             eosQueued = true
                         } else {
                             inBuf.order(ByteOrder.LITTLE_ENDIAN)
                             for (i in 0 until chunk * 2) {
                                 inBuf.putShort(pcmInterleaved[frameOffset * 2 + i])
                             }
-                            codec.queueInputBuffer(inIdx, 0, chunk * 4, ptsUs, 0)
+                            activeCodec.queueInputBuffer(inIdx, 0, chunk * 4, ptsUs, 0)
                             frameOffset += chunk
                         }
                     }
                 }
-                val outIdx = codec.dequeueOutputBuffer(info, 10_000L)
+                val outIdx = activeCodec.dequeueOutputBuffer(info, 10_000L)
                 when {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         if (!muxerStarted) {
-                            trackIdx = muxer.addTrack(codec.outputFormat)
-                            muxer.start()
+                            trackIdx = activeMuxer.addTrack(activeCodec.outputFormat)
+                            activeMuxer.start()
                             muxerStarted = true
                         }
                     }
                     outIdx >= 0 -> {
-                        val outBuf = codec.getOutputBuffer(outIdx)
+                        val outBuf = activeCodec.getOutputBuffer(outIdx)
                         if (outBuf != null && info.size > 0 && muxerStarted && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                             outBuf.position(info.offset)
                             outBuf.limit(info.offset + info.size)
-                            muxer.writeSampleData(trackIdx, outBuf, info)
+                            activeMuxer.writeSampleData(trackIdx, outBuf, info)
                         }
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                             outputDone = true
                         }
-                        codec.releaseOutputBuffer(outIdx, false)
+                        activeCodec.releaseOutputBuffer(outIdx, false)
                     }
                 }
             }
         } finally {
-            runCatching { codec.stop() }
-            runCatching { codec.release() }
-            if (muxerStarted) runCatching { muxer.stop() }
-            runCatching { muxer.release() }
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            if (muxerStarted) runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
         }
     }
 

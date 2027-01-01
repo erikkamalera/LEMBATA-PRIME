@@ -79,9 +79,20 @@ class StudioPcmPreviewPlayer {
                 track.play()
                 while (isActive && active && playToken.get() == myToken && pos < totalFrames) {
                     val count = min(chunkFrames, totalFrames - pos)
-                    val written = track.write(stereoPcm, pos * 2, count * 2)
-                    if (written <= 0) break
-                    pos += count
+                    var offsetShorts = pos * 2
+                    val targetEndShorts = offsetShorts + count * 2
+                    var writeFailed = false
+                    while (isActive && active && playToken.get() == myToken && offsetShorts < targetEndShorts) {
+                        val remainingShorts = targetEndShorts - offsetShorts
+                        val written = track.write(stereoPcm, offsetShorts, remainingShorts)
+                        if (written <= 0) {
+                            writeFailed = true
+                            break
+                        }
+                        offsetShorts += written
+                    }
+                    if (writeFailed) break
+                    pos = (offsetShorts / 2).coerceAtMost(totalFrames)
                     val headFrames = runCatching { track.playbackHeadPosition.toLong() }.getOrDefault(0L)
                         .coerceAtLeast(0L)
                     val reportedFrame = (startFrame + headFrames).coerceIn(startFrame.toLong(), totalFrames.toLong())

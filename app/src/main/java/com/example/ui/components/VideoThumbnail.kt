@@ -35,15 +35,27 @@ import kotlinx.coroutines.withContext
  * Lightweight in-memory LRU cache (capped at ~8 MB) for decoded video frame previews.
  * Works reliably across Android 7.0 (API 24) through Android 16+ without extra heavy decoders.
  */
-private object VideoThumbCache {
+internal object VideoThumbCache {
     private const val MAX_BYTES = 8 * 1024 * 1024
     private val cache = object : LruCache<String, Bitmap>(MAX_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    fun get(uri: String): Bitmap? = cache.get(uri)
+    fun get(uri: String): Bitmap? {
+        val bmp = cache.get(uri) ?: return null
+        if (bmp.isRecycled) {
+            cache.remove(uri)
+            return null
+        }
+        return bmp
+    }
+
     fun put(uri: String, bitmap: Bitmap) {
-        if (bitmap.byteCount <= MAX_BYTES / 4) cache.put(uri, bitmap)
+        if (!bitmap.isRecycled && bitmap.byteCount <= MAX_BYTES / 4) cache.put(uri, bitmap)
+    }
+
+    fun clear() {
+        cache.evictAll()
     }
 }
 
@@ -104,7 +116,7 @@ fun VideoThumbnailImage(
         contentAlignment = Alignment.Center
     ) {
         val current = bitmap
-        if (current != null) {
+        if (current != null && !current.isRecycled) {
             Image(
                 bitmap = current.asImageBitmap(),
                 contentDescription = contentDescription,

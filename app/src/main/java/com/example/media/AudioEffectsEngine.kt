@@ -85,7 +85,7 @@ class AudioEffectsEngine {
             setLoudnessGain(loudness)
             true
         }.getOrElse {
-            isSupported = false
+            release()
             false
         }
     }
@@ -105,10 +105,13 @@ class AudioEffectsEngine {
         val eq = equalizer ?: return
         runCatching {
             val bands = eq.numberOfBands.toInt()
-            val maxLevel = eq.bandLevelRange[1].toInt()
+            val range = eq.bandLevelRange
+            if (range == null || range.size < 2) return
+            val minLevel = range[0].toInt()
+            val maxLevel = range[1].toInt()
             for (b in 0 until bands) {
-                val factor = factors.getOrElse(b) { 0f }.coerceIn(-1f, 1f)
-                eq.setBandLevel(b.toShort(), (maxLevel * factor).toInt().toShort())
+                val factor = factors.getOrElse(b) { 0f }
+                eq.setBandLevel(b.toShort(), computeScaledBandLevel(factor, minLevel, maxLevel))
             }
         }
     }
@@ -117,10 +120,26 @@ class AudioEffectsEngine {
         val eq = equalizer ?: return
         runCatching {
             val bands = eq.numberOfBands.toInt()
+            val range = eq.bandLevelRange
+            if (range == null || range.size < 2) return
             if (bandIndex in 0 until bands) {
-                val maxLevel = eq.bandLevelRange[1].toInt()
-                eq.setBandLevel(bandIndex.toShort(), (maxLevel * factor.coerceIn(-1f, 1f)).toInt().toShort())
+                eq.setBandLevel(bandIndex.toShort(), computeScaledBandLevel(factor, range[0].toInt(), range[1].toInt()))
             }
+        }
+    }
+
+    companion object {
+        /** Scales a normalized [-1f..1f] EQ factor safely into potentially asymmetric [minLevelMb..maxLevelMb]. */
+        fun computeScaledBandLevel(factor: Float, minLevelMb: Int, maxLevelMb: Int): Short {
+            val lo = minOf(minLevelMb, maxLevelMb)
+            val hi = maxOf(minLevelMb, maxLevelMb)
+            val clamped = factor.coerceIn(-1f, 1f)
+            val scaled = if (clamped >= 0f) {
+                (hi * clamped).toInt()
+            } else {
+                (kotlin.math.abs(lo) * clamped).toInt()
+            }
+            return scaled.coerceIn(lo, hi).toShort()
         }
     }
 

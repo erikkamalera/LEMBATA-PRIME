@@ -449,7 +449,7 @@ internal fun StudioAudioPanel(
         }
         if (audioTrack == null) {
             EmptyPanelHint("Tambahkan musik latar, rekam voiceover, atau pilih efek SFX di atas.", "+ Pilih Musik / Audio", onPickBackgroundAudio)
-            OutlinedButton(onClick = onOpenExportAudio, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+            OutlinedButton(onClick = onOpenExportAudio, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                 Text("Ekstrak Audio Video ke WAV", color = PanelGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         } else {
@@ -601,7 +601,7 @@ internal fun StudioTextPanel(
             Button(
                 onClick = onAddTextClick,
                 colors = ButtonDefaults.buttonColors(containerColor = PanelAccent, contentColor = Color.Black),
-                modifier = Modifier.height(40.dp).testTag("studio_add_text_btn")
+                modifier = Modifier.height(48.dp).testTag("studio_add_text_btn")
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
@@ -1136,7 +1136,7 @@ internal fun EmptyPanelHint(message: String, buttonLabel: String, onClick: () ->
         Button(
             onClick = onClick,
             colors = ButtonDefaults.buttonColors(containerColor = PanelAccent, contentColor = Color.Black),
-            modifier = Modifier.height(42.dp)
+            modifier = Modifier.height(48.dp)
         ) {
             Text(buttonLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }

@@ -176,117 +176,40 @@ object VocalHarmonyEngine {
 
         val kTotal = karaokeStereo.size / 2
         val kStart = karaokeStartFrame.coerceIn(0, max(0, kTotal - 1))
-        val available = min(max(vocalLengthFrames, sampleRate * 6), kTotal - kStart)
-        if (available < sampleRate) {
+        val sliceLen = min(max(vocalLengthFrames, sampleRate * 8), kTotal - kStart)
+        if (sliceLen < sampleRate) {
             val vocKey = detectBestPitchScale(fallbackSegments)
             return@withContext MusicKeyDetectionResult(vocKey, 0.62f, "Analisis Vokal")
         }
 
-        // Analyze up to 48 evenly spaced harmonic windows of 2048 samples (~46 ms each)
-        val winSize = 2048
-        val numWindows = 48
-        val stride = max(winSize, (available - winSize) / max(1, numWindows - 1))
-        val hann = DoubleArray(winSize) { i -> 0.5 * (1.0 - cos(2.0 * PI * i / (winSize - 1))) }
-        val buf = DoubleArray(winSize)
-
-        // Precompute Goertzel coefficients for MIDI 40 (E2=82.4 Hz) .. 76 (E5=659 Hz)
-        val midiNotes = (40..76).toList()
-        val coeff = DoubleArray(midiNotes.size) { idx ->
-            val hz = 440.0 * 2.0.pow((midiNotes[idx] - 69) / 12.0)
-            2.0 * cos(2.0 * PI * hz / sampleRate)
-        }
-        val chroma = DoubleArray(12)
-
-        var activeWindows = 0
-        var wIdx = 0
-        while (wIdx < numWindows) {
-            val base = kStart + wIdx * stride
-            if (base + winSize >= kTotal) break
-            var e = 0.0
-            for (i in 0 until winSize) {
-                val p = (base + i) * 2
-                val mono = (karaokeStereo[p] + karaokeStereo[p + 1]) * (0.5 / 32768.0)
-                val x = mono * hann[i]
-                buf[i] = x
-                e += x * x
-            }
-            val rms = sqrt(e / winSize)
-            if (rms > 0.015) {
-                activeWindows++
-                for (mIdx in midiNotes.indices) {
-                    val c = coeff[mIdx]
-                    var s1 = 0.0
-                    var s2 = 0.0
-                    for (i in 0 until winSize) {
-                        val s0 = buf[i] + c * s1 - s2
-                        s2 = s1
-                        s1 = s0
-                    }
-                    val power = (s1 * s1 + s2 * s2 - c * s1 * s2).coerceAtLeast(0.0)
-                    val pc = midiNotes[mIdx] % 12
-                    chroma[pc] += sqrt(power)
-                }
-            }
-            wIdx++
-        }
-
-        if (activeWindows < 3 || chroma.sum() < 1e-6) {
-            val vocKey = detectBestPitchScale(fallbackSegments)
-            return@withContext MusicKeyDetectionResult(vocKey, 0.62f, "Analisis Vokal")
-        }
-
-        // Light vocal histogram fusion (15% weight) reinforces ambiguous instrumental intros
-        val cSum = chroma.sum().coerceAtLeast(1e-6)
-        for (i in 0 until 12) chroma[i] /= cSum
+        val slicePcm = karaokeStereo.copyOfRange(kStart * 2, (kStart + sliceLen) * 2)
         val voiced = fallbackSegments.filter { it.isVoiced && it.confidence >= 0.45f }
-        if (voiced.size >= 4) {
+        val vocalHint = if (voiced.size >= 4) {
             val vHist = DoubleArray(12)
             voiced.forEach { seg ->
                 val pc = ((seg.detectedMidi.roundToInt() % 12) + 12) % 12
                 vHist[pc] += (seg.energy * seg.confidence).toDouble()
             }
-            val vSum = vHist.sum()
-            if (vSum > 1e-5) {
-                for (i in 0 until 12) chroma[i] = chroma[i] * 0.85 + (vHist[i] / vSum) * 0.15
-            }
+            vHist
+        } else null
+
+        val (bestRoot, bestMinor, conf) = AiMusicAnalyzerEngine.detectKeyWithOptionalVocalHint(
+            pcm = slicePcm,
+            totalFrames = sliceLen,
+            sampleRate = sampleRate,
+            vocalHistogram = vocalHint,
+            vocalWeight = 0.14
+        )
+        if (conf <= 0.05f) {
+            val vocKey = detectBestPitchScale(fallbackSegments)
+            return@withContext MusicKeyDetectionResult(vocKey, 0.62f, "Analisis Vokal")
         }
-
-        // Correlate against Krumhansl-Schmuckler major & minor templates
-        var bestCand = ALL_DIATONIC_KEYS.first()
-        var bestCorr = -2.0
-        var secondCorr = -2.0
-        val chromaMean = chroma.average()
-
-        for (cand in ALL_DIATONIC_KEYS) {
-            val prof = if (cand.isMinor) MINOR_PROFILE else MAJOR_PROFILE
-            val pMean = prof.average()
-            var num = 0.0
-            var dA = 0.0
-            var dB = 0.0
-            for (pc in 0 until 12) {
-                val a = chroma[(pc + cand.rootPc) % 12] - chromaMean
-                val b = prof[pc] - pMean
-                num += a * b
-                dA += a * a
-                dB += b * b
-            }
-            val corr = if (dA > 1e-12 && dB > 1e-12) num / sqrt(dA * dB) else 0.0
-            if (corr > bestCorr) {
-                secondCorr = bestCorr
-                bestCorr = corr
-                bestCand = cand
-            } else if (corr > secondCorr) {
-                secondCorr = corr
-            }
-        }
-
-        val corrScore = ((bestCorr + 0.15) / 1.05).coerceIn(0.0, 1.0)
-        val marginScore = ((bestCorr - secondCorr) / 0.25).coerceIn(0.0, 1.0)
-        val confidence = (corrScore * 0.72 + marginScore * 0.28).toFloat().coerceIn(0.35f, 0.98f)
+        val matched = ALL_DIATONIC_KEYS.firstOrNull { it.rootPc == bestRoot && it.isMinor == bestMinor }
+            ?: ALL_DIATONIC_KEYS.first()
         MusicKeyDetectionResult(
-            scale = bestCand.scale,
-            confidence = confidence,
-            sourceLabel = "Musik Karaoke"
+            scale = matched.scale,
+            confidence = conf.coerceIn(0.30f, 0.99f),
+            sourceLabel = "Musik Karaoke (Presisi Tinggi)"
         )
     }
 

@@ -57,11 +57,7 @@ class DownloadWorker(
         val targetFile = if (item.localPath.isNotBlank()) File(item.localPath) else File(baseDir, safeName)
         var existingLength = if (targetFile.exists()) targetFile.length() else 0L
 
-        val client = OkHttpClient.Builder()
-            .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .build()
+        val client = sharedHttpClient
 
         runCatching {
             val reqBuilder = Request.Builder().url(item.url)
@@ -77,9 +73,14 @@ class DownloadWorker(
             }
 
             if (response.code == 416) {
-                dao.updateProgress(downloadId, DownloadStatus.COMPLETED, existingLength, existingLength, targetFile.absolutePath, "", System.currentTimeMillis())
                 response.close()
-                return@withContext Result.success()
+                if (existingLength > 0L) {
+                    dao.updateProgress(downloadId, DownloadStatus.COMPLETED, existingLength, existingLength, targetFile.absolutePath, "", System.currentTimeMillis())
+                    return@withContext Result.success()
+                } else {
+                    dao.updateProgress(downloadId, DownloadStatus.FAILED, 0L, item.totalBytes, targetFile.absolutePath, "Server menolak rentang byte (HTTP 416).")
+                    return@withContext Result.failure()
+                }
             }
 
             val body = response.body ?: run {
@@ -183,6 +184,14 @@ class DownloadWorker(
 
     companion object {
         const val KEY_DOWNLOAD_ID = "download_id"
+
+        private val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(25, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
+        }
     }
 }
 

@@ -154,16 +154,32 @@ fun DownloadManagerScreen(
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
+    androidx.activity.compose.BackHandler(enabled = showSearch) {
+        showSearch = false
+        searchQuery = ""
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         LuxuryTopBar(
             title = "Unduhan",
             subtitle = "${ytOnlyDownloads.size} YouTube • ${studioOutputs.size} hasil studio",
             actions = {
                 IconButton(
-                    onClick = { showSearch = !showSearch },
+                    onClick = {
+                        if (showSearch) {
+                            showSearch = false
+                            searchQuery = ""
+                        } else {
+                            showSearch = true
+                        }
+                    },
                     modifier = Modifier.testTag("download_search_toggle")
                 ) {
-                    Icon(Icons.Default.Search, contentDescription = "Cari unduhan", tint = ext.goldAccent)
+                    Icon(
+                        if (showSearch) Icons.Default.Close else Icons.Default.Search,
+                        contentDescription = if (showSearch) "Tutup pencarian" else "Cari unduhan",
+                        tint = ext.goldAccent
+                    )
                 }
                 IconButton(
                     onClick = onOpenEditor,

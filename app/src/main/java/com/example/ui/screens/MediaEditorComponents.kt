@@ -104,11 +104,17 @@ internal fun EditorVideoPreviewBox(
         }
     }
 
+    val latestStartMs by androidx.compose.runtime.rememberUpdatedState(startMs)
+    val latestOnPositionUpdate by androidx.compose.runtime.rememberUpdatedState(onPositionUpdate)
+
     LaunchedEffect(player, isPlaying, startMs, endMs) {
+        val initialPos = player.currentPosition.coerceAtLeast(0L)
+        latestOnPositionUpdate(initialPos)
+        if (!isPlaying) return@LaunchedEffect
         while (true) {
             val pos = player.currentPosition.coerceAtLeast(0L)
-            onPositionUpdate(pos)
-            if (isPlaying && endMs > startMs + 300L && pos >= endMs) {
+            latestOnPositionUpdate(pos)
+            if (endMs > startMs + 300L && pos >= endMs) {
                 player.seekTo(startMs)
             }
             delay(180L)
@@ -119,7 +125,7 @@ internal fun EditorVideoPreviewBox(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    player.seekTo(startMs)
+                    player.seekTo(latestStartMs)
                 }
             }
         }

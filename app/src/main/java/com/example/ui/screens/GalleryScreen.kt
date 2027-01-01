@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -122,13 +123,26 @@ fun GalleryScreen(
             .entries.sortedByDescending { it.value.size }
     }
 
+    BackHandler(enabled = selectedUris.isNotEmpty() || showSearch || selectedFolder != null) {
+        when {
+            selectedUris.isNotEmpty() -> selectedUris = emptySet()
+            showSearch -> {
+                showSearch = false
+                searchText = ""
+            }
+            selectedFolder != null -> selectedFolder = null
+        }
+    }
+
     val filtered = remember(images, selectedCategory, selectedFolder, searchText, sortMode) {
         var list = when (selectedCategory) {
             "Favorit" -> images.filter { it.isFavorite }
             "Screenshot" -> images.filter {
                 it.bucketName.contains("screen", true) || it.displayName.contains("screenshot", true)
             }
-            "Folder", "Album" -> if (selectedFolder != null) images.filter { it.bucketName == selectedFolder } else images
+            "Folder", "Album" -> if (selectedFolder != null) {
+                images.filter { it.bucketName.ifBlank { "Pictures" } == selectedFolder }
+            } else images
             else -> images
         }
         if (searchText.isNotBlank()) {
@@ -265,7 +279,7 @@ fun GalleryScreen(
                         ) {
                             Column {
                                 AsyncImage(
-                                    model = Uri.parse(entry.value.first().uri),
+                                    model = entry.value.firstOrNull()?.uri?.let(Uri::parse),
                                     contentDescription = entry.key,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -404,6 +418,7 @@ fun GalleryScreen(
             onConfirm = {
                 filtered.filter { it.uri in selectedUris }.forEach { onDeleteItem(it) }
                 selectedUris = emptySet()
+                confirmBatchDelete = false
             },
             onDismiss = { confirmBatchDelete = false }
         )
@@ -436,7 +451,15 @@ fun PhotoViewerScreen(
     var showPlaylist by remember { mutableStateOf(false) }
     var slideshow by remember { mutableStateOf(false) }
 
-    LaunchedEffect(slideshow) {
+    BackHandler {
+        if (slideshow) {
+            slideshow = false
+        } else {
+            onBack()
+        }
+    }
+
+    LaunchedEffect(slideshow, photos.size) {
         while (slideshow && photos.size > 1) {
             delay(3200L)
             val next = (pagerState.currentPage + 1) % photos.size

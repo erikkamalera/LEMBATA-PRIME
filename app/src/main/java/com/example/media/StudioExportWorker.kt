@@ -67,12 +67,14 @@ class StudioExportWorker(
                     outputNameRaw = outputName,
                     keepOriginalAudio = keepOriginalAudio,
                     onProgress = { p ->
-                        setProgressAsync(
-                            workDataOf(
-                                KEY_PROGRESS to p.coerceIn(0f, 1f),
-                                KEY_STATUS to "Mengekspor MP4 + Audio AAC... ${(p * 100).toInt()}%"
+                        if (!isStopped) {
+                            setProgressAsync(
+                                workDataOf(
+                                    KEY_PROGRESS to p.coerceIn(0f, 1f),
+                                    KEY_STATUS to "Mengekspor MP4 + Audio AAC... ${(p * 100).toInt()}%"
+                                )
                             )
-                        )
+                        }
                     }
                 )
             } else {
@@ -81,12 +83,14 @@ class StudioExportWorker(
                     segments = segments,
                     outputNameRaw = outputName,
                     onProgress = { p ->
-                        setProgressAsync(
-                            workDataOf(
-                                KEY_PROGRESS to p.coerceIn(0f, 1f),
-                                KEY_STATUS to "Mengekspor MP4... ${(p * 100).toInt()}%"
+                        if (!isStopped) {
+                            setProgressAsync(
+                                workDataOf(
+                                    KEY_PROGRESS to p.coerceIn(0f, 1f),
+                                    KEY_STATUS to "Mengekspor MP4... ${(p * 100).toInt()}%"
+                                )
                             )
-                        )
+                        }
                     }
                 )
             }
@@ -133,6 +137,12 @@ class StudioExportWorker(
             keepOriginalAudio: Boolean
         ): UUID {
             val queueDir = File(context.cacheDir, "export_queue").apply { mkdirs() }
+            val cutoffMs = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            runCatching {
+                queueDir.listFiles()?.forEach { old ->
+                    if (old.isFile && old.lastModified() < cutoffMs) old.delete()
+                }
+            }
             val jsonFile = File(queueDir, "job_${System.currentTimeMillis()}.json")
             jsonFile.writeText(project.toJson())
 
